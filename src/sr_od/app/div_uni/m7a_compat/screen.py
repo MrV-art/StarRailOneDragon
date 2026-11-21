@@ -1,0 +1,166 @@
+# -*- coding: utf-8 -*-
+"""界面状态机的最小替身 —— 只做「**验证**我在哪个界面」，不做「**导航**」。
+
+为什么和 M7A 的做法不一样
+--------------------------
+M7A 有一套 ``assets/config/screens.json`` 驱动的 BFS 状态机（``screen.change_to``）：
+从任意界面按最短路点若干下到目标界面。移植它需要连带搬 488 行 + 一张图，
+而且它假设的入口（主世界→菜单→应用）与我们工程的 app 框架不一样。
+
+所以我们只保留它**被用到的能力**：
+
+* ``wait_for_screen_change(name)`` —— 轮询验证（纯只读，安全）
+* ``change_to(name)`` —— **已经在该界面就直接通过**；不在则交给注册的
+  **入口钩子**（``set_entry_hook``）去做真正的导航；都没有就明确抛错，
+  绝不静默假装成功（M7A 在识别失败时也是抛异常，原因相同：猜错比停下更贵）。
+
+我们自己负责导航的入口在 ``m7a_port/entry.py``。
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Callable, Optional
+
+from . import log
+from .automation import auto
+
+# ---------------------------------------------------------------------------
+# 界面 → 模板（资源名走 paths.resolve_asset，即 assets/m7a/ 下）
+# ---------------------------------------------------------------------------
+SCREEN_TEMPLATES: dict[str, list[str]] = {
+    "divergent_main": [
+        "./assets/images/screen/universe/divergent_main.png",
+    ],
+    "divergent_mode_select": [
+        "./assets/images/screen/universe/divergent_mode_select.png",
+    ],
+    "divergent_mode_select_normal": [
+        "./assets/images/screen/universe/mode_select_normal.png",
+    ],
+    "divergent_mode_select_cycle": [
+        "./assets/images/screen/universe/mode_select_cycle.png",
+        "./assets/images/screen/universe/mode_select_cycle2.png",
+    ],
+    "main": [
+        "./assets/images/screen/main.png",
+    ],
+}
+
+#: 「局内」的判据：左上角阶段图标（与 M7A 的 ``check_stage`` 用的是同一个模板）
+IN_RUN_TEMPLATE = "./assets/images/screen/divergent_universe/stage.png"
+#: 阶段图标所在区域（比例裁剪，左上角）
+IN_RUN_CROP = (33 / 1920, 52 / 1080, 68 / 1920, 60 / 1080)
+
+#: 判断顺序：先具体后笼统（mode_select 的子页面必须先判，否则会被父页吞掉）
+SCREEN_ORDER = [
+    "divergent_mode_select_cycle",
+    "divergent_mode_select_normal",
+    "divergent_mode_select",
+    "divergent_main",
+    "main",
+]
+
+#: 认界面用的阈值（比 find_element 默认的 0.9 略松一点：整屏模板受 HDR/亮度影响）
+SCREEN_THRESHOLD = 0.85
+
+_forced_screen: Optional[str] = None
+_entry_hook: Optional[Callable[[str], bool]] = None
+
+
+# ---------------------------------------------------------------------------
+# 钩子
+# ---------------------------------------------------------------------------
+def set_entry_hook(hook: Optional[Callable[[str], bool]]) -> None:
+    """注册「导航到某界面」的实现（由 ``m7a_port/entry.py`` 提供）。传 None 清除。"""
+    global _entry_hook
+    _entry_hook = hook
+
+
+def force_screen(name: Optional[str]) -> None:
+    """强制认定当前界面（离线回放/测试用；生产别用）。"""
+    global _forced_screen
+    _forced_screen = name
+
+
+# ---------------------------------------------------------------------------
+# 判定
+# ---------------------------------------------------------------------------
+def is_in_run() -> bool:
+    """是否已在差分宇宙**局内**（左上角有阶段图标）。"""
+    return auto.find_element(IN_RUN_TEMPLATE, "image", SCREEN_THRESHOLD, crop=IN_RUN_CROP) is not None
+
+
+def current_screen(refresh: bool = True) -> str:
+    """返回当前界面名；判断不出返回 ``"unknown"``。
+
+    顺序：局内标记 → 各界面模板（先具体后笼统）。
+    每次最多几次模板匹配，命中即返回（通常 1 次，实测 ~90 ms）。
+    """
+    if _forced_screen is not None:
+        return _forced_screen
+    if "screen" in ("screen",):        # 占位，避免被误改成提前 return
+        pass
+    if is_in_run():
+        return "divergent_in_run"
+    for name in SCREEN_ORDER:
+        for tpl in SCREEN_TEMPLATES.get(name, []):
+            if auto.find_element(tpl, "image", SCREEN_THRESHOLD) is not None:
+                return name
+    return "unknown"
+
+
+def wait_for_screen_change(name: str, timeout: float = 60.0, interval: float = 0.5) -> bool:
+    """轮询等待界面变成 ``name``。超时返回 False（不抛错，交给调用方决定）。
+
+    注：M7A 的原实现超时后会走 ``log_and_raise``；这里保持"返回 False"，
+    因为调用方 ``DivergentUniverse`` 自己会处理失败路径，抛错反而更难收拾。
+    """
+    if name == "divergent_main":
+        # M7A 的语义：divergent_main 是「差分宇宙主界面」，局内也算过了这一步
+        accepted = ("divergent_main", "divergent_in_run")
+    else:
+        accepted = (name,)
+    deadline = time.monotonic() + max(0.0, timeout)
+    last_log = 0.0
+    while time.monotonic() < deadline:
+        cur = current_screen()
+        if cur in accepted:
+            return True
+        now = time.monotonic()
+        if now - last_log > 3.0:
+            log.debug("等待界面 %s（当前 %s）", name, cur)
+            last_log = now
+        time.sleep(interval)
+    log.warning("等待界面 %s 超时 %.0fs（当前 %s）", name, timeout, current_screen())
+    return False
+
+
+def change_to(name: str, timeout: float = 30.0) -> bool:
+    """确保处在 ``name`` 界面。
+
+    * 已经在 → 直接 True（这是最常见的情况，因为导航由我们自己的入口完成）
+    * 不在 → 调入口钩子导航，再验证
+    * 没有钩子 → 抛 ``NotImplementedError``（明确失败，不假装成功）
+    """
+    cur = current_screen()
+    if cur == name:
+        return True
+
+    if _entry_hook is None:
+        raise NotImplementedError(
+            "当前界面是 %r，需要导航到 %r，但没有注册入口钩子。"
+            "请先用我们自己的流程进入差分宇宙（见 m7a_port/entry.py），"
+            "或调用 screen.set_entry_hook(...) 注册导航实现。" % (cur, name)
+        )
+
+    log.info("界面 %s → %s：交给入口钩子导航", cur, name)
+    if not _entry_hook(name):
+        log.warning("入口钩子未能导航到 %s（当前 %s）", name, current_screen())
+        return False
+    return wait_for_screen_change(name, timeout=timeout)
+
+
+def get_current_screen() -> str:
+    """M7A 里几个地方用这个名字（等价于 current_screen）。"""
+    return current_screen()
