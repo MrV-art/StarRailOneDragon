@@ -58,3 +58,6 @@ models/
 custom/selfheal/reports/
 # 另一种备份命名（.bak2-<时间戳>），与 *.bak-* 同类
 *.bak2-*
+
+# 2026-11-22 调试产物（探针画框图等，勿进库）
+debug/
