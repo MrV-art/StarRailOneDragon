@@ -1,0 +1,191 @@
+# 差分宇宙 · 三月七助手（M7A）移植 —— 进度与待办
+
+> 建立：2026-11-23 01:0x（连续四轮实机调试之后）
+> 仓库：`D:\_GAME_miHoYo_StarRail_OneDragon`（fork：`MrV-art/StarRailOneDragon`）
+> 上游模块：March7thAssistant v2026.11.19 的 `divergent_universe`（GPL-3.0，已在
+> `assets/m7a/NOTICE-m7a.md` 与各文件头部声明出处）
+
+---
+
+## 一、一句话现状
+
+**能自动进局、能读局面、能选面具/选方程、能暂离续档；卡在「战斗区如何接敌」。**
+
+也就是说：从冷启动 → 启动器 → 主世界 → 指南 → 差分宇宙 → 开始游戏 → 周期演算 →
+续档/开新局 → 选面具 → 选方程 → 进入「(1/13) 第一位面-战斗」这条链路**全部实机跑通并留证**；
+进入战斗区后因为**敌人名牌判据失效**，会在"扫场 → 攻击扫荡 → 重进关卡"之间循环。
+
+---
+
+## 二、模块结构
+
+```
+src/sr_od/app/div_uni/
+├─ m7a_compat/                 ← 把 M7A 的依赖"喂"给移植代码（不侵入上游逻辑）
+│   ├─ automation.py           ← auto.* API 门面（screenshot/ocr/click/key…）
+│   ├─ screenshot.py           ← take_screenshot + set_frame_provider（帧来源注入点）
+│   ├─ screen.py               ← 界面机（模板 + OCR 兜底 + current_screen 缓存）
+│   ├─ one_dragon_bridge.py    ← 接本工程控制器：帧提供者 + 输入后端 + 键名映射
+│   ├─ config.py / log.py / misc.py / paths.py
+├─ m7a_port/
+│   ├─ divergent_universe.py   ← M7A 原始流程（vendored，仅改 import；**别在里面对业务逻辑动手**）
+│   ├─ entry.py                ← 我们自己的入口导航（指南→差分宇宙→开始游戏→周期演算→续档）
+│   └─ runner.py               ← 对外入口 + 三处替换（见下）
+└─ div_uni_auto.py             ← 旧的自研脚本（7118 行，仍在，别删）
+```
+
+`runner.py` 里对移植代码做了三处**方法级替换**（不改上游文件）：
+
+| 替换 | 作用 |
+|---|---|
+| `du.process_re_enter` → `_our_re_enter` | 续档走我们验证过的入口，避开「必须站在终端旁按 F」的假设 |
+| `du.process_battle_stage` → `_our_battle_stage` | 战斗区：四方向扫场 + 8 轮攻击扫荡（代替"直走 3 秒"） |
+| `runner.ensure_ready()` | 就绪编排：等窗口 → 点「点击进入」→ 入口重试 → 连续 3 次确认局内 |
+
+`screen.py` 对 `change_to()` 装了入口钩子：移植代码请求"去模式选择"时，由 `entry.py` 负责
+（`enter_run=False` 时**只把续档屏摆出来**，点击留给移植代码自己）。
+
+---
+
+## 三、实机验证记录（可复查）
+
+证据都在 `debug/`（已 gitignore）与各轮日志 `debug/m7a_*.log`：
+
+| 环节 | 结果 | 证据 |
+|---|---|---|
+| 启动器「点击进入」 | 37~59 秒进入局内 | `m7a_c8.log` |
+| 完整入口链路 | 27~59 秒（含续档） | `m7a_c8.log` / `m7a_r12.log` |
+| 结算报告页 →「返回主界面」 | ✓ | `m7a_r8.log` |
+| 结束并结算 | 点中 (1392,980) | `m7a_r8.log` |
+| 开新局（选面具→选方程→第一位面） | ✓ | `m7a_r12.log` |
+| 暂离 → 主世界 → 兜底完整入口 → 续档 | ✓（70 秒） | `m7a_r13.log` |
+| 阶段识别 | 「(1/13) 第一位面-战斗」 | `m7a_r14.log` |
+| 战斗区接敌 | ✗ **卡在这里** | `debug/r13_now.png`（角色在门边、右下有怪） |
+
+界面判别的离线回归（注入历史帧）四类全对：局内 `True` / 周期演算详情页 `False` /
+选面具 `True` / 主世界 `False`。
+
+---
+
+## 四、未解决：战斗区接敌（下次专门攻）
+
+### 现象（真机取证）
+
+`debug/r13_now.png`：角色站在**粉色随意门**前（HUD `(1/13) 第一位面-战斗`，门进度 `0/1`），
+**右下角明显有发蓝光的幻造生物**，但画面顶部**没有敌人名牌**（「等级86 幻造生物」那种）。
+
+### 为什么现有判据失效
+
+- 移植代码的接敌判据是 `enemy.png` 匹配**顶部名牌区** `(675,41,274,37)/1920`。
+- 实测：有怪但不锁定/不靠近时，**名牌根本不出现** ⇒ 判据恒为假。
+- 已排除的可能：模板本身没坏（在有名牌的帧上 0.931 命中）；输入没坏
+  （A/D/W/S 四个方向画面差 16~52）；不是分辨率/尺度问题。
+
+### 已试过但不够的
+
+1. **四方向扫场**（直走 12s → 右横移 8s → 左横移 12s → 后退 8s）：40 秒都没出现名牌。
+   原因：角色贴着门，W 是"顶着门"，横移 1~2 秒也绕不开。
+2. **8 轮攻击扫荡**（朝画面中心 `mouse_click(960,540)` + 前压 1.2s）：没触发战斗。
+
+### 三条候选方案（按推荐顺序）
+
+1. **换接敌判据**（最省事）：不依赖名牌，改用
+   - HUD 门进度 `0/1` → `1/1`（OCR 左上角小数点区）表示已清怪；或
+   - 战斗进入判据：`stage.png` 消失 + 底部出现战斗 UI；或
+   - 直接检测敌人本体（视觉）：发光轮廓/颜色聚类 + 位置约束（画面下半部、非 UI 区）。
+2. **给走位加"朝向"控制**：接敌失败时先 `drag_to` 右/左拖动屏幕把镜头转 90°，再直走。
+   （注意 AGENTS：合成鼠标必须 `SendInput`；转视角增益时变，用爬山法）
+3. **照抄人类顺序**：进战斗区后**沿门的方向直走到底**，路上不断点击攻击；
+   到门前后如果门进度仍 `0/1`，再回头走一段继续点攻击。
+
+### 验收标准（下次直接照这个判）
+
+> 从冷启动跑 `runner.ensure_ready` + `du.loop()`，能自己打完
+> **第一位面-战斗 → 门 → 下一个区域**，且 `m7a_*.log` 里出现「检测到敌对目标」/战斗结算记录。
+> 只看这个，不看"看起来在动"。
+
+---
+
+## 五、踩坑清单（都已修，别再犯）
+
+### 1. M7A 的 crop 语义是 `(x, y, 宽, 高)`，**不是** `(x1,y1,x2,y2)`
+按角点解释时高度会算成负数 ⇒ 只截到 1px ⇒ **loop 在选面具界面完全不动手**（最难查的一次）。
+
+### 2. 帧提供者的 `pos` 必须带裁剪偏移 `(px1, py1)`
+否则带 crop 的 OCR 坐标缺偏移（「指南」返回 (129,188) 而真值 (1318,782)）⇒ 点到标题上。
+
+### 3. 必须登记 `Screenshot.last_full_size`
+compat 用 `pos[2]/crop[2]` 反推整帧宽；我们 `pos[2]` 已是整帧宽 ⇒ 尺度算成 28 倍 ⇒
+模板实际 0.986 却返回 `None`（"在局内却判不出局内"）。
+
+### 4. 键名分两套
+前台 pynput：`esc / enter / space`；后台 VK_CODE：`escape / return / spacebar`。混用直接失败。
+
+### 5. 发键前必须确保游戏窗口在前台
+`is_win_active` 是 **property（bool）不是方法**。不在前台时按键发给终端 ⇒ 角色一动不动，
+而日志显示"正在按 W"。
+
+### 6. `ESC` 是开关：面板开着时再按就是**关掉**
+所有"按 ESC 找面板"的地方都必须**先判面板是否已开**（`entry._open_pause_panel()`）。
+局内按 ESC 永远退不回主世界（只会开合面板）。
+
+### 7. OCR 需要"上下文"，裁剪区**宁宽勿窄**
+同一行字，三种裁剪三种结果：
+
+| 场景 | 裁剪 | 结果 |
+|---|---|---|
+| 「点击进入」 | 全屏 | `点击进`（少一个字）❌ |
+| 「点击进入」 | 底部整条 25% | `点击进入` 0.997 ✓ |
+| 「点击进入」 | 紧框 (0.25,0.78,0.5,0.15) | 读不到 ❌ |
+| 「返回主界面」 | (0.25,0.76,0.5,0.14) | 读不到（文字在 y961~990，裁到 972）❌ |
+| 「返回主界面」 | (0.20,0.70,0.60,0.25) | ✓ |
+
+另外 OCR 对**动态光效**文字会偶发读错（同一画面 00:11:53 能读、00:11:56 读不出）
+⇒ 所有 `_seen()` 必须**带重试**。
+
+### 8. `current_screen()` 很贵：单次实测 9 秒
+（6 个模板 + 5 次 OCR 兜底；单片截图 63ms、模板 62ms、OCR 430ms，但调用次数多）
+⇒ 已加缓存：已知界面 1.2 秒 / `unknown` 3 秒。想再快就得"一帧多用"（同一张图跑完所有判据）。
+
+### 9. `job_kill` **只杀 PowerShell 外壳，不杀 python 子进程**
+今晚有 **3 个孤儿 loop 进程**并发按键，制造了大量假象（角色不动、ESC 乱转、
+明明在局内却判 unknown、凭空报"未找到继续进度按钮"）。
+杀任务必须按命令行匹配杀 python，杀完用
+`Get-CimInstance Win32_Process -Filter "Name='python.exe'"` 复核为 0。
+
+### 10. 强杀正在按键的进程 = 按键永久卡住
+杀之前先 `release_all_keys()`，且 keyUp 必须发给**游戏窗口**（先 `ensure_foreground()`）。
+
+---
+
+## 六、怎么跑
+
+```powershell
+$O = 'D:\_GAME_miHoYo_StarRail_OneDragon'
+& "$O\.venv\Scripts\python.exe" -c @"
+import sys, time, types
+sys.path.insert(0, r'$O\src')
+from one_dragon.base.controller.pc_controller_base import PcControllerBase
+from sr_od.app.div_uni.m7a_compat import screen, one_dragon_bridge as bridge
+from sr_od.app.div_uni.m7a_port import entry, runner
+from sr_od.app.div_uni.m7a_port.divergent_universe import DivergentUniverse
+
+ctl = PcControllerBase(screenshot_method='mss')
+ctl.game_win.win_title = '崩坏：星穹铁道'
+assert ctl.init_game_win()
+bridge.install_bridge(ctl)
+entry.install_entry_hook()
+print(screen.current_screen(refresh=True), screen.is_in_run())
+
+if runner.ensure_ready(ctl):
+    du = DivergentUniverse()
+    du.process_re_enter = types.MethodType(runner._our_re_enter, du)
+    du.process_battle_stage = types.MethodType(runner._our_battle_stage, du)
+    du.loop()
+"@
+```
+
+日志默认 `debug/m7a_port.log`；用环境变量 `SR_OD_M7A_LOG_FILE` 指定别的文件。
+
+**长跑纪律**：一律后台 job + 短轮询；每次启动前先清残留 python（见踩坑 9）；
+接敌问题没解决前，别让它在战斗区无限重进（会一直循环花时间，战绩无进展）。
