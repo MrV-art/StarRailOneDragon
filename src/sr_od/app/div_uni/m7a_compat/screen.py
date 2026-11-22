@@ -50,7 +50,7 @@ SCREEN_TEMPLATES: dict[str, list[str]] = {
 #: 「局内」的判据：左上角阶段图标（与 M7A 的 ``check_stage`` 用的是同一个模板）
 IN_RUN_TEMPLATE = "./assets/images/screen/divergent_universe/stage.png"
 #: 阶段图标所在区域（比例裁剪，左上角）
-IN_RUN_CROP = (33 / 1920, 52 / 1080, 68 / 1920, 60 / 1080)
+IN_RUN_CROP = (33 / 1920, 52 / 1080, 68 / 1920, 60 / 1080)   # (x, y, 宽, 高)，与 M7A check_stage 一致
 
 #: 判断顺序：先具体后笼统（mode_select 的子页面必须先判，否则会被父页吞掉）
 SCREEN_ORDER = [
@@ -61,8 +61,17 @@ SCREEN_ORDER = [
     "main",
 ]
 
-#: 认界面用的阈值（比 find_element 默认的 0.9 略松一点：整屏模板受 HDR/亮度影响）
-SCREEN_THRESHOLD = 0.85
+#: 认界面用的阈值。
+#: ★ 2026-11-22 实机：M7A 的 ``divergent_main.png`` 对 4.7 版「乐园漫记」主界面
+#:   实测只有 **0.872**，而画面有动画/光效，分数会抖动 ⇒ 0.85 会偶发漏判。
+#:   降到 0.82，并配合下面的 OCR 兜底。
+SCREEN_THRESHOLD = 0.82
+
+#: 模板全都不中时的 OCR 兜底（慢约 0.5~1s，但能扛版本差异）
+OCR_FALLBACK: dict[str, tuple[tuple[str, ...], tuple[float, float, float, float]]] = {
+    "divergent_main": (("开始游戏", "乐园漫记"), (0.55, 0.60, 0.99, 0.99)),
+    "divergent_mode_select": (("模式选择", "常规演算", "周期演算"), (0.10, 0.20, 0.95, 0.95)),
+}
 
 _forced_screen: Optional[str] = None
 _entry_hook: Optional[Callable[[str], bool]] = None
@@ -87,8 +96,18 @@ def force_screen(name: Optional[str]) -> None:
 # 判定
 # ---------------------------------------------------------------------------
 def is_in_run() -> bool:
-    """是否已在差分宇宙**局内**（左上角有阶段图标）。"""
-    return auto.find_element(IN_RUN_TEMPLATE, "image", SCREEN_THRESHOLD, crop=IN_RUN_CROP) is not None
+    """是否已在差分宇宙**局内**。
+
+    两级判据（★ 2026-11-22 实机补齐）：
+      ① 左上角阶段图标（`stage.png`）—— 区域地图里才有；
+      ② 左上角「差分宇宙」字样 —— 选面具/选站点这类**覆盖层没有阶段图标**，
+         只有「差分宇宙 · 欢愉假面」这行标题（实测 OCR 稳定读出「差分宇宙」）。
+    只判 ① 会把「选择一张面具」这种开局界面误判成"不在局内"，进而让入口流程
+    一直等到超时（实机踩过）。
+    """
+    if auto.find_element(IN_RUN_TEMPLATE, "image", SCREEN_THRESHOLD, crop=IN_RUN_CROP) is not None:
+        return True
+    return auto.find_element("差分宇宙", "ocr", 0.85, crop=(0.0, 0.0, 0.35, 0.08)) is not None
 
 
 def current_screen(refresh: bool = True) -> str:
@@ -107,6 +126,13 @@ def current_screen(refresh: bool = True) -> str:
         for tpl in SCREEN_TEMPLATES.get(name, []):
             if auto.find_element(tpl, "image", SCREEN_THRESHOLD) is not None:
                 return name
+
+    # 模板全不中 → OCR 兜底（应对 UI 版本差异）
+    for name, (texts, crop) in OCR_FALLBACK.items():
+        for text in texts:
+            if auto.find_element(text, "ocr", 0.85, crop=crop) is not None:
+                log.debug("界面用 OCR 兜底判定为 %s（模板未命中）", name)
+                return name
     return "unknown"
 
 
@@ -117,8 +143,12 @@ def wait_for_screen_change(name: str, timeout: float = 60.0, interval: float = 0
     因为调用方 ``DivergentUniverse`` 自己会处理失败路径，抛错反而更难收拾。
     """
     if name == "divergent_main":
-        # M7A 的语义：divergent_main 是「差分宇宙主界面」，局内也算过了这一步
-        accepted = ("divergent_main", "divergent_in_run")
+        # M7A 的语义：divergent_main 是「差分宇宙那一片」，只要已经在差分宇宙里就算过：
+        # 主界面 / 模式选择（含子页）/ 局内 都接受。
+        # 否则移植代码里 start() 的第一步会白等 60 秒（实机前预判）。
+        accepted = ("divergent_main", "divergent_in_run",
+                    "divergent_mode_select", "divergent_mode_select_normal",
+                    "divergent_mode_select_cycle")
     else:
         accepted = (name,)
     deadline = time.monotonic() + max(0.0, timeout)

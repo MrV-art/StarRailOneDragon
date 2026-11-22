@@ -1,22 +1,24 @@
 # -*- coding: utf-8 -*-
-"""进入差分宇宙的导航流程（我们自己实现，替代 M7A 的 screens.json 状态机）。
+"""进入差分宇宙的导航流程（我们自己的实现，替代 M7A 的 screens.json 状态机）。
 
-为什么需要它
+真实路径（2026-11-22 实机标定，与我们旧脚本 ``div_uni_auto.enter_via_guide`` 一致）
+--------------------------------------------------------------------------------
+    任意界面
+      ├─ ESC            → 手机菜单（右侧面板出现「指南」）
+      ├─ 点「指南」      → 星际和平指南（默认停在「生存索引」页）
+      ├─ 点顶部第 3 个图标（**星球/土星形，带红点** = 「旷宇纷争」页签）
+      ├─ 点「差分宇宙」  → 差分宇宙详情
+      ├─ 点「前往参与」  → 差分宇宙主界面
+      └─ 有「继续进度」点它；否则「开始游戏」→「周期演算」→「继续进度 / 开始挑战」
+
+关键坐标说明
 ------------
-移植过来的 ``DivergentUniverse`` 在 ``start_war()`` 里要求「已处在差分宇宙
-模式选择界面」；M7A 用它的 BFS 状态机从任意界面点过去，我们没有搬那套。
-所以这里用**我们熟悉的、够用的**最小步骤把界面推到模式选择：
+星球页签是**图标**，OCR 认不出，只能用固定位置点：
+    旧脚本给的是物理坐标 ``(1200, 420)``（4K 屏）；
+    按 4K→1920 标准换算 = ``(600, 210)``，实机截图核对一致（图标中心正落在该点）。
+所以 ``GUIDE_PLANET_STD`` 是**标准坐标**，与 compat 层的坐标系一致，不需要再换算。
 
-    主世界/任意界面 → 打开指南 → 差分宇宙 → 「开始游戏」→（有「继续进度」就点）
-
-每一步都用 OCR 找文本再点击，并且**点完立即验证**（``screen.current_screen()``）；
-任一步失败就返回 False，由调用方决定重试还是放弃 —— 绝不静默继续。
-
-⚠️ 实机联调提示
---------------
-OCR 文本与按钮位置在不同分辨率/语言下可能有差异。本文件里的文本常量集中在
-``TEXTS`` 一处；如果实机发现某步点不中，先看 ``log`` 里是哪一步，再改常量。
-（我们旧脚本 ``div_uni_auto.py`` 里的 ``enter_via_guide`` 是同一套思路，可对照。）
+⚠️ 换分辨率/换 UI 版本时需要重新标定这一个坐标（其它步骤都是 OCR，不受影响）。
 """
 
 from __future__ import annotations
@@ -26,157 +28,388 @@ from typing import Optional
 
 from sr_od.app.div_uni.m7a_compat import auto, log, screen
 
-#: 界面上的关键文本（OCR 匹配用）
-TEXTS = {
-    "guide": ("指南", "星际和平指南"),          # 主界面右下角/菜单里的「指南」
-    "divergent": ("差分宇宙",),                # 指南里的差分宇宙入口
-    "start": ("开始游戏",),                    # 差分宇宙主界面的「开始游戏」
-    "continue": ("继续进度",),                 # 有存档时的「继续进度」
-    "mode_select": ("模式选择",),              # 模式选择页标题
-    # 模式选择页的两张卡（子页）。移植代码会用 change_to("..._normal"/"..._cycle") 请求切换。
-    "mode_normal": ("常规演算",),
-    "mode_cycle": ("周期演算",),
-    "confirm": ("确定", "确认"),
+#: 界面上的关键文本 + 建议的 OCR 裁剪区（None = 全屏）。
+#: 裁剪能把单次 OCR 从 ~2.8 s 压到 ~0.5-1 s，实机必需。
+TEXTS: dict[str, tuple[tuple[str, ...], Optional[tuple[float, float, float, float]]]] = {
+    # 启动器画面的「点击进入」
+    "click_enter": (("点击进入", "点击开始游戏", "进入游戏"), (0.25, 0.78, 0.50, 0.15)),
+    # 手机菜单右侧面板
+    "guide": (("指南",), (0.62, 0.55, 0.33, 0.40)),
+    # 旷宇纷争页里的差分宇宙入口
+    # ★ 2026-11-22 实机：左边列表项在 x≈0.175，裁剪区左边界必须 < 0.17，
+    #   否则「差分宇宙」被裁掉（实测 0.20 就漏了）。
+    "divergent": (("差分宇宙",), (0.08, 0.15, 0.87, 0.70)),
+    # 详情页**右下角**的「前往参与」（实机标准坐标约 (1490,880) ⇒ 0.78,0.81）
+    "participate": (("前往参与",), (0.60, 0.68, 0.39, 0.27)),
+    # 差分宇宙主界面（开始游戏在左下、继续进度在中间）
+    # ★ 实机：主界面「开始游戏」在**右下角**（标准坐标 ≈ (1495,985)）
+    "start": (("开始游戏",), (0.55, 0.70, 0.44, 0.29)),
+    "continue": (("继续进度",), (0.25, 0.50, 0.65, 0.45)),
+    # 模式选择
+    "mode_normal": (("常规演算",), (0.15, 0.25, 0.60, 0.65)),
+    "mode_cycle": (("周期演算",), (0.15, 0.25, 0.60, 0.65)),
+    # ★ 实机：周期演算详情页右下角的按钮是「启动「差分宇宙」」，不是「开始挑战」
+    "challenge": (("启动「差分宇宙」", "启动", "开始挑战"), (0.50, 0.72, 0.49, 0.27)),
+    # 局内暂停面板（ESC 打开）
+    "settle": (("结束并结算", "结束"), (0.15, 0.55, 0.45, 0.40)),
+    "leave": (("暂离",), (0.10, 0.35, 0.90, 0.55)),
+    "confirm2": (("确定", "确认"), (0.40, 0.55, 0.45, 0.40)),
+    "confirm": (("确定", "确认"), None),
 }
 
-#: 子页名 → 需要点的文本
+#: 星球（旷宇纷争）页签的标准坐标 —— 图标无文字，只能固定点
+GUIDE_PLANET_STD = (600, 210)
+
+#: 子页名 → TEXTS 的键
 MODE_TEXT = {
     "divergent_mode_select_normal": "mode_normal",
     "divergent_mode_select_cycle": "mode_cycle",
 }
 
 
-def _click_text(candidates: tuple[str, ...],
-                timeout: float = 8.0,
-                interval: float = 1.0,
+# ---------------------------------------------------------------------------
+# 基础动作
+# ---------------------------------------------------------------------------
+def _click_text(key: str, timeout: float = 8.0, interval: float = 0.8,
                 threshold: float = 0.85) -> bool:
-    """OCR 找到任一候选文本并点击。返回是否点中。"""
+    """按 ``TEXTS[key]`` 找文本并点击（走桥接层，标准坐标 → 真实坐标）。"""
+    texts, crop = TEXTS[key]
     deadline = time.monotonic() + max(0.0, timeout)
     while time.monotonic() < deadline:
-        for text in candidates:
-            box = auto.find_element(text, "ocr", threshold)
+        kwargs = {"crop": crop} if crop else {}
+        for text in texts:
+            box = auto.find_element(text, "ocr", threshold, **kwargs)
             if box:
                 (x1, y1), (x2, y2) = box
                 cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
                 log.info("点击「%s」@(%d,%d)", text, cx, cy)
                 if auto._input is not None and hasattr(auto._input, "click_standard"):
-                    auto._input.click_standard(cx, cy)      # 走桥接层：标准坐标 → 真实坐标
+                    auto._input.click_standard(cx, cy)
                 else:
                     auto.click_element_with_pos((cx, cy))
                 return True
         time.sleep(interval)
-    log.warning("在 %.0fs 内没找到文本 %s", timeout, candidates)
+    log.warning("在 %.1fs 内没找到文本 %s", timeout, texts)
     return False
 
 
-def _back_to_world(timeout: float = 20.0) -> bool:
-    """尽量回到主世界（连续 ESC，直到不再处于差分宇宙相关界面）。"""
-    for i in range(6):
-        cur = screen.current_screen()
-        if cur in ("main", "unknown"):
+def _click_std(x: int, y: int, settle: float = 1.6) -> None:
+    """在标准坐标上点一下（用于图标类目标）。"""
+    log.info("点击固定位置 (%d,%d)", x, y)
+    if auto._input is not None and hasattr(auto._input, "click_standard"):
+        auto._input.click_standard(x, y)
+    else:
+        auto.click_element_with_pos((x, y))
+    time.sleep(settle)
+
+
+def _seen(key: str, timeout: float = 1.2) -> bool:
+    """``TEXTS[key]`` 是否在屏幕上（只看不点）。"""
+    texts, crop = TEXTS[key]
+    kwargs = {"crop": crop} if crop else {}
+    return any(auto.find_element(t, "ocr", 0.85, **kwargs) for t in texts)
+
+
+# ---------------------------------------------------------------------------
+# 各阶段
+# ---------------------------------------------------------------------------
+def ensure_in_world(timeout: float = 90.0, max_absent: int = 3) -> bool:
+    """确保已进入主世界（处理启动器画面的「点击进入」）。
+
+    ★ 2026-11-22 实机踩到：游戏可能停在**别的界面**（例如上一次探针留下的指南页），
+      此时既不是 main、也看不到「点击进入」。原来这里会死等 90 秒 ✗。
+      现在连续 ``max_absent`` 次没看到「点击进入」就快速返回 False，
+      交给调用方走「ESC → 指南」那条路。
+    """
+    deadline = time.monotonic() + max(0.0, timeout)
+    absent = 0
+    while time.monotonic() < deadline:
+        if screen.current_screen() == "main":
+            log.info("已在主世界")
             return True
-        log.info("当前 %s，按 ESC 回退（第 %d 次）", cur, i + 1)
+        if _click_text("click_enter", timeout=2.5):
+            log.info("点了「点击进入」，等待主世界加载")
+            for _ in range(60):
+                time.sleep(1.0)
+                if screen.current_screen() == "main":
+                    log.info("已进入主世界")
+                    return True
+            absent = 0
+            continue
+        absent += 1
+        if absent >= max_absent:
+            log.info("连续 %d 次没看到「点击进入」⇒ 不在启动器画面，直接走菜单入口", absent)
+            return False
+        time.sleep(1.0)
+    log.warning("未能确认进入主世界（当前 %s）", screen.current_screen())
+    return False
+
+
+def resume_to_mode_select(timeout: float = 90.0) -> bool:
+    """轻量返回：局内/大厅 → 暂离 → 开始游戏 → 模式选择。
+
+    移植代码的 ``process_re_enter()`` 依赖 ``screen.change_to('divergent_mode_select')``
+    把界面送回大厅；这条路径**不能**走指南（那会一路退回主世界，然后它找不到
+    「继续进度」直接抛 RuntimeError，实机 23:00 踩到）。
+    """
+    started = time.monotonic()
+
+    if screen.is_in_run():
         auto.press_key("esc")
+        time.sleep(2.0)
+        if not _click_text("leave", timeout=6.0):
+            if not _click_text("settle", timeout=4.0):
+                log.warning("暂停面板里既没有「暂离」也没有「结束并结算」")
+                return False
+            time.sleep(1.2)
+            _click_text("confirm2", timeout=4.0)
+        time.sleep(2.5)
+
+    for _ in range(3):
+        cur = screen.current_screen()
+        if cur in ("divergent_mode_select", "divergent_mode_select_normal",
+                   "divergent_mode_select_cycle"):
+            log.info("已回到模式选择界面")
+            return True
+        if _seen("start", timeout=1.5):
+            _click_text("start", timeout=6.0)
+            time.sleep(2.0)
+            if _seen("mode_cycle", timeout=1.5):
+                _click_text("mode_cycle", timeout=4.0)
+                time.sleep(1.5)
+            continue
+        if _seen("continue", timeout=1.5):
+            log.info("已到「继续进度」界面")
+            return True
+        time.sleep(2.0)
+        if time.monotonic() - started > timeout:
+            break
+    cur = screen.current_screen()
+    log.warning("轻量返回到模式选择失败（当前 %s）", cur)
+    return cur in ("divergent_mode_select", "divergent_mode_select_normal",
+                   "divergent_mode_select_cycle")
+
+
+def leave_current_run(timeout: float = 90.0) -> bool:
+    """退出当前这局（ESC → 结束并结算 → 确认），回到主世界/大厅。
+
+    为什么单写一个：``_normalize_to_world`` 只按 ESC，在局内只会反复开合暂停面板，
+    退不出去（暂停面板必须点「结束并结算」）。
+    """
+    if not screen.is_in_run():
+        return True
+    started = time.monotonic()
+    auto.press_key("esc")
+    time.sleep(2.0)
+    # ★ 23:01 实机：差分宇宙的暂停面板第一项是「暂离」（保留进度回大厅），
+    #   「结束并结算」只在结算场景出现。所以**先试暂离**，别再一律找结束并结算。
+    if _click_text("leave", timeout=6.0):
+        log.info("已点「暂离」，等待回到大厅")
+    elif _click_text("settle", timeout=6.0):
+        log.info("已点「结束并结算」")
         time.sleep(1.2)
-    return screen.current_screen() in ("main", "unknown")
+        _click_text("confirm2", timeout=5.0)
+    else:
+        log.warning("暂停面板里既没有「暂离」也没有「结束并结算」")
+        return False
+    time.sleep(2.5)
+    while time.monotonic() - started < timeout:
+        if not screen.is_in_run():
+            log.info("已退出对局")
+            return True
+        time.sleep(2.0)
+    log.warning("退出对局超时（仍在局内）")
+    return False
 
 
-def navigate_to_mode_select(timeout: float = 180.0) -> bool:
-    """把界面导航到「差分宇宙 - 模式选择」。
+def _normalize_to_world(max_esc: int = 6) -> bool:
+    """连续 ESC 直到回到主世界（从详情页/局内可能要按 3~4 次）。
 
-    返回 True 表示 ``screen.current_screen()`` 已确认在模式选择（或其子页）。
+    ★ 实机教训：从「周期演算详情页」退回主世界要按 3~4 次 ESC，
+      原来只试 3 次就放弃 → 永远打不开指南。
+    """
+    for i in range(max_esc):
+        if screen.current_screen() == "main":
+            return True
+        log.info("ESC 退回主世界（第 %d 次，当前 %s）", i + 1, screen.current_screen())
+        auto.press_key("esc")
+        time.sleep(1.5)
+    return screen.current_screen() == "main"
+
+
+def _open_guide() -> bool:
+    """ESC 打开手机菜单 → 点「指南」。
+
+    步骤：① 已经在菜单里就直接点；② 否则先规整回主世界；③ 再按一次 ESC 开菜单。
+    """
+    if _seen("guide", timeout=1.2):
+        log.info("已在菜单里（能看到「指南」）")
+        return _click_text("guide", timeout=8.0)
+
+    if not _normalize_to_world():
+        log.warning("没能退回主世界（当前 %s）", screen.current_screen())
+
+    for i in range(3):
+        auto.press_key("esc")
+        time.sleep(1.7)
+        if _seen("guide", timeout=1.2):
+            log.info("菜单已打开（第 %d 次 ESC）", i + 1)
+            break
+    return _click_text("guide", timeout=8.0)
+
+
+def navigate_to_mode_select(timeout: float = 180.0, *, enter_run: bool = True) -> bool:
+    """把界面导航到「差分宇宙 - 模式选择」（或其子页/局内）。
+
+    :param enter_run: 深度控制（实机关键）
+        True  —— 一路点到「继续进度/启动」，最终进入局内（自己开跑时用）
+        False —— 点到「开始游戏」后停下，停在"能看到继续进度"的那一屏。
+                 这是 ``DivergentUniverse.change_to('divergent_mode_select')`` 的契约：
+                 它随后会**自己**点「继续进度」（process_re_enter:918），
+                 我们再点一次就点空了 ⇒ ``RuntimeError: 未找到继续进度按钮``。
     """
     started = time.monotonic()
 
     def left() -> float:
         return max(0.0, timeout - (time.monotonic() - started))
 
+    # ★ 局内判定用 is_in_run()（阶段图标/左上角文字），**不要**用 current_screen()：
+    #   暂停面板打开时它会闪成 unknown，于是流程滑落到"ESC 找主世界"里空转
+    #   （实机 23:02 连打 6 次 ESC 都没出来，因为局内 ESC 只开合暂停面板）。
+    if screen.is_in_run():
+        log.info("当前在局内 ⇒ 走「暂离」轻量路径回大厅/模式选择")
+        if resume_to_mode_select():
+            return True
+        log.info("暂离路径失败，退回「结束并结算 + 指南」全流程")
+        leave_current_run()
+
     cur = screen.current_screen()
     log.info("入口流程开始，当前界面：%s", cur)
 
-    # 已经在模式选择（或子页）→ 什么都不用做
     if cur in ("divergent_mode_select", "divergent_mode_select_normal", "divergent_mode_select_cycle"):
         log.info("已在模式选择界面，跳过导航")
         return True
 
-    # 局内：先用 ESC 退到大厅/主世界，再走正常入口
-    if cur == "divergent_in_run":
-        log.info("当前在局内，先退回到大厅/主世界")
-        _back_to_world()
+    # 只在「疑似启动器画面」时才做点击进入；其它界面（菜单/指南/详情页）直接走菜单入口
+    if cur != "main":
+        if _seen("click_enter", timeout=1.5):
+            if not ensure_in_world(timeout=min(60.0, left())):
+                return False
+        else:
+            log.info("当前不在启动器画面（%s）⇒ 直接走「ESC → 指南」入口", cur)
 
-    # ① 指南
-    if not _click_text(TEXTS["guide"], timeout=min(10.0, left())):
-        log.warning("没找到「指南」入口")
+    # ① ESC → 指南
+    if not _open_guide():
+        log.warning("没能打开「指南」")
         return False
-    time.sleep(1.0)
+    time.sleep(1.5)
 
-    # ② 差分宇宙
-    if not _click_text(TEXTS["divergent"], timeout=min(10.0, left())):
-        log.warning("指南里没找到「差分宇宙」")
+    # ② 指南顶部 → 星球页签（旷宇纷争）
+    if not _seen("divergent", timeout=1.0):
+        _click_std(GUIDE_PLANET_STD[0], GUIDE_PLANET_STD[1])
+        time.sleep(1.5)
+
+    # ③ 差分宇宙（先点左侧列表里的这一项，右侧才会切到它的详情）
+    if not _click_text("divergent", timeout=10.0):
+        log.warning("旷宇纷争页里没找到「差分宇宙」")
         return False
+    time.sleep(1.5)
 
-    # ③ 开始游戏 / 继续进度（有存档时优先继续）
-    got_start = _click_text(TEXTS["start"], timeout=min(12.0, left()))
-    if not got_start:
-        if not _click_text(TEXTS["continue"], timeout=min(8.0, left())):
-            log.warning("既没找到「开始游戏」也没找到「继续进度」")
-            return False
+    # ④ 前往参与
+    if not _click_text("participate", timeout=10.0):
+        log.warning("详情页没找到「前往参与」")
+        return False
+    time.sleep(2.5)
 
-    # ④ 验证
-    ok = screen.wait_for_screen_change("divergent_mode_select", timeout=min(30.0, left()))
-    if ok:
-        log.info("已进入模式选择界面")
+    # ⑤ 主界面：继续进度优先；否则开始游戏 → 周期演算 → 继续/开始挑战
+    if not _seen("continue", timeout=1.5):
+        if _click_text("start", timeout=8.0):
+            time.sleep(2.0)
+        if _seen("mode_cycle", timeout=1.5):
+            _click_text("mode_cycle", timeout=6.0)
+            time.sleep(1.5)
+        if _seen("continue", timeout=1.5):
+            _click_text("continue", timeout=5.0)
+        elif _seen("challenge", timeout=1.5):
+            _click_text("challenge", timeout=5.0)
     else:
-        log.warning("导航结束但界面仍未确认（当前 %s）", screen.current_screen())
+        _click_text("continue", timeout=5.0)
+
+    if not enter_run:
+        ok = _seen("continue", timeout=2.0) or screen.current_screen() == "divergent_main"
+        log.info("入口流程（enter_run=False）结束：界面=%s 可续档=%r 用时=%.0fs",
+                 screen.current_screen(), ok, time.monotonic() - started)
+        return ok
+
+    # ⑥ 等待加载：点「启动」后游戏要 15~25 秒才进局（只会等 3 秒就判失败 ✗ 实机踩过）
+    log.info("已点启动，等待进入局内（最多 90 秒）…")
+    deadline = time.monotonic() + min(90.0, max(20.0, left()))
+    cur = "unknown"
+    while time.monotonic() < deadline:
+        cur = screen.current_screen()
+        if cur in ("divergent_in_run", "divergent_mode_select",
+                   "divergent_mode_select_normal", "divergent_mode_select_cycle"):
+            break
+        time.sleep(2.0)
+
+    ok = cur in ("divergent_in_run", "divergent_mode_select",
+                 "divergent_mode_select_normal", "divergent_mode_select_cycle")
+    log.info("入口流程结束：界面=%s 结果=%r 用时=%.0fs", cur, ok, time.monotonic() - started)
     return ok
 
 
 def navigate_to_mode_select_mode(mode: str, timeout: float = 60.0) -> bool:
     """导航到模式选择的**子页**（常规/周期）。
 
-    移植代码里 ``choose_level()`` 之前会 ``change_to("divergent_mode_select_cycle")``
-    或 ``..._normal``，那一步就是靠这里点对应的卡片完成的。
+    移植代码在 ``choose_level()`` 之前会 ``change_to("divergent_mode_select_cycle")``，
+    那一步靠这里点对应卡片完成。
     """
     target = "divergent_mode_select_%s" % mode
     if screen.current_screen() == target:
         return True
     if not navigate_to_mode_select(timeout=timeout):
         return False
+    if screen.current_screen() == target:
+        return True
 
     key = MODE_TEXT.get(target)
     if key is None:
         return screen.wait_for_screen_change(target, timeout=10)
-
-    if not _click_text(TEXTS[key], timeout=min(12.0, timeout)):
-        log.warning("模式选择页没找到「%s」", TEXTS[key][0])
+    if not _click_text(key, timeout=min(12.0, timeout)):
+        log.warning("模式选择页没找到「%s」", TEXTS[key][0][0])
         return False
-    ok = screen.wait_for_screen_change(target, timeout=min(20.0, timeout))
-    if ok:
-        log.info("已切到 %s", target)
-    else:
-        log.warning("切换 %s 后界面未确认（当前 %s）", target, screen.current_screen())
-    return ok
+    return screen.wait_for_screen_change(target, timeout=min(20.0, timeout))
 
 
+# ---------------------------------------------------------------------------
+# 钩子
+# ---------------------------------------------------------------------------
 def install_entry_hook(enable: bool = True) -> None:
-    """把本模块注册给 ``screen.change_to``，让移植代码能请求导航。
-
-    :param enable: False 表示注销（收尾时调用，避免钩子污染其它流程）
-    """
-
+    """把本模块注册给 ``screen.change_to``。``enable=False`` 表示注销。"""
     if not enable:
         screen.set_entry_hook(None)
         log.info("入口钩子已注销")
         return
 
     def _hook(target: str) -> bool:
+        inside = screen.is_in_run() or screen.current_screen() == "divergent_main"
         if target in MODE_TEXT:
             mode = "cycle" if target.endswith("cycle") else "normal"
+            if inside and not resume_to_mode_select():
+                return False
+            if screen.current_screen() == target:
+                return True
             return navigate_to_mode_select_mode(mode)
         if target.startswith("divergent_mode_select"):
-            return navigate_to_mode_select()
+            if inside:
+                return resume_to_mode_select()
+            return navigate_to_mode_select(enter_run=False)
+        if target == "divergent_main":
+            if inside:
+                return True
+            return navigate_to_mode_select(enter_run=False)
         log.warning("入口钩子不支持目标界面：%s", target)
         return False
 
     screen.set_entry_hook(_hook)
-    log.info("入口钩子已注册（支持 divergent_mode_select / _normal / _cycle）")
+    log.info("入口钩子已注册（支持 divergent_main / mode_select / _normal / _cycle）")

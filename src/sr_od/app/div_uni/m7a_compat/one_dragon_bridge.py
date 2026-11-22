@@ -34,22 +34,46 @@ from . import log
 # ---------------------------------------------------------------------------
 # 键名映射：M7A 写法 → 我们工程 VK_CODE 支持的写法
 # ---------------------------------------------------------------------------
-#: 只列**确实不同**的；同名的（w/a/s/d/f/shift/ctrl/alt/tab/数字）原样透传。
-KEY_MAP: dict[str, str] = {
-    "esc": "escape",
-    "escape": "escape",
-    "enter": "return",
-    "return": "return",
-    "space": "spacebar",
-    "spacebar": "spacebar",
-    "return_": "return",
+#: ★ 2026-11-22 实机踩到：我们工程有**两套**键名约定，别混用。
+#:
+#: 前台（``KeyboardMouseController`` → **pynput**）：``get_keyboard_button()`` 先查
+#: ``pynput.keyboard.Key.__members__``，成员名是 ``esc`` / ``enter`` / ``space``；
+#: 传 ``escape`` 会退化成字符串再交给 pynput，直接抛 ``ValueError: 'escape'``
+#: （实机日志：``key_down(escape) 失败: escape``，菜单完全打不开）。
+#:
+#: 后台（``backend_keyboard_mouse_contoller`` → **SendMessage + VK_CODE**）：
+#: 表里写的是 ``escape`` / ``return`` / ``spacebar``。
+KEY_MAP_FOREGROUND: dict[str, str] = {
+    # 把各种写法都收敛到 pynput 的成员名
+    "escape": "esc", "esc": "esc",
+    "return": "enter", "enter": "enter",
+    "spacebar": "space", "space": "space",
+    "ctrl": "ctrl", "control": "ctrl",
+    "shift": "shift", "alt": "alt", "tab": "tab",
+    "backspace": "backspace", "delete": "delete",
 }
 
+KEY_MAP_BACKGROUND: dict[str, str] = {
+    # 收敛到 VK_CODE 的键名
+    "esc": "escape", "escape": "escape",
+    "enter": "return", "return": "return",
+    "space": "spacebar", "spacebar": "spacebar",
+}
 
-def map_key(key: str) -> str:
-    """把 M7A 的键名翻译成我们工程的键名。未知键原样返回（让底层去报错）。"""
+#: 兼容旧名字（有些地方还在用 map_key）
+KEY_MAP = KEY_MAP_FOREGROUND
+
+
+def map_key(key: str, background: bool = False) -> str:
+    """把 M7A 的键名翻译成本工程当前输入通道认可的键名。
+
+    :param background: True 表示走后台（SendMessage/VK_CODE），False 表示前台（pynput）
+    """
     low = str(key).strip().lower()
-    return KEY_MAP.get(low, low)
+    table = KEY_MAP_BACKGROUND if background else KEY_MAP_FOREGROUND
+    mapped = table.get(low, low)
+    # 单字符（a/w/s/d/f/数字）两种通道都通用，直接透传
+    return mapped
 
 
 class PcControllerInput:
@@ -67,8 +91,40 @@ class PcControllerInput:
         self.calls: list[tuple[str, object]] = []
 
     # -- 键盘 ---------------------------------------------------------
+    def _ensure_foreground(self) -> None:
+        """确保游戏窗口在前台。
+
+        ★★ 2026-11-22 实机踩到：**鼠标点击有绝对坐标所以照常生效，但按键是发给
+        当前前台窗口的**。DSH 会话窗口/终端在前台时，W/A/D/F 全打到了别的窗口上，
+        游戏里角色一动不动 —— 而日志显示脚本"正常在按 W"。
+        症状极像"按键被游戏吞掉/输入法拦截"，实际只是窗口没在前台。
+
+        成本：``is_win_active()`` 是廉价的 Win32 查询；只有在真的不在前台时才
+        调 ``active_window()``（会抢一次焦点），避免每帧都抢。
+        """
+        try:
+            gw = getattr(self.controller, "game_win", None)
+            if gw is None:
+                return
+            # 注意：本工程的 ``is_win_active`` 是 **property**（bool），不是方法 ✗
+            # （第一版写成 callable(checker) and checker() ⇒ 永远走不到 return，
+            #   结果每次按键都抢一次焦点 + sleep，循环被拖慢数倍。）
+            state = getattr(gw, "is_win_active", None)
+            active = state() if callable(state) else bool(state)
+            if active:
+                return
+            self.controller.active_window()
+            time.sleep(0.12)
+        except Exception as exc:                # noqa: BLE001 - 抢焦点失败不应炸主流程
+            log.debug("确保前台失败：%s", exc)
+
+    def _map(self, key: str) -> str:
+        """按当前输入通道选择键名约定（前台 pynput / 后台 VK_CODE）。"""
+        return map_key(key, background=bool(getattr(self.controller, "background_mode", False)))
+
     def key_down(self, key: str) -> bool:
-        k = map_key(key)
+        self._ensure_foreground()
+        k = self._map(key)
         self.calls.append(("key_down", k))
         try:
             # btn_* 会按当前输入通道（键鼠/手柄）分发；不要直接摸 keyboard_controller，
@@ -80,7 +136,7 @@ class PcControllerInput:
             return False
 
     def key_up(self, key: str) -> bool:
-        k = map_key(key)
+        k = self._map(key)
         self.calls.append(("key_up", k))
         try:
             self.controller.btn_release(k)
@@ -147,6 +203,7 @@ class PcControllerInput:
         return self._move_to_standard(x, y)
 
     def mouse_down(self, x: Optional[int] = None, y: Optional[int] = None) -> bool:
+        self._ensure_foreground()
         self.calls.append(("mouse_down", (x, y)))
         if x is not None and y is not None and not self._move_to_standard(x, y):
             return False
@@ -176,6 +233,7 @@ class PcControllerInput:
 
     def click_standard(self, x: int, y: int, press_time: float = 0.0, alt: bool = False) -> bool:
         """在标准坐标上点击（走 controller.click，自动换算到真实屏幕）。"""
+        self._ensure_foreground()
         self.calls.append(("click", (x, y)))
         try:
             from one_dragon.base.geometry.point import Point
@@ -200,6 +258,14 @@ def make_frame_provider(controller) -> Callable:
     * ``pos`` 用 4 元组 ``(left, top, width, height)``，与 M7A 一致；
     * ``scale`` 恒为 1.0 —— 因为 ``controller.get_screenshot()`` 返回的已经是
       1920x1080 标准帧，模板匹配不需要再缩放（这是 4K 能直通的关键）。
+
+    ★ 2026-11-22 实机踩到（很隐蔽）：
+      ``pos`` 的前两项**必须包含裁剪偏移**。compat 的 ``calculate_text_position()``
+      是用 ``box + screenshot_pos[0:2]`` 把「截图坐标系」换算回「整帧坐标系」的；
+      如果 ``pos`` 恒为 ``(0, 0, ...)``，那么**带 crop 的 OCR 结果会少掉偏移**：
+      实测 ``crop=(0.62,0.55,0.95,0.95)`` 找「指南」返回 ``((129,188),(173,214))``，
+      而真实位置是 ``((1318,782),(1362,806))`` ⇒ 点到了左上角标题上 ✗。
+      所以这里返回 ``(px1, py1, full_w, full_h)``。
     """
     import numpy as np
     from PIL import Image
@@ -220,23 +286,53 @@ def make_frame_provider(controller) -> Callable:
 
         # controller 给的是 BGR（cv2），M7A 的 auto.screenshot 是 PIL RGB
         rgb = sub[:, :, ::-1]
-        return Image.fromarray(np.ascontiguousarray(rgb)), (0, 0, full_size[0], full_size[1]), 1.0
+
+        # ★★ 2026-11-22 实机第二个连锁坑：compat 的 take_screenshot() 用
+        #    ``_frame_full_width = screenshot_pos[2] / crop[2]`` 反推整帧宽度。
+        #    我们的 pos[2] 已经是**整帧宽**（为的是让 OCR 的裁剪偏移能加上去），
+        #    于是 1920 / 0.0354 ≈ 54237 ⇒ 尺度算成 28 倍 ⇒ 模板被放大到离谱 ⇒
+        #    匹配分数明明 0.986 却返回 None（"在局内却判不出局内"就是这么来的）。
+        #    解法：顺手把整帧尺寸登记给 Screenshot.last_full_size，让 compat 走那条分支。
+        try:
+            from .screenshot import Screenshot
+            Screenshot.last_full_size = (full_size[0], full_size[1])
+        except Exception:                    # noqa: BLE001
+            pass
+
+        return (Image.fromarray(np.ascontiguousarray(rgb)),
+                (px1, py1, full_size[0], full_size[1]), 1.0)
 
     return provider
 
 
 def _normalize_crop(crop) -> tuple[float, float, float, float]:
-    """裁剪比例归一化（容忍 None/像素误传/顺序颠倒）。"""
+    """把 M7A 的 crop 归一化成 ``(x1, y1, x2, y2)`` 比例。
+
+    ★★ 2026-11-22 实机踩了大坑：M7A 的 crop 语义是 **(x, y, 宽, 高)**，
+       不是 (x1, y1, x2, y2)！最初这里按"角点"解释，于是
+       ``check_title()`` 的 ``(96/1920, 63/1080, 142/1920, 34/1080)``
+       被算成 ``x: 0.05→0.074, y: 0.058→0.031`` —— **高度为负**，只截到 1 像素，
+       标题 OCR 永远读不到 ⇒ 移植版 loop 在「选择一张面具」界面上完全不动手 ✗。
+       实机症状就是"画面停住、日志没动静"，极难定位。
+
+    像素写法（如 ``(33, 52, 68, 60)``）也按 (x, y, w, h) 处理，除以 1920x1080。
+    """
     if not crop:
         return (0.0, 0.0, 1.0, 1.0)
     try:
-        x1, y1, x2, y2 = [float(v) for v in crop]
+        x, y, w, h = [float(v) for v in crop]
     except Exception:                       # noqa: BLE001
         return (0.0, 0.0, 1.0, 1.0)
-    if x2 <= 1.0 and y2 <= 1.0 and x1 >= 0.0 and y1 >= 0.0:
-        return (max(0.0, x1), max(0.0, y1), min(1.0, x2), min(1.0, y2))
-    # 传进来的是像素：按 1920x1080 换算（M7A 里有几处写的是像素）
-    return (max(0.0, x1 / 1920), max(0.0, y1 / 1080), min(1.0, x2 / 1920), min(1.0, y2 / 1080))
+
+    # 宽/高 > 1 或 x/y > 1 ⇒ 像素单位
+    if max(abs(x), abs(y), abs(w), abs(h)) > 1.0:
+        x, y, w, h = x / 1920.0, y / 1080.0, w / 1920.0, h / 1080.0
+
+    x1, y1 = max(0.0, x), max(0.0, y)
+    x2, y2 = min(1.0, x + abs(w)), min(1.0, y + abs(h))
+    if x2 <= x1 or y2 <= y1:                # 非法/退化 ⇒ 整帧（宁可贵一点也别读空）
+        return (0.0, 0.0, 1.0, 1.0)
+    return (x1, y1, x2, y2)
 
 
 # ---------------------------------------------------------------------------
