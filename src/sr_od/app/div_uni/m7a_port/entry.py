@@ -32,7 +32,12 @@ from sr_od.app.div_uni.m7a_compat import auto, log, screen
 #: 裁剪能把单次 OCR 从 ~2.8 s 压到 ~0.5-1 s，实机必需。
 TEXTS: dict[str, tuple[tuple[str, ...], Optional[tuple[float, float, float, float]]]] = {
     # 启动器画面的「点击进入」
-    "click_enter": (("点击进入", "点击开始游戏", "进入游戏"), (0.25, 0.78, 0.50, 0.15)),
+        # ★★ 实机 00:11 定案（OCR 的"上下文"规律）：
+    #   全屏 OCR 读成 '点击进'（少一个字，0.999 但匹配不上）；
+    #   底部整条 25% 带 → 读出 '点击进入'（0.997 ✓）；
+    #   太窄的紧裁剪（如 x 0.25~0.75、y 0.78~0.93）→ 直接读不到。
+    #   ⇒ 入口类文字一律用"整条带"裁剪，不要用紧框。
+    "click_enter": (("点击进入", "点击开始游戏", "进入游戏"), (0.0, 0.75, 1.0, 0.25)),
     # 手机菜单右侧面板
     "guide": (("指南",), (0.62, 0.55, 0.33, 0.40)),
     # 旷宇纷争页里的差分宇宙入口
@@ -103,11 +108,24 @@ def _click_std(x: int, y: int, settle: float = 1.6) -> None:
     time.sleep(settle)
 
 
-def _seen(key: str, timeout: float = 1.2) -> bool:
-    """``TEXTS[key]`` 是否在屏幕上（只看不点）。"""
+def _seen(key: str, timeout: float = 1.2, interval: float = 0.6) -> bool:
+    """``TEXTS[key]`` 是否在屏幕上（只看不点）。
+
+    ★ 2026-11-23 00:12 实机：原版只查**一次**（timeout 参数没被用上），
+      而 OCR 对动态光效文字会偶发读错（同一画面 00:11:53 能读、00:11:56 读不出），
+      结果入口直接判"不在启动器画面"→ 白按 6 次 ESC → 放弃。
+      改成在 timeout 内重试，偶发漏读不再致命。
+    """
     texts, crop = TEXTS[key]
     kwargs = {"crop": crop} if crop else {}
-    return any(auto.find_element(t, "ocr", 0.85, **kwargs) for t in texts)
+    deadline = time.monotonic() + max(0.0, timeout)
+    while True:
+        for t in texts:
+            if auto.find_element(t, "ocr", 0.85, **kwargs):
+                return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(interval)
 
 
 # ---------------------------------------------------------------------------
@@ -127,7 +145,9 @@ def ensure_in_world(timeout: float = 90.0, max_absent: int = 3) -> bool:
         if screen.current_screen() == "main":
             log.info("已在主世界")
             return True
-        if _click_text("click_enter", timeout=2.5):
+        # 实机 00:13：这行字 OCR 偶发读错（动态光效），2.5 秒只够试一次
+        # ⇒ 换成 15 秒，给它 4~6 次机会。点「点击进入」多等几秒完全不亏。
+        if _click_text("click_enter", timeout=15.0):
             log.info("点了「点击进入」，等待主世界加载")
             for _ in range(60):
                 time.sleep(1.0)
@@ -146,48 +166,75 @@ def ensure_in_world(timeout: float = 90.0, max_absent: int = 3) -> bool:
 
 
 def resume_to_mode_select(timeout: float = 90.0) -> bool:
-    """轻量返回：局内/大厅 → 暂离 → 开始游戏 → 模式选择。
+    """把界面送到「能点继续进度」的那一屏（供移植代码自己续档）。
 
-    移植代码的 ``process_re_enter()`` 依赖 ``screen.change_to('divergent_mode_select')``
-    把界面送回大厅；这条路径**不能**走指南（那会一路退回主世界，然后它找不到
-    「继续进度」直接抛 RuntimeError，实机 23:00 踩到）。
+    ★★ 2026-11-22/23 实机两轮踩坑后重写，现在的原则是 **先看状态，再决定按键**：
+
+    1. **已经在「继续进度」这一屏** → 直接成功（这是最常见的情况：
+       ``process_re_enter`` 自己已经点过「暂离」并等到了主世界，我们再按 ESC 只会
+       把暂停面板开开关关，然后报"找不到暂离" ⇒ ``RuntimeError: 未找到继续进度按钮``）。
+    2. **在局内** → ESC 打开暂停面板（最多试 3 次，等面板出现）→ 点「暂离」
+       （没有就「结束并结算」）→ 等回到主世界。
+    3. **在大厅/主世界** → 只点「开始游戏」→（有「周期演算」就点）→ 停在继续进度那屏。
+    4. 任何一步失败都返回 False，由调用方决定（不要假装成功）。
     """
     started = time.monotonic()
 
+    def left() -> float:
+        return max(0.0, timeout - (time.monotonic() - started))
+
+    # ① 已经到"能点继续进度"的屏
+    if _seen("continue", timeout=2.0):
+        log.info("已在「继续进度」界面，无需导航")
+        return True
+
+    # ② 局内：ESC → 暂离
     if screen.is_in_run():
-        auto.press_key("esc")
-        time.sleep(2.0)
-        if not _click_text("leave", timeout=6.0):
-            if not _click_text("settle", timeout=4.0):
-                log.warning("暂停面板里既没有「暂离」也没有「结束并结算」")
-                return False
+        log.info("局内：打开暂停面板并暂离")
+        opened = False
+        for i in range(3):
+            auto.press_key("esc")
+            time.sleep(1.6)
+            if _seen("leave", timeout=1.5) or _seen("settle", timeout=1.5):
+                opened = True
+                break
+            log.info("暂停面板还没出现（第 %d 次）", i + 1)
+        if not opened:
+            log.warning("三次 ESC 都没等到暂停面板")
+            return False
+
+        if _seen("leave", timeout=1.0):
+            _click_text("leave", timeout=5.0)
+        elif _seen("settle", timeout=1.0):
+            _click_text("settle", timeout=5.0)
             time.sleep(1.2)
             _click_text("confirm2", timeout=4.0)
-        time.sleep(2.5)
+        else:
+            return False
 
-    for _ in range(3):
-        cur = screen.current_screen()
-        if cur in ("divergent_mode_select", "divergent_mode_select_normal",
-                   "divergent_mode_select_cycle"):
-            log.info("已回到模式选择界面")
-            return True
-        if _seen("start", timeout=1.5):
-            _click_text("start", timeout=6.0)
-            time.sleep(2.0)
-            if _seen("mode_cycle", timeout=1.5):
-                _click_text("mode_cycle", timeout=4.0)
-                time.sleep(1.5)
-            continue
-        if _seen("continue", timeout=1.5):
-            log.info("已到「继续进度」界面")
-            return True
+        # 等真正离开局内（is_in_run 变假）
+        for _ in range(int(min(30, left()))):
+            if not screen.is_in_run():
+                break
+            time.sleep(1.0)
+        log.info("暂离后局内=%r 界面=%r", screen.is_in_run(), screen.current_screen())
+
+    # ③ 大厅/主世界：走到"继续进度"那屏
+    if _seen("continue", timeout=2.0):
+        return True
+
+    if _seen("start", timeout=2.5):
+        _click_text("start", timeout=6.0)
         time.sleep(2.0)
-        if time.monotonic() - started > timeout:
-            break
-    cur = screen.current_screen()
-    log.warning("轻量返回到模式选择失败（当前 %s）", cur)
-    return cur in ("divergent_mode_select", "divergent_mode_select_normal",
-                   "divergent_mode_select_cycle")
+        if _seen("mode_cycle", timeout=2.0):
+            _click_text("mode_cycle", timeout=4.0)
+            time.sleep(1.5)
+    elif not _seen("mode_cycle", timeout=2.0):
+        log.info("既没有「开始游戏」也没有「周期演算」（当前 %r）", screen.current_screen())
+
+    ok = _seen("continue", timeout=3.0)
+    log.info("轻量返回到续档屏：%r（界面=%r）", ok, screen.current_screen())
+    return ok
 
 
 def leave_current_run(timeout: float = 90.0) -> bool:
@@ -290,9 +337,25 @@ def navigate_to_mode_select(timeout: float = 180.0, *, enter_run: bool = True) -
         log.info("已在模式选择界面，跳过导航")
         return True
 
+    # ★ 快捷路径：如果已经在"周期演算详情页"（有「继续进度」按钮），点一下就直接进局，
+    #   不用绕 指南→星球→差分宇宙→前往参与 那一整圈（实机约省 40 秒）。
+    if _seen("continue", timeout=2.0):
+        if not enter_run:
+            # ★ enter_run=False 的契约：**停在**这一屏，继续进度由调用方自己点
+            #   （DivergentUniverse.process_re_enter 会点）。我们点掉它会让对方点空。
+            log.info("已在续档屏（enter_run=False ⇒ 不代点「继续进度」）")
+            return True
+        log.info("检测到「继续进度」⇒ 直接续档进局")
+        _click_text("continue", timeout=8.0)
+        ok = screen.wait_for_screen_change("divergent_main", timeout=60)
+        log.info("直接续档：%r（界面=%r）", ok, screen.current_screen())
+        if ok:
+            return True
+        log.info("直接续档未成功，退回完整入口")
+
     # 只在「疑似启动器画面」时才做点击进入；其它界面（菜单/指南/详情页）直接走菜单入口
     if cur != "main":
-        if _seen("click_enter", timeout=1.5):
+        if _seen("click_enter", timeout=6.0):
             if not ensure_in_world(timeout=min(60.0, left())):
                 return False
         else:
@@ -322,6 +385,12 @@ def navigate_to_mode_select(timeout: float = 180.0, *, enter_run: bool = True) -
     time.sleep(2.5)
 
     # ⑤ 主界面：继续进度优先；否则开始游戏 → 周期演算 → 继续/开始挑战
+    if not enter_run:
+        # enter_run=False：只负责把「有继续进度」的这一屏摆出来，**不点它**
+        ok = _seen("continue", timeout=3.0) or screen.current_screen() == "divergent_main"
+        log.info("入口流程（enter_run=False）停在续档屏：%r（界面=%r）", ok, screen.current_screen())
+        return ok
+
     if not _seen("continue", timeout=1.5):
         if _click_text("start", timeout=8.0):
             time.sleep(2.0)
@@ -334,12 +403,6 @@ def navigate_to_mode_select(timeout: float = 180.0, *, enter_run: bool = True) -
             _click_text("challenge", timeout=5.0)
     else:
         _click_text("continue", timeout=5.0)
-
-    if not enter_run:
-        ok = _seen("continue", timeout=2.0) or screen.current_screen() == "divergent_main"
-        log.info("入口流程（enter_run=False）结束：界面=%s 可续档=%r 用时=%.0fs",
-                 screen.current_screen(), ok, time.monotonic() - started)
-        return ok
 
     # ⑥ 等待加载：点「启动」后游戏要 15~25 秒才进局（只会等 3 秒就判失败 ✗ 实机踩过）
     log.info("已点启动，等待进入局内（最多 90 秒）…")

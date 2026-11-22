@@ -19,6 +19,7 @@ M7A 有一套 ``assets/config/screens.json`` 驱动的 BFS 状态机（``screen.
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Callable, Optional
 
@@ -51,6 +52,22 @@ SCREEN_TEMPLATES: dict[str, list[str]] = {
 IN_RUN_TEMPLATE = "./assets/images/screen/divergent_universe/stage.png"
 #: 阶段图标所在区域（比例裁剪，左上角）
 IN_RUN_CROP = (33 / 1920, 52 / 1080, 68 / 1920, 60 / 1080)   # (x, y, 宽, 高)，与 M7A check_stage 一致
+
+#: 局内阶段行区域（左上角「（1/13）第一位面-战斗」）
+IN_RUN_LINE_CROP = (0.0, 0.005, 0.32, 0.055)
+#: 阶段行特征：括号进度 1/13 或「位面」二字。
+#: ★ 2026-11-23 00:29 实机：**不能**用「左上角有「差分宇宙」四个字」当兜底 ——
+#:   周期演算详情页左上角同样写着「差分宇宙」，会把大厅误判成局内，
+#:   于是 ensure_ready 直接跳过入口、loop 在那个页面空转（看起来像卡住）。
+_IN_RUN_LINE_RE = re.compile(r"[(（]\s*\d+\s*/\s*\d+\s*[)）]|位面")
+
+#: 局内**覆盖层**的标题（选面具/选方程/选祝福…）：这些界面没有阶段行，
+#: 但标题区会写面板名。与 M7A ``check_title()`` 认得的那批保持一致。
+IN_RUN_TITLES = ("欢愉假面", "选择方程", "选择祝福", "选择奇物", "丢弃奇物",
+                 "奇物损毁", "愿力满盈", "选择下一站", "事件", "选择站点卡",
+                 "存档管理", "混沌药箱", "人才管理阶段")
+#: 标题区裁剪（M7A check_title 用的同一块）
+TITLE_CROP = (96 / 1920, 63 / 1080, 142 / 1920, 34 / 1080)
 
 #: 判断顺序：先具体后笼统（mode_select 的子页面必须先判，否则会被父页吞掉）
 SCREEN_ORDER = [
@@ -107,7 +124,15 @@ def is_in_run() -> bool:
     """
     if auto.find_element(IN_RUN_TEMPLATE, "image", SCREEN_THRESHOLD, crop=IN_RUN_CROP) is not None:
         return True
-    return auto.find_element("差分宇宙", "ocr", 0.85, crop=(0.0, 0.0, 0.35, 0.08)) is not None
+    # 兜底：阶段行文字特征（选面具等覆盖层没有阶段图标，但有「（1/13）第一位面-…」）
+    line = auto.get_single_line_text(crop=IN_RUN_LINE_CROP, max_retries=1) or ""
+    if line and _IN_RUN_LINE_RE.search(line):
+        return True
+    # 覆盖层（选面具/选方程…）：看标题区
+    title = auto.get_single_line_text(crop=TITLE_CROP, max_retries=1) or ""
+    if title and any(t in title for t in IN_RUN_TITLES):
+        return True
+    return False
 
 
 def current_screen(refresh: bool = True) -> str:

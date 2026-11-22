@@ -17,12 +17,96 @@
 
 from __future__ import annotations
 
+import time
 from typing import Optional
 
 from sr_od.app.div_uni.m7a_compat import log
 from sr_od.app.div_uni.m7a_compat import one_dragon_bridge as bridge
 from sr_od.app.div_uni.m7a_port import entry
 from sr_od.app.div_uni.m7a_port.divergent_universe import DivergentUniverse
+
+
+def ensure_ready(controller, *, enter_run: bool = True, retries: int = 2) -> bool:
+    """把游戏送到"已进局且稳定"的状态（入口 + 重试 + 稳定性确认）。
+
+    ★ 2026-11-23 实机：手工一段段跑脚本太容易状态错位（主世界/加载中/暂停面板），
+      所以把"就绪"这一步固化：宁可多花 60 秒确认，也别在错的地方启动 loop
+      （loop 在错地方会静默空转、看起来像"卡住"）。
+    """
+    from sr_od.app.div_uni.m7a_compat import screen
+
+    # ① 等窗口
+    for _ in range(30):
+        if controller.is_game_window_ready:
+            break
+        log.info("等待游戏窗口…")
+        time.sleep(2)
+    if not controller.is_game_window_ready:
+        log.error("游戏窗口一直没就绪")
+        return False
+
+    # ② 已在局内就免了
+    if screen.is_in_run():
+        log.info("已在局内，跳过入口")
+        return True
+
+    for attempt in range(1, retries + 2):
+        log.info("入口尝试 %d/%d（enter_run=%r）", attempt, retries + 1, enter_run)
+        try:
+            entry.navigate_to_mode_select(timeout=300, enter_run=enter_run)
+        except Exception as exc:                      # noqa: BLE001
+            log.warning("入口异常：%s: %s", type(exc).__name__, exc)
+
+        # ③ 确认局内连续 N 次为真（加载瞬间会出现"假局内"）
+        if not enter_run:
+            return True
+        stable = 0
+        for _ in range(50):
+            if screen.is_in_run():
+                stable += 1
+                if stable >= 3:
+                    log.info("已进局并连续确认 %d 次", stable)
+                    return True
+            else:
+                stable = 0
+            time.sleep(2.5)
+        log.warning("第 %d 次入口后仍未稳定进局（当前 %r）", attempt, screen.current_screen())
+    return False
+
+
+def _our_re_enter(self, timeout: float = 120.0) -> bool:
+    """替换移植代码的 ``process_re_enter``：用我们**已验证**的入口来续档。
+
+    为什么替换（★ 实机两轮）：
+      M7A 版是 暂离 → 等主世界 → 按 F 进大厅 → ``change_to(mode_select)`` → **自己**点继续进度。
+      它假设「F 一定站在终端旁」，而我们常常是从区域里直接暂离的（不在终端旁），
+      于是 F 那步被跳过 → change_to 把界面带进局内 → 它再点「继续进度」就点空 ⇒
+      ``RuntimeError: 未找到继续进度按钮``。
+      我们的入口（指南→旷宇纷争→差分宇宙→前往参与→开始游戏→周期演算→继续进度）实测 27~59 秒稳定可用，
+      所以这里直接用我们自己的，把「继续进度」也交给我们的 ``_click_text``。
+    """
+    log.info("重新进入关卡（使用我们的入口实现）")
+    started = time.monotonic()
+
+    # ① 回到"有继续进度"的那一屏
+    ok = entry.resume_to_mode_select(timeout=timeout)
+    if not ok:
+        log.info("轻量返回失败，改用完整入口（不自动续档）")
+        ok = entry.navigate_to_mode_select(timeout=min(240.0, timeout), enter_run=False)
+    if not ok:
+        log.error("两种方式都没能回到续档屏")
+        return False
+
+    # ② 自己点继续进度
+    if not entry._click_text("continue", timeout=min(20.0, timeout)):
+        log.error("没找到「继续进度」按钮")
+        return False
+
+    # ③ 等阶段推进（复用移植代码里的等待逻辑，它已处理跨周确认框）
+    if not self.wait_stage_after_continue():
+        raise RuntimeError("重新进入关卡失败")
+    log.info("重新进入关卡完成，用时 %.0fs", time.monotonic() - started)
+    return self.has_stage_changed()
 
 
 def run_divergent_universe(controller,
@@ -42,6 +126,7 @@ def run_divergent_universe(controller,
     #   没有钩子就会抛 NotImplementedError（干跑时实测踩到）。
     entry.install_entry_hook()
 
+    import types
     ok = False
     try:
         if ensure_entry:
@@ -52,6 +137,8 @@ def run_divergent_universe(controller,
             log.info("跳过入口导航（调用方保证已在差分宇宙界面）")
 
         du = DivergentUniverse()
+        # ★ 用我们的入口替换它的 re-enter（见 _our_re_enter 的注释）
+        du.process_re_enter = types.MethodType(_our_re_enter, du)
         log.info("交给移植版 DivergentUniverse.start()，类型=%r", universe_type)
         ok = bool(du.start(universe_type=universe_type))
         log.info("移植版执行结束：%r", ok)
