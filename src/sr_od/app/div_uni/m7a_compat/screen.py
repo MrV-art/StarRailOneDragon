@@ -91,6 +91,9 @@ OCR_FALLBACK: dict[str, tuple[tuple[str, ...], tuple[float, float, float, float]
 }
 
 _forced_screen: Optional[str] = None
+#: current_screen 缓存（秒）：单次判定要 6 个模板 + 最多 5 次 OCR 兜底，实测可达 9 秒；
+#: 调用方常连续判多次 ⇒ 缓存 1.2 秒。
+_CACHE: dict = {"screen": None, "ts": 0.0, "ttl": 1.2, "unknown_ttl": 3.0}
 _entry_hook: Optional[Callable[[str], bool]] = None
 
 
@@ -142,7 +145,16 @@ def current_screen(refresh: bool = True) -> str:
     每次最多几次模板匹配，命中即返回（通常 1 次，实测 ~90 ms）。
     """
     if _forced_screen is not None:
+        _CACHE["screen"] = _forced_screen
+        _CACHE["ts"] = time.monotonic()
         return _forced_screen
+    now = time.monotonic()
+    if _CACHE["screen"] is not None:
+        # unknown 的判定很贵（6 模板 + 5 次 OCR ≈ 9 秒），所以给它更长的缓存；
+        # 已知界面用短缓存即可（要能及时发现界面变化）。
+        ttl = _CACHE["unknown_ttl"] if _CACHE["screen"] == "unknown" else _CACHE["ttl"]
+        if (not refresh) and (now - _CACHE["ts"] < ttl):
+            return _CACHE["screen"]
     if "screen" in ("screen",):        # 占位，避免被误改成提前 return
         pass
     if is_in_run():
@@ -158,6 +170,8 @@ def current_screen(refresh: bool = True) -> str:
             if auto.find_element(text, "ocr", 0.85, crop=crop) is not None:
                 log.debug("界面用 OCR 兜底判定为 %s（模板未命中）", name)
                 return name
+    _CACHE["screen"] = "unknown"
+    _CACHE["ts"] = time.monotonic()
     return "unknown"
 
 

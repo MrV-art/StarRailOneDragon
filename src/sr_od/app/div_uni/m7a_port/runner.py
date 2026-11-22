@@ -109,6 +109,145 @@ def _our_re_enter(self, timeout: float = 120.0) -> bool:
     return self.has_stage_changed()
 
 
+ENEMY_TEMPLATE = "./assets/images/screen/divergent_universe/enemy.png"
+STAGE_TEMPLATE = "./assets/images/screen/divergent_universe/stage.png"
+ENEMY_CROP = (675 / 1920, 41 / 1080, 274 / 1920, 37 / 1080)     # (x,y,w,h) 顶部敌人名牌
+STAGE_CROP = (33 / 1920, 52 / 1080, 68 / 1920, 60 / 1080)       # 左上角阶段图标
+F_CROP = (998 / 1920, 473 / 1080, 40 / 1920, 30 / 1080)
+
+
+def _see_enemy() -> bool:
+    from sr_od.app.div_uni.m7a_compat import auto
+    return auto.find_element(ENEMY_TEMPLATE, "image", 0.9, crop=ENEMY_CROP) is not None
+
+
+def _walk(seconds: float, sprint: bool = True, stop_on_enemy: bool = True) -> bool:
+    """按住 W 前进；期间若看到敌人名牌就提前返回 True。"""
+    from sr_od.app.div_uni.m7a_compat import auto
+    auto.press_key_down("w")
+    if sprint:
+        auto.press_key_down("shift")
+    found = False
+    deadline = time.monotonic() + max(0.5, seconds)
+    try:
+        while time.monotonic() < deadline:
+            if stop_on_enemy and _see_enemy():
+                found = True
+                break
+    finally:
+        auto.press_key_up("w")
+        if sprint:
+            auto.press_key_up("shift")
+    return found
+
+
+def _strafe(key: str, seconds: float) -> None:
+    from sr_od.app.div_uni.m7a_compat import auto
+    auto.press_key_down(key)
+    time.sleep(seconds)
+    auto.press_key_up(key)
+    time.sleep(0.3)
+
+
+def _our_battle_stage(self):
+    """战斗区处理（替换 M7A 版）：**四方向扫场**找怪，再复用它的进战斗/重进逻辑。
+
+    为什么替换（★ 2026-11-23 00:32 实测）：
+      输入完全正常（A/D/W/S 都有 16~52 的画面差），但 M7A 的战斗区只会
+      "按住 W 直走 3 秒找敌人名牌"。续档进来时角色常贴着**栏杆/墙**，
+      W 一步都走不动 ⇒ 永远"未检测到敌对目标" ⇒ 盲目攻击 ⇒ 重进关卡，死循环。
+      实测那一帧：角色正面顶在栏杆上，W 的画面差只有 3.29。
+
+      这里改成：先直走 3 秒；没看到敌人就依次 右横移→左横移→后退 再走，
+      每个方向都看敌人名牌；仍找不到才回退到攻击 + ``process_re_enter``。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto, log
+
+    # ★ 2026-11-23 00:55 实机：只走 3 秒时四个方向都没看到敌人名牌。
+    #   差分宇宙的「战斗」区，怪通常聚在**门附近**，从入口走过去要 8~12 秒。
+    #   所以每段走得更远；_walk 内部一旦看到名牌就提前停（不会白跑）。
+    plans = [
+        ("直走12秒", None, 12.0, 0.0),
+        ("右横移后走8秒", "d", 8.0, 1.2),
+        ("左横移后走12秒", "a", 12.0, 2.4),
+        ("后退后走8秒", "s", 8.0, 1.2),
+    ]
+    for label, strafe, walk_secs, strafe_secs in plans:
+        if strafe:
+            log.info("扫场：%s", label)
+            _strafe(strafe, strafe_secs)
+        else:
+            log.info("扫场：%s", label)
+        if _walk(walk_secs):
+            log.info("检测到敌对目标（%s 阶段）", label)
+            break
+    else:
+        # ★★ 2026-11-23 01:00 实机取证：角色已经站在粉色门边，右下角**明显有敌人**
+        #   （发蓝光的幻造生物），但顶部敌人名牌**没有出现** —— 名牌只在靠近/锁定敌人才显示。
+        #   所以"看不到名牌 ⇒ 没敌人"是错的。真机画面 HUD 显示「0/1」，意思是还要打掉一组怪。
+        #   这里改成人类打法：**朝画面中心点击攻击（游戏里点击地面 = 朝该方向攻击并突进）**，
+        #   配合前压，直到阶段图标消失（= 进战斗）或抬头看到名牌。
+        log.info("四个方向都没看到名牌 ⇒ 战斗扫荡（朝中心攻击+前压）")
+        for rnd in range(8):
+            auto.mouse_click(960, 540)          # 朝画面中心攻击（带位移）
+            time.sleep(0.5)
+            if auto.find_element(STAGE_TEMPLATE, "image", 0.9, crop=STAGE_CROP) is None:
+                log.info("阶段图标消失 ⇒ 已进入战斗（第 %d 轮）", rnd + 1)
+                break
+            if _see_enemy():
+                log.info("扫荡第 %d 轮看到敌人名牌", rnd + 1)
+                break
+            _walk(1.2, sprint=False, stop_on_enemy=False)
+        else:
+            log.info("扫荡 8 轮仍无战斗迹象 ⇒ 重进关卡")
+            if self.stage_finish or self.process_re_enter():
+                return
+            return
+        # 进战斗 / 见到敌人后，交给统一的收尾（等战斗结束、点空白、判阶段）
+        time.sleep(1.0)
+        for _ in range(100):
+            if self.check_click_close() or self.check_title():
+                time.sleep(2)
+            else:
+                break
+        if self.stage_finish:
+            return
+        if self.process_re_enter():
+            return
+        return
+
+    # 看到敌人：有 F 提示就走交互，否则直接攻击进战斗（与 M7A 同构）
+    if auto.find_element("./assets/images/share/base/F.png", "image", 0.9, crop=F_CROP):
+        log.info("按 F 交互")
+        auto.press_key("f")
+        time.sleep(2)
+        for _ in range(100):
+            if self.check_click_close() or self.check_title():
+                time.sleep(2)
+            else:
+                break
+        if self.stage_finish or self.process_re_enter():
+            return
+        return
+
+    log.info("尝试进入战斗")
+    for _ in range(5):
+        auto.press_mouse()
+        time.sleep(0.5)
+        if auto.find_element(STAGE_TEMPLATE, "image", 0.9, crop=STAGE_CROP) is None:
+            break
+    # 进战斗后交给移植代码原有的收尾逻辑
+    for _ in range(100):
+        if self.check_click_close() or self.check_title():
+            time.sleep(2)
+        else:
+            break
+    if self.stage_finish:
+        return
+    if self.process_re_enter():
+        return
+
+
 def run_divergent_universe(controller,
                            universe_type: Optional[str] = None,
                            *,
@@ -139,6 +278,8 @@ def run_divergent_universe(controller,
         du = DivergentUniverse()
         # ★ 用我们的入口替换它的 re-enter（见 _our_re_enter 的注释）
         du.process_re_enter = types.MethodType(_our_re_enter, du)
+        # ★ 战斗区找怪换成"四方向扫场"版（见 _our_battle_stage 的注释）
+        du.process_battle_stage = types.MethodType(_our_battle_stage, du)
         log.info("交给移植版 DivergentUniverse.start()，类型=%r", universe_type)
         ok = bool(du.start(universe_type=universe_type))
         log.info("移植版执行结束：%r", ok)

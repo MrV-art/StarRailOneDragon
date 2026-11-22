@@ -56,10 +56,17 @@ TEXTS: dict[str, tuple[tuple[str, ...], Optional[tuple[float, float, float, floa
     # ★ 实机：周期演算详情页右下角的按钮是「启动「差分宇宙」」，不是「开始挑战」
     "challenge": (("启动「差分宇宙」", "启动", "开始挑战"), (0.50, 0.72, 0.49, 0.27)),
     # 局内暂停面板（ESC 打开）
-    "settle": (("结束并结算", "结束"), (0.15, 0.55, 0.45, 0.40)),
-    "leave": (("暂离",), (0.10, 0.35, 0.90, 0.55)),
+    # ★ 实机 00:36 标定：暂停面板按钮在**右侧一列**
+    #   暂离 @(1350,897) / 结束并结算 @(1392,982)
+    #   原来 crop x 上限 0.15+0.45=0.60(=1152px) 根本不含这一列 ⇒ 永远点不到。
+    "settle": (("结束并结算", "结束"), (0.60, 0.84, 0.36, 0.12)),
+    "leave": (("暂离",), (0.60, 0.76, 0.36, 0.10)),
     "confirm2": (("确定", "确认"), (0.40, 0.55, 0.45, 0.40)),
     "confirm": (("确定", "确认"), None),
+    # 结算报告页（结束并结算之后）：底部「返回主界面」，实测 @(860,875)
+    # ★★ 实机 00:52 第三次踩同一个坑：文字在 y 961~990，而 (0.76,0.14) 只到 972 ⇒ 切一半读不出。
+    #   口径定为「宁宽勿窄」：只要不把目标切边，宽一点只多花 0.1 秒，读不出要白折腾几分钟。
+    "return_main": (("返回主界面",), (0.20, 0.70, 0.60, 0.25)),
 }
 
 #: 星球（旷宇纷争）页签的标准坐标 —— 图标无文字，只能固定点
@@ -165,6 +172,46 @@ def ensure_in_world(timeout: float = 90.0, max_absent: int = 3) -> bool:
     return False
 
 
+def _open_pause_panel(tries: int = 3) -> bool:
+    """确保局内暂停面板是**打开**状态并返回 True。
+
+    ESC 是开关：面板已经开着时再按一次会把它关掉，然后我们去找「暂离/结束并结算」
+    当然找不到（实机 00:37 就这么空转的）。所以必须先判再按。
+    """
+    for i in range(tries):
+        if _seen("leave", timeout=1.2) or _seen("settle", timeout=1.2):
+            return True
+        log.info("打开暂停面板（ESC 第 %d 次）", i + 1)
+        auto.press_key("esc")
+        time.sleep(1.8)
+    return _seen("leave", timeout=1.2) or _seen("settle", timeout=1.2)
+
+
+def settle_current_run(timeout: float = 60.0) -> bool:
+    """结束并结算当前这局（回大厅/主世界），用于"开新的一局"。
+
+    与 ``leave_current_run``（只暂离、保进度）不同，这里会**真的结算掉**本局。
+    """
+    if not screen.is_in_run():
+        return True
+    if not _open_pause_panel():
+        log.warning("暂停面板打不开，无法结束并结算")
+        return False
+    if not _click_text("settle", timeout=8.0):
+        log.warning("面板里没找到「结束并结算」")
+        return False
+    time.sleep(1.5)
+    _click_text("confirm2", timeout=6.0)
+    started = time.monotonic()
+    while time.monotonic() - started < timeout:
+        if not screen.is_in_run():
+            log.info("已结束并结算（界面=%r）", screen.current_screen())
+            return True
+        time.sleep(1.5)
+    log.warning("结束并结算超时（仍在局内）")
+    return False
+
+
 def resume_to_mode_select(timeout: float = 90.0) -> bool:
     """把界面送到「能点继续进度」的那一屏（供移植代码自己续档）。
 
@@ -191,15 +238,7 @@ def resume_to_mode_select(timeout: float = 90.0) -> bool:
     # ② 局内：ESC → 暂离
     if screen.is_in_run():
         log.info("局内：打开暂停面板并暂离")
-        opened = False
-        for i in range(3):
-            auto.press_key("esc")
-            time.sleep(1.6)
-            if _seen("leave", timeout=1.5) or _seen("settle", timeout=1.5):
-                opened = True
-                break
-            log.info("暂停面板还没出现（第 %d 次）", i + 1)
-        if not opened:
+        if not _open_pause_panel():
             log.warning("三次 ESC 都没等到暂停面板")
             return False
 
@@ -246,8 +285,9 @@ def leave_current_run(timeout: float = 90.0) -> bool:
     if not screen.is_in_run():
         return True
     started = time.monotonic()
-    auto.press_key("esc")
-    time.sleep(2.0)
+    if not _open_pause_panel():
+        log.warning("暂停面板打不开")
+        return False
     # ★ 23:01 实机：差分宇宙的暂停面板第一项是「暂离」（保留进度回大厅），
     #   「结束并结算」只在结算场景出现。所以**先试暂离**，别再一律找结束并结算。
     if _click_text("leave", timeout=6.0):
@@ -276,9 +316,15 @@ def _normalize_to_world(max_esc: int = 6) -> bool:
       原来只试 3 次就放弃 → 永远打不开指南。
     """
     for i in range(max_esc):
-        if screen.current_screen() == "main":
+        cur = screen.current_screen()
+        if cur == "main":
             return True
-        log.info("ESC 退回主世界（第 %d 次，当前 %s）", i + 1, screen.current_screen())
+        if cur == "divergent_in_run":
+            # ★ 局内按 ESC 只会开关暂停面板，永远退不回主世界（实机连按 6 次白费 2 分钟）。
+            #   局内必须先走"暂离"，所以这里立刻返回 False 让调用方换策略。
+            log.info("在局内 ⇒ ESC 退不出去，改为走暂离路径")
+            return False
+        log.info("ESC 退回主世界（第 %d 次，当前 %s）", i + 1, cur)
         auto.press_key("esc")
         time.sleep(1.5)
     return screen.current_screen() == "main"
@@ -337,6 +383,12 @@ def navigate_to_mode_select(timeout: float = 180.0, *, enter_run: bool = True) -
         log.info("已在模式选择界面，跳过导航")
         return True
 
+    # ★ 结算报告页（结束并结算之后）：先点「返回主界面」，否则后面全在错界面
+    if _seen("return_main", timeout=1.5):
+        log.info("检测到结算报告页 ⇒ 点「返回主界面」")
+        _click_text("return_main", timeout=8.0)
+        time.sleep(3.0)
+
     # ★ 快捷路径：如果已经在"周期演算详情页"（有「继续进度」按钮），点一下就直接进局，
     #   不用绕 指南→星球→差分宇宙→前往参与 那一整圈（实机约省 40 秒）。
     if _seen("continue", timeout=2.0):
@@ -385,18 +437,18 @@ def navigate_to_mode_select(timeout: float = 180.0, *, enter_run: bool = True) -
     time.sleep(2.5)
 
     # ⑤ 主界面：继续进度优先；否则开始游戏 → 周期演算 → 继续/开始挑战
-    if not enter_run:
-        # enter_run=False：只负责把「有继续进度」的这一屏摆出来，**不点它**
-        ok = _seen("continue", timeout=3.0) or screen.current_screen() == "divergent_main"
-        log.info("入口流程（enter_run=False）停在续档屏：%r（界面=%r）", ok, screen.current_screen())
-        return ok
-
     if not _seen("continue", timeout=1.5):
         if _click_text("start", timeout=8.0):
             time.sleep(2.0)
         if _seen("mode_cycle", timeout=1.5):
             _click_text("mode_cycle", timeout=6.0)
             time.sleep(1.5)
+        if not enter_run:
+            # ★ 语义修正（实机 00:34）：enter_run=False 要做完 开始游戏→周期演算，
+            #   只**不点**最后的「继续进度」—— 那时界面才真的出现这个按钮。
+            ok = _seen("continue", timeout=4.0)
+            log.info("入口流程（enter_run=False）停在续档屏：%r（界面=%r）", ok, screen.current_screen())
+            return ok
         if _seen("continue", timeout=1.5):
             _click_text("continue", timeout=5.0)
         elif _seen("challenge", timeout=1.5):
