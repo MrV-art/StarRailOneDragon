@@ -103,7 +103,7 @@ finally:
 '''
 
 
-def phase_a(minutes: float, log_path: Path, stall_limit: int = 2) -> dict:
+def phase_a(minutes: float, log_path: Path, stall_limit: int = 4) -> dict:
     """跑我们的移植版；返回 {'advanced': 最大阶段号, 'stages': [...], 'why': ...}。"""
     if log_path.exists():
         log_path.unlink()

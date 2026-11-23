@@ -344,11 +344,14 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 14.0) -> bool:
             #     YOLO door 0.99 → 短按 d 对齐 → f.png 1.00「检测到F交互图标」
             #     → 释放 w → door.png 1.00 → 连按 F ×5 → 阶段变化 → 成功进入随意门
             #   我们之前只会按住 W 硬走 ⇒ 站在门前干等、阶段永远不变。
+            # ★ 02:31 实机：先按 door.png 就提前按 F 没用（F 提示还没出来），
+            #   而且按完门图标就消失、被误判"门离开视野"。M7A 的成功序列里
+            #   **f.png 1.00「检测到F交互图标」** 才是可以按 F 的信号；
+            #   door.png 只说明"门在视野里/更近了"，继续走近即可。
             f_prompt = auto.find_element(F_TEMPLATE, "image", 0.9, crop=F_CROP) is not None
-            door_icon = auto.find_element(DOOR_TEMPLATE, "image", 0.9) is not None
-            if f_prompt or door_icon:
+            if f_prompt:
                 auto.press_key_up("w")           # 先松 W，避免边走边按 F
-                log.info("门前出现交互（F提示=%r 门图标=%r）⇒ 按 F 进入", f_prompt, door_icon)
+                log.info("检测到 F 交互图标 ⇒ 按 F 进入")
                 for _ in range(5):
                     auto.press_key("f")
                     time.sleep(0.35)
@@ -362,7 +365,7 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 14.0) -> bool:
                 auto.press_key_down("w")
                 continue
 
-            if self.detect_random_door():
+            if self.detect_random_door() or auto.find_element(DOOR_TEMPLATE, "image", 0.9) is not None:
                 last_seen = time.monotonic()
             elif time.monotonic() - last_seen > 3.0:
                 log.info("门已离开视野 3 秒 ⇒ 停止前进，重新判断")
