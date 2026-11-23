@@ -162,6 +162,25 @@ def phase_a(minutes: float, log_path: Path, stall_limit: int = 2) -> dict:
     return {"advanced": best, "stages": stages, "why": why}
 
 
+def _latest_run_log() -> Path | None:
+    runs = M7A_DIR / "logs" / "runs"
+    if not runs.is_dir():
+        return None
+    logs = sorted(runs.glob("*.log"), key=lambda p: p.stat().st_mtime, reverse=True)
+    return logs[0] if logs else None
+
+
+def _run_completed(log: Path | None) -> bool:
+    """M7A 的运行日志里出现「差分宇宙已完成」就算真跑完。"""
+    if log is None or not log.is_file():
+        return False
+    try:
+        text = log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return "差分宇宙已完成" in text
+
+
 def phase_b(max_minutes: float) -> int:
     """交给 M7A 的 divergent 任务跑（它自己会结算未完成的对局）。"""
     print(f"\n=== Phase B：交给三月七助手（divergent，最多 {max_minutes:.0f} 分钟）===")
@@ -170,17 +189,26 @@ def phase_b(max_minutes: float) -> int:
         return -1
     cmd = [str(M7A_EXE), "divergent", "--after-finish", "None"]
     print("   命令：", " ".join(cmd))
+    before_log = _latest_run_log()
     try:
+        # ★ 必须喂 stdin：m7a.exe 收尾会「按回车键关闭窗口」（utils\console.pause_on_success），
+        #   stdin 关着就抛 EOFError 并让退出码变成 1 —— 游戏明明成功了却被记成失败（01:37 踩到）。
         proc = subprocess.run(cmd, cwd=str(M7A_DIR), timeout=max_minutes * 60,
-                              capture_output=True, text=True,
+                              input="\n\n", capture_output=True, text=True,
                               encoding="utf-8", errors="replace")
     except subprocess.TimeoutExpired:
         print("   ✗ Phase B 超时")
         return -2
-    tail = (proc.stdout or "").strip().splitlines()[-15:]
+    tail = (proc.stdout or "").strip().splitlines()[-12:]
     for line in tail:
         print("   " + line[:150])
-    print(f"   M7A 退出码 = {proc.returncode}")
+
+    after_log = _latest_run_log()
+    completed = _run_completed(after_log) and after_log != before_log
+    print(f"   M7A 退出码 = {proc.returncode}；日志判定「差分宇宙已完成」= {completed}")
+    if completed:
+        print(f"   完成日志：{after_log}")
+        return 0
     return proc.returncode
 
 
