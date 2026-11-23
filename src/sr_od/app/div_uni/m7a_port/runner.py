@@ -327,15 +327,23 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 14.0) -> bool:
             break
         auto.press_key("a" if cx < 960 else "d", wait_time=0.22)
 
-    log.info("按住 W 走向门（最多 %.0f 秒）", max_forward)
+    log.info("按住 W 走向门（边看门边走，最多 %.0f 秒）", max_forward)
     auto.press_key_down("w")
     try:
         deadline = time.monotonic() + max_forward
+        last_seen = time.monotonic()
         while time.monotonic() < deadline:
-            time.sleep(0.35)
+            time.sleep(0.8)
             if advanced():
                 log.info("进入门后阶段推进：%r → %r", before_stage, _stage_text())
                 return True
+            if self.detect_random_door():
+                last_seen = time.monotonic()
+            elif time.monotonic() - last_seen > 3.0:
+                # 门消失 3 秒：要么已经穿过去（接下来会是加载/阶段变化），
+                # 要么被墙挡住看不到 —— 都该停下来重新判断，而不是继续盲走。
+                log.info("门已离开视野 3 秒 ⇒ 停止前进，重新判断")
+                break
     finally:
         auto.press_key_up("w")
     if advanced():
