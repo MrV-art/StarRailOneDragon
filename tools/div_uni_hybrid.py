@@ -1,0 +1,211 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""div_uni_hybrid —— 「我们的移植版」先跑，跑不动就交给三月七助手跑完。
+
+为什么这样设计（2026-11-24 凌晨定案）
+------------------------------------
+移植版目前**能**：冷启动进局、选面具/选方程、接敌（转身扫描+边走边打）、战斗取胜出奖励。
+移植版还**不能**稳定做到：战斗后找到随意门并推进区域（M7A 的走门逻辑依赖
+"窗口在 (0,0)" 的坐标假设，我们已经用自写的 `_walk_into_door` 绕过一半）。
+
+所以本工具做成两段式：
+
+    Phase A  我们的移植版跑 loop，用「阶段号是否推进」当进度信号；
+             超过预算（默认 10 分钟）或连续 2 次没推进 ⇒ 判定跑不动
+    Phase B  交给 M7A 的 `divergent` 任务（它自己会处理"未结算对局"，
+             已知能完整跑完一局：2026-11-23 实测 13/13、21 分 50 秒）
+
+好处：**今天就能端到端自动跑完一局**，同时 Phase A 的日志继续为移植版积累素材。
+
+用法（用本工程的 venv python）::
+
+    python tools\\div_uni_hybrid.py                # 默认参数
+    python tools\\div_uni_hybrid.py --phase-a-minutes 6 --phase-b-max-minutes 40
+
+退出码：0 = 有一方跑完；1 = 两段都没跑成。
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+PROJECT = Path(__file__).resolve().parents[1]
+VenvPython = PROJECT / ".venv" / "Scripts" / "python.exe"
+M7A_DIR = Path(r"D:\_GAME_miHoYo_Star Rail_March7thAssistant")
+M7A_EXE = M7A_DIR / "m7a.exe"
+DEBUG_DIR = PROJECT / "debug"
+
+#: 阶段行（子进程日志里出现的就是这个格式）
+_STAGE_LINE = re.compile(r"当前阶段\s*(\d+)/(\d+)#*，第([一二三])位面，区域：(\S+)")
+
+
+def _release_keys(why: str) -> None:
+    """强制收尾：聚焦游戏窗口并释放所有按键（强杀正在按键的进程会留下卡键）。"""
+    code = f'''
+import sys
+sys.path.insert(0, r"{PROJECT / 'src'}")
+from one_dragon.base.controller.pc_controller_base import PcControllerBase
+from sr_od.app.div_uni.m7a_compat import one_dragon_bridge as bridge
+ctl = PcControllerBase(screenshot_method="mss")
+ctl.game_win.win_title = "崩坏：星穹铁道"
+if ctl.init_game_win():
+    bridge.install_bridge(ctl)
+    b = bridge.current_input()
+    if b:
+        b.release_all_keys({why!r})
+    bridge.uninstall_bridge()
+print("keys released")
+'''
+    try:
+        subprocess.run([str(VenvPython), "-c", code], timeout=90,
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    except Exception:                                  # noqa: BLE001
+        pass
+
+
+def _child_code(log_file: str) -> str:
+    return f'''
+import sys, os, types, time
+sys.path.insert(0, r"{PROJECT / 'src'}")
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+os.environ["SR_OD_M7A_LOG_FILE"] = r"{log_file}"
+from one_dragon.base.controller.pc_controller_base import PcControllerBase
+from sr_od.app.div_uni.m7a_compat import screen, one_dragon_bridge as bridge
+from sr_od.app.div_uni.m7a_port import entry, runner
+from sr_od.app.div_uni.m7a_port.divergent_universe import DivergentUniverse
+
+ctl = PcControllerBase(screenshot_method="mss")
+ctl.game_win.win_title = "崩坏：星穹铁道"
+assert ctl.init_game_win()
+bridge.install_bridge(ctl)
+entry.install_entry_hook()
+print("PHASE_A_START 界面=%r 局内=%r" % (screen.current_screen(refresh=True), screen.is_in_run()), flush=True)
+if not runner.ensure_ready(ctl, enter_run=True):
+    print("PHASE_A_NOT_READY", flush=True)
+    bridge.uninstall_bridge(); sys.exit(3)
+du = DivergentUniverse()
+du.process_re_enter = types.MethodType(runner._our_re_enter, du)
+du.process_battle_stage = types.MethodType(runner._our_battle_stage, du)
+try:
+    ok = du.loop()
+    print("PHASE_A_DONE ok=%r" % ok, flush=True)
+finally:
+    b = bridge.current_input()
+    if b:
+        b.release_all_keys("phase A 收尾")
+    bridge.uninstall_bridge()
+'''
+
+
+def phase_a(minutes: float, log_path: Path, stall_limit: int = 2) -> dict:
+    """跑我们的移植版；返回 {'advanced': 最大阶段号, 'stages': [...], 'why': ...}。"""
+    if log_path.exists():
+        log_path.unlink()
+    child_src = DEBUG_DIR / "_hybrid_child.py"
+    DEBUG_DIR.mkdir(parents=True, exist_ok=True)
+    child_src.write_text(_child_code(str(log_path)), encoding="utf-8")
+
+    print(f"=== Phase A：移植版 loop（预算 {minutes:.0f} 分钟）===")
+    proc = subprocess.Popen([str(VenvPython), str(child_src)],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, encoding="utf-8", errors="replace")
+    started = time.monotonic()
+    stages: list[tuple] = []
+    same_stall = 0
+    why = "超时"
+    try:
+        while True:
+            if proc.poll() is not None:
+                why = "子进程自行结束"
+                break
+            if time.monotonic() - started > minutes * 60:
+                why = "达到时间预算"
+                break
+            if log_path.exists():
+                try:
+                    text = log_path.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    text = ""
+                found = _STAGE_LINE.findall(text)
+                for cur, total, plane, station in found:
+                    key = (cur, total, plane, station)
+                    if not stages or stages[-1] != key:
+                        stages.append(key)
+                        same_stall = 0
+                        print(f"   阶段推进 → {cur}/{total} 第{plane}位面 {station}")
+                        break
+                else:
+                    if stages:
+                        same_stall += 1
+                        if same_stall >= stall_limit * 30:      # 每轮 2 秒
+                            why = f"连续 {stall_limit} 分钟没有推进"
+                            break
+            time.sleep(2)
+    finally:
+        if proc.poll() is None:
+            print(f"   停止 Phase A（{why}）")
+            proc.terminate()
+            try:
+                proc.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        _release_keys("hybrid phase A 收尾")
+
+    best = max((int(s[0]) for s in stages), default=0)
+    print(f"   Phase A 结果：最高阶段 {best}，记录 {len(stages)} 次推进，结束原因={why}")
+    return {"advanced": best, "stages": stages, "why": why}
+
+
+def phase_b(max_minutes: float) -> int:
+    """交给 M7A 的 divergent 任务跑（它自己会结算未完成的对局）。"""
+    print(f"\n=== Phase B：交给三月七助手（divergent，最多 {max_minutes:.0f} 分钟）===")
+    if not M7A_EXE.is_file():
+        print(f"   ✗ 找不到 {M7A_EXE}")
+        return -1
+    cmd = [str(M7A_EXE), "divergent", "--after-finish", "None"]
+    print("   命令：", " ".join(cmd))
+    try:
+        proc = subprocess.run(cmd, cwd=str(M7A_DIR), timeout=max_minutes * 60,
+                              capture_output=True, text=True,
+                              encoding="utf-8", errors="replace")
+    except subprocess.TimeoutExpired:
+        print("   ✗ Phase B 超时")
+        return -2
+    tail = (proc.stdout or "").strip().splitlines()[-15:]
+    for line in tail:
+        print("   " + line[:150])
+    print(f"   M7A 退出码 = {proc.returncode}")
+    return proc.returncode
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="移植版优先、M7A 兜底的差分宇宙流水线")
+    ap.add_argument("--phase-a-minutes", type=float, default=10.0)
+    ap.add_argument("--phase-b-max-minutes", type=float, default=45.0)
+    ap.add_argument("--skip-a", action="store_true", help="跳过移植版，直接交给 M7A")
+    ap.add_argument("--skip-b", action="store_true", help="只跑移植版")
+    args = ap.parse_args()
+
+    log_path = DEBUG_DIR / "hybrid_phase_a.log"
+    result_a = {"advanced": 0, "stages": [], "why": "跳过"}
+    if not args.skip_a:
+        result_a = phase_a(args.phase_a_minutes, log_path)
+
+    if args.skip_b:
+        return 0 if result_a["advanced"] else 1
+
+    rc = phase_b(args.phase_b_max_minutes)
+    print("\n=== 汇总 ===")
+    print(f"   Phase A（移植版）：最高阶段 {result_a['advanced']}（{result_a['why']}）")
+    print(f"   Phase B（M7A）   ：退出码 {rc}（0 = 成功）")
+    return 0 if (result_a["advanced"] or rc == 0) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

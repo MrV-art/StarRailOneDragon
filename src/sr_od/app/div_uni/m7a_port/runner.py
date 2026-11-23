@@ -1,22 +1,36 @@
 # -*- coding: utf-8 -*-
-"""一次性跑通「移植版差分宇宙」的胶水层。
+"""一次性跑通「移植版差分宇宙」的胶水层 + 对上游流程的三处替换。
 
-职责只有串联，不含业务逻辑：
-
+职责：
     1. 把 compat 层接到 OneDragon 控制器（帧 + 输入）
-    2. 注册入口钩子，并由我们自己的流程把界面推到「模式选择」
-    3. 交给移植来的 DivergentUniverse 跑完一局
+    2. 注册入口钩子，并由我们自己的流程把界面推到「能在其中跑 loop」的状态
+    3. 交给移植来的 ``DivergentUniverse`` 跑
     4. 收尾：释放所有按键 + 断开桥接（异常路径也要走到）
 
-为什么收尾要释放按键
---------------------
-本机踩过的坑：脚本在 ``keyDown('w')`` 里被强杀 ⇒ 配对的 keyUp 永不执行 ⇒
-游戏层面 W 一直按着，角色自己一直往前走。所以这里用 ``try/finally`` 保证
-无论成功、失败还是异常，都会调用一次 ``release_all_keys``。
+三处方法替换（不改上游文件，调用时用 ``types.MethodType`` 挂上去）：
+    * ``process_re_enter``      → ``_our_re_enter``           用我们验证过的入口续档
+    * ``process_battle_stage``  → ``_our_battle_stage``       转身找怪 + 边走边打 + 走门
+    * ``ensure_ready``                                       进局就绪编排
+
+历史（写在这里避免后人重走）：
+    v1 直走 3 秒找敌人名牌 —— 撞墙/顶门时一步不动 ⇒ 永远"未检测到敌对目标"
+    v2 四方向扫场        —— 横移不改变朝向，敌人仍在侧后方 ⇒ 名牌不出现
+    v3 转身扫描 + 边走边打 ✓ —— 实机 2026-11-23 21:30 / 22:02 两次成功接敌
+    v4 走门 + 出口纪律    —— 打完仗要走进随意门阶段号才前进；
+                             且 ``check_stage`` 只在阶段字符串变化时才调本函数，
+                             所以每条出口都必须让阶段前进，否则主循环静默空转
+    v5 系统搜门          —— 01:14 离线问诊（tools/m7a_oracle.py）证明：
+                             卡住那帧 M7A 自己也说没门（door 0.53 / YOLO None），
+                             所以问题不是识别，而是"没走过去找到门"
+
+⚠️ 本文件曾被"按位置拼接"的补丁脚本写成三份重复定义（Python 用最后一份，
+   导致修了不生效）。以后改这里**先看文件里每个函数只出现一次**：
+   ``Select-String -Pattern '^def ' runner.py`` 应无重名。
 """
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Optional
 
@@ -25,17 +39,34 @@ from sr_od.app.div_uni.m7a_compat import one_dragon_bridge as bridge
 from sr_od.app.div_uni.m7a_port import entry
 from sr_od.app.div_uni.m7a_port.divergent_universe import DivergentUniverse
 
+# ---------------------------------------------------------------- 模板与裁剪
+ENEMY_TEMPLATE = "./assets/images/screen/divergent_universe/enemy.png"
+STAGE_TEMPLATE = "./assets/images/screen/divergent_universe/stage.png"
+F_TEMPLATE = "./assets/images/share/base/F.png"
+ENEMY_CROP = (675 / 1920, 41 / 1080, 274 / 1920, 37 / 1080)     # 顶部敌人名牌
+STAGE_CROP = (33 / 1920, 52 / 1080, 68 / 1920, 60 / 1080)       # 左上角阶段图标
+F_CROP = (998 / 1920, 473 / 1080, 40 / 1920, 30 / 1080)         # 屏幕中央的 F 提示
 
+#: 阶段行正则（完整解析才算数，残读一律当"没变化"）
+_STAGE_RE = re.compile(r"^\((\d+)/(\d+)\)第([一二三])位面(?:-(.+))?$")
+
+#: 合法区域名（照抄 M7A ``check_stage`` 的 keywords）。
+#: ★ 2026-11-24 01:35 实机：OCR 会读到截断的「(1/13)第一位面-战」（少一个"斗"），
+#: 这个串仍然能通过上面的正则（区域捕获是 `.+`）⇒ 被当成"阶段已推进"。
+#: 所以必须再校验区域名是不是**已知关键词**，否则视为无效读。
+STATION_KEYWORDS = ("战斗", "精英", "事件", "异常", "奖励", "财富", "冒险",
+                    "商店", "铸造", "空白", "首领", "休整", "转化")
+
+
+# ---------------------------------------------------------------- 就绪编排
 def ensure_ready(controller, *, enter_run: bool = True, retries: int = 2) -> bool:
     """把游戏送到"已进局且稳定"的状态（入口 + 重试 + 稳定性确认）。
 
-    ★ 2026-11-23 实机：手工一段段跑脚本太容易状态错位（主世界/加载中/暂停面板），
-      所以把"就绪"这一步固化：宁可多花 60 秒确认，也别在错的地方启动 loop
-      （loop 在错地方会静默空转、看起来像"卡住"）。
+    宁可多花 60 秒确认，也别在错的地方启动 loop —— loop 在错界面会静默空转，
+    看起来像"卡死"，非常耗排查时间。
     """
     from sr_od.app.div_uni.m7a_compat import screen
 
-    # ① 等窗口
     for _ in range(30):
         if controller.is_game_window_ready:
             break
@@ -45,7 +76,6 @@ def ensure_ready(controller, *, enter_run: bool = True, retries: int = 2) -> boo
         log.error("游戏窗口一直没就绪")
         return False
 
-    # ② 已在局内就免了
     if screen.is_in_run():
         log.info("已在局内，跳过入口")
         return True
@@ -57,9 +87,9 @@ def ensure_ready(controller, *, enter_run: bool = True, retries: int = 2) -> boo
         except Exception as exc:                      # noqa: BLE001
             log.warning("入口异常：%s: %s", type(exc).__name__, exc)
 
-        # ③ 确认局内连续 N 次为真（加载瞬间会出现"假局内"）
         if not enter_run:
             return True
+
         stable = 0
         for _ in range(50):
             if screen.is_in_run():
@@ -74,63 +104,53 @@ def ensure_ready(controller, *, enter_run: bool = True, retries: int = 2) -> boo
     return False
 
 
+# ---------------------------------------------------------------- re-enter
 def _our_re_enter(self, timeout: float = 120.0) -> bool:
     """替换移植代码的 ``process_re_enter``：用我们**已验证**的入口来续档。
 
-    为什么替换（★ 实机两轮）：
-      M7A 版是 暂离 → 等主世界 → 按 F 进大厅 → ``change_to(mode_select)`` → **自己**点继续进度。
-      它假设「F 一定站在终端旁」，而我们常常是从区域里直接暂离的（不在终端旁），
-      于是 F 那步被跳过 → change_to 把界面带进局内 → 它再点「继续进度」就点空 ⇒
-      ``RuntimeError: 未找到继续进度按钮``。
-      我们的入口（指南→旷宇纷争→差分宇宙→前往参与→开始游戏→周期演算→继续进度）实测 27~59 秒稳定可用，
-      所以这里直接用我们自己的，把「继续进度」也交给我们的 ``_click_text``。
+    M7A 版是 暂离 → 等主世界 → 按 F 进大厅 → ``change_to(mode_select)`` → 自己点继续进度。
+    它假设"F 一定站在终端旁"，我们从区域里暂离时不在终端旁 ⇒ F 那步被跳过
+    ⇒ change_to 把界面带进局内 ⇒ 它再点「继续进度」就点空 ⇒ RuntimeError。
     """
-    from sr_od.app.div_uni.m7a_compat import screen      # noqa: PLC0415 - 局部导入避免循环
+    from sr_od.app.div_uni.m7a_compat import screen
 
     log.info("重新进入关卡（使用我们的入口实现）")
     started = time.monotonic()
 
-    # ① 回到"有继续进度"的那一屏
     ok = entry.resume_to_mode_select(timeout=timeout)
     if not ok:
         log.info("轻量返回失败，改用完整入口（不自动续档）")
         ok = entry.navigate_to_mode_select(timeout=min(240.0, timeout), enter_run=False)
     if not ok:
-        # ★ 21:39 实机：点模式卡有时会**直接续档进局**（界面=divergent_in_run），
-        #   此时 _seen("continue") 当然为假，但其实已经达成目的（回到局内）。
+        # 点模式卡有时会**直接续档进局**（界面 divergent_in_run），此时也算达成目的
         if screen.is_in_run():
             log.info("已在局内 ⇒ 视为重进成功")
             return True
         log.error("两种方式都没能回到续档屏")
         return False
 
-    # ② 自己点继续进度
     if not entry._click_text("continue", timeout=min(20.0, timeout)):
         log.error("没找到「继续进度」按钮")
         return False
 
-    # ③ 等阶段推进（复用移植代码里的等待逻辑，它已处理跨周确认框）
     if not self.wait_stage_after_continue():
         raise RuntimeError("重新进入关卡失败")
     log.info("重新进入关卡完成，用时 %.0fs", time.monotonic() - started)
     return self.has_stage_changed()
 
 
-ENEMY_TEMPLATE = "./assets/images/screen/divergent_universe/enemy.png"
-STAGE_TEMPLATE = "./assets/images/screen/divergent_universe/stage.png"
-ENEMY_CROP = (675 / 1920, 41 / 1080, 274 / 1920, 37 / 1080)     # (x,y,w,h) 顶部敌人名牌
-STAGE_CROP = (33 / 1920, 52 / 1080, 68 / 1920, 60 / 1080)       # 左上角阶段图标
-F_CROP = (998 / 1920, 473 / 1080, 40 / 1920, 30 / 1080)
-
-
+# ---------------------------------------------------------------- 感知/动作
 def _see_enemy() -> bool:
+    """顶部敌人名牌是否出现（= 敌人处在前方视野内）。"""
     from sr_od.app.div_uni.m7a_compat import auto
+
     return auto.find_element(ENEMY_TEMPLATE, "image", 0.9, crop=ENEMY_CROP) is not None
 
 
 def _walk(seconds: float, sprint: bool = True, stop_on_enemy: bool = True) -> bool:
-    """按住 W 前进；期间若看到敌人名牌就提前返回 True。"""
+    """按住 W 前进；看到敌人名牌就提前返回 True。按键一定在 finally 释放。"""
     from sr_od.app.div_uni.m7a_compat import auto
+
     auto.press_key_down("w")
     if sprint:
         auto.press_key_down("shift")
@@ -150,6 +170,7 @@ def _walk(seconds: float, sprint: bool = True, stop_on_enemy: bool = True) -> bo
 
 def _strafe(key: str, seconds: float) -> None:
     from sr_od.app.div_uni.m7a_compat import auto
+
     auto.press_key_down(key)
     time.sleep(seconds)
     auto.press_key_up(key)
@@ -157,26 +178,28 @@ def _strafe(key: str, seconds: float) -> None:
 
 
 def _turn_camera(dx_ratio: float = 0.14, duration: float = 0.35) -> None:
-    """用左键拖拽转动镜头。
+    """左键拖拽转镜头（实机验证：画面差 20+，转过去敌人名牌/门会进视野）。
 
-    ★ 2026-11-23 21:20 实机验证：``auto.drag_mouse`` 归一化坐标左键拖拽能转视角
-      （画面差 20+），且**转完前方两只敌人后顶部名牌立刻出现**。
-      dx_ratio 是相对屏幕宽度的拖动量（0.14 ≈ 270px，约 20~30°）。
+    dx_ratio 是相对屏幕宽度的总拖动量（0.14 ≈ 270px ≈ 20~30°）。
+    ★ 单次拖动必须 ≤0.18 且**居中**：``drag_mouse`` 要求归一化坐标 0~1，
+      直接拖 0.55 会算出 1.05 ⇒ ``ValueError: 坐标必须在 0 到 1 之间``（01:21 踩到）。
+      所以大角度拆成多段，每段都从中心附近出发。
     """
     from sr_od.app.div_uni.m7a_compat import auto
-    x0, y0 = 0.5, 0.5
-    auto.drag_mouse((x0, y0), (x0 + dx_ratio, y0), duration=duration)
-    time.sleep(0.25)
+
+    sign = 1.0 if dx_ratio >= 0 else -1.0
+    remaining = abs(dx_ratio)
+    while remaining > 1e-6:
+        d = min(0.18, remaining) * sign
+        x_start = 0.5 - d / 2.0                    # 居中拖动，绝不越界
+        auto.drag_mouse((x_start, 0.5), (x_start + d, 0.5),
+                        duration=max(0.2, duration * min(1.0, abs(d) / 0.18)))
+        remaining -= abs(d)
+        time.sleep(0.15)
 
 
 def _scan_enemy_by_turning(max_steps: int = 18, dx_ratio: float = 0.14) -> bool:
-    """原地转一圈找敌人名牌；找到返回 True（镜头已对准敌人方向）。
-
-    为什么这样可行（★ 实机 21:20）：敌人名牌只在**敌人处于前方视野**时出现，
-    所以"名牌在不在"本身就等于"敌人是否在这个朝向"。M7A 进区时正好一直朝前走，
-    自然能遇到；我们的移植版在门边被卡住时就永远看不到 → 死循环。
-    """
-    from sr_od.app.div_uni.m7a_compat import log
+    """原地转一圈找敌人名牌；找到返回 True（镜头已对准敌人方向）。"""
     if _see_enemy():
         return True
     for i in range(max_steps):
@@ -190,16 +213,16 @@ def _scan_enemy_by_turning(max_steps: int = 18, dx_ratio: float = 0.14) -> bool:
 def _approach_and_attack(self, max_steps: int = 10) -> bool:
     """朝已对准的方向**边走边打**；进入战斗返回 True。
 
-    ★ 为什么要边走边打（实机 21:23）：原来"先走 6 秒再连点 6 下"容易**走过头**——
-      走过去时敌人已经在身后，点空。人打的时候是一路点一路走，命中率高得多。
-      游戏里点击画面中心 = 朝该方向攻击并突进，所以这里每步：点一次 → 前压 1.5 秒。
+    为什么边走边打：原来"先走 6 秒再连点 6 下"容易走过头（敌人已在身后），
+    人打的时候就是一路点一路走。点击画面中心 = 朝该方向攻击并突进。
     """
-    from sr_od.app.div_uni.m7a_compat import auto, log
+    from sr_od.app.div_uni.m7a_compat import auto
+
     for step in range(1, max_steps + 1):
-        auto.mouse_click(960, 540)          # 朝正前方攻击（带位移）
+        auto.mouse_click(960, 540)
         time.sleep(0.35)
         if auto.find_element(STAGE_TEMPLATE, "image", 0.9, crop=STAGE_CROP) is None:
-            log.info("阶段图标消失 ⇒ 已进入战斗（边走边打第 %d 步）", step)
+            log.info("阶段图标消失 ⇒ 已进入战斗（第 %d 步）", step)
             return True
         _walk(1.5, sprint=False, stop_on_enemy=False)
         if auto.find_element(STAGE_TEMPLATE, "image", 0.9, crop=STAGE_CROP) is None:
@@ -210,8 +233,7 @@ def _approach_and_attack(self, max_steps: int = 10) -> bool:
 
 def _wait_battle_end(self, max_seconds: float = 420.0) -> None:
     """等这场战斗结束（阶段图标重新出现）。战斗中游戏自动打，这里只处理弹窗。"""
-    from sr_od.app.div_uni.m7a_compat import auto, log
-    from sr_od.app.div_uni.m7a_compat import screen as _screen
+    from sr_od.app.div_uni.m7a_compat import auto
 
     started = time.monotonic()
     while time.monotonic() - started < max_seconds:
@@ -220,48 +242,32 @@ def _wait_battle_end(self, max_seconds: float = 420.0) -> None:
         if auto.find_element(STAGE_TEMPLATE, "image", 0.9, crop=STAGE_CROP) is not None:
             log.info("战斗结束（阶段图标已恢复，用时 %.0fs）", time.monotonic() - started)
             return
-        # 战斗结算/奖励弹窗
-        if self.check_click_close() or self.check_title():
-            time.sleep(1.5)
-            continue
-        if self.check_auto_battle():
+        if self.check_click_close() or self.check_title() or self.check_auto_battle():
             time.sleep(1.5)
             continue
         time.sleep(2.0)
     log.warning("等待战斗结束超时 %.0fs", max_seconds)
 
 
+# ---------------------------------------------------------------- 阶段文本
 def _stage_text() -> str:
-    """读左上角阶段行并**归一化**，读不到返回空串。
-
-    ★ 21:43 实机踩到假阳性：同一阶段 OCR 时而读出全角「（1/20）」、时而半角「(1/20)」，
-      直接比字符串会被当成"阶段已推进"，于是战斗区提前收工 ⇒ 主循环又静默空转。
-      所以这里统一：全角括号→半角、去掉「•」等前缀装饰、压缩空白。
-    """
-    import re as _re
+    """读左上角阶段行并归一化（全角括号→半角、去掉装饰前缀、压缩空白）。"""
     from sr_od.app.div_uni.m7a_compat import auto, screen
+
     txt = auto.get_single_line_text(crop=screen.IN_RUN_LINE_CROP, max_retries=1) or ""
     txt = (txt.replace("（", "(").replace("）", ")")
-              .replace("－", "-").replace("—", "-").replace("－", "-"))
-    txt = _re.sub(r"^[^0-9(]*", "", txt)          # 去掉 "• "、空格等前缀
-    txt = _re.sub(r"\s+", "", txt)                # 压缩空白
+              .replace("－", "-").replace("—", "-"))
+    txt = re.sub(r"^[^0-9(]*", "", txt)
+    txt = re.sub(r"\s+", "", txt)
     return txt if ("/" in txt or "位面" in txt) else ""
 
 
-_STAGE_RE = None
-
-
 def _stage_key():
-    """把阶段行解析成 (序号, 总数, 位面, 区域) 元组；解析不出（含残读）返回 None。
+    """阶段行 → (序号, 总数, 位面, 区域)；解析不出（含 OCR 残读）返回 None。
 
-    ★ 22:03 实机踩到：进入门的过渡帧 OCR 只读到 '(1/13)第'，与完整串不同 ⇒
-      误判"阶段已推进"，于是战斗流程提前收工、主循环又静默空转。
-      现在只认**能完整解析**的阶段串，残读一律视为"没变化"。
+    ★ 过渡帧会读到残串 '(1/13)第' 或 '(1/13)第一位面-战'，全角/半角括号也会变 ——
+      都比字符串会误判"已推进"。所以：正则必须完全匹配，且区域名必须是已知关键词。
     """
-    global _STAGE_RE
-    import re as _re
-    if _STAGE_RE is None:
-        _STAGE_RE = _re.compile(r"^\((\d+)/(\d+)\)第([一二三])位面(?:-(.+))?$")
     txt = _stage_text()
     if not txt:
         return None
@@ -269,50 +275,64 @@ def _stage_key():
     if not m:
         return None
     cur, total, plane, station = m.groups()
-    return (cur, total, plane, (station or "").strip())
+    station = (station or "").strip()
+    if not station:
+        return None
+    if not any(k in station for k in STATION_KEYWORDS):
+        # 残读（如「战」「首领」掉字）或新区域：一律视为无效读，不参与"是否推进"的判断
+        return None
+    return (cur, total, plane, station)
 
 
-def _walk_into_door(self, before_stage: str, max_forward: float = 12.0) -> bool:
-    """看到门 → 横移对齐到画面中心 → 按住 W 走过去；阶段文本变化即成功。
+# ---------------------------------------------------------------- 走门
+def _walk_into_door(self, before_stage: str, max_forward: float = 14.0) -> bool:
+    """看到门 → 横移对齐到画面中心 → 按住 W 走过去；阶段键变化即成功。
 
-    ★ 为什么不用原版 ``process_random_door``（21:50 实机查明）：
-      它把 ``detect_random_door()`` 的**标准帧坐标**（0~1920）拿去和
-      ``win_x + width//2``（**屏幕绝对坐标**，我们窗口在 x=947 ⇒ 算成 1907）比较，
-      于是永远认为"门在很左边"，一直往左横移到撞墙，永远走不进去。
-      只有当游戏窗口恰好在 (0,0) 时两者才等价 —— 所以 M7A 全屏时没事，我们窗口化就中招。
+    不用原版 ``process_random_door``：它把 ``detect_random_door()`` 的**标准帧坐标**
+    与 ``win_x + width//2``（**屏幕绝对中心**，我们窗口在 x=947）比较，
+    永远认为"门在很左边"，横移到撞墙。
     """
-    import time as _t
-    from sr_od.app.div_uni.m7a_compat import auto, log
+    from sr_od.app.div_uni.m7a_compat import auto
 
-    key_before = _stage_key()
+    key0 = _stage_key()
 
     def advanced() -> bool:
         k = _stage_key()
-        return k is not None and key_before is not None and k != key_before
+        return k is not None and key0 is not None and k != key0
 
     box = self.detect_random_door()
     if not box:
         return False
-    # ① 横移对齐（标准帧中心 960，容差 100）
-    for i in range(10):
+
+    # ★ 2026-11-24 01:35 实机：同一位置连续 4 次「看到门」但走不进去 ——
+    #   门在**很远**的地方（YOLO 的 bbox 很小），按住 W 14 秒也只是走过去，
+    #   过程中反复重检又"看到门"。所以先要求门**足够大（够近）**，不够就先前压。
+    for _ in range(3):
+        (x1, y1), (x2, y2) = box
+        if (y2 - y1) >= 70 and (x2 - x1) >= 45:
+            break
+        log.info("门还太远（bbox %dx%d）⇒ 先前压 3 秒", x2 - x1, y2 - y1)
+        _walk(3.0, sprint=True, stop_on_enemy=False)
+        box = self.detect_random_door()
+        if not box:
+            return False
+
+    for _ in range(10):
         box = self.detect_random_door()
         if not box:
             break
         (x1, _y1), (x2, _y2) = box
         cx = (x1 + x2) // 2
         if abs(cx - 960) <= 100:
-            log.debug("门已对齐（cx=%d）", cx)
             break
-        key = "a" if cx < 960 else "d"
-        log.debug("门在%s（cx=%d）⇒ 横移 %s", "左" if key == "a" else "右", cx, key)
-        auto.press_key(key, wait_time=0.22)
-    # ② 按住 W 走过去（必须 try/finally 松开，否则角色会一直走）
+        auto.press_key("a" if cx < 960 else "d", wait_time=0.22)
+
     log.info("按住 W 走向门（最多 %.0f 秒）", max_forward)
     auto.press_key_down("w")
     try:
-        deadline = _t.monotonic() + max_forward
-        while _t.monotonic() < deadline:
-            _t.sleep(0.35)
+        deadline = time.monotonic() + max_forward
+        while time.monotonic() < deadline:
+            time.sleep(0.35)
             if advanced():
                 log.info("进入门后阶段推进：%r → %r", before_stage, _stage_text())
                 return True
@@ -325,79 +345,78 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 12.0) -> bool:
 
 
 def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> bool:
-    """走随意门进入下一区域；阶段文本变了就返回 True。
+    """过区：**系统搜门**（原地转一圈 → 前压换位置 → 再转），找到就走进去。
 
-    ★ 21:46 实机：``process_battle_stage_finish()`` → ``process_random_door()`` **不会转视角**，
-      而我们扫敌时把镜头转走了 ⇒ 门常在背后 ⇒ 它找 84 秒也找不到（然后白重进关卡）。
-      所以这里先用 YOLO 找门，没找到就**转视角再找**，找到了才走。
+    01:14 离线问诊结论（tools/m7a_oracle.py）：卡住那帧 M7A 自己也判"没门"
+    （door 0.53 / YOLO door None），所以这里要的不是更聪明的判据，而是**有组织地搜索**。
     """
-    import time as _t
-    from sr_od.app.div_uni.m7a_compat import log
+    key0 = _stage_key()
 
-    key_before = _stage_key()
-
-    def changed() -> bool:
+    def advanced() -> bool:
         k = _stage_key()
-        return k is not None and key_before is not None and k != key_before
+        return k is not None and key0 is not None and k != key0
 
     def door_visible() -> bool:
         try:
             return bool(self.detect_random_door())
-        except Exception:                      # noqa: BLE001 - 找门失败不该炸流程
+        except Exception:                      # noqa: BLE001
             return False
 
-    for i in range(6):
-        if changed():
-            log.info("阶段已推进：%r → %r", before, _stage_text())
-            return True
-        if door_visible():
-            log.info("看到随意门 ⇒ 执行走门（第 %d 次）", i + 1)
-            if _walk_into_door(self, before, max_forward=12.0):
+    for pos in range(3):
+        for step in range(8):
+            if advanced():
+                log.info("阶段已推进：%r → %r", before, _stage_text())
                 return True
-            self.process_battle_stage_finish()
-            deadline = _t.monotonic() + max_wait
-            while _t.monotonic() < deadline:
-                if changed():
-                    log.info("阶段已推进：%r → %r", before, _stage_text())
-                    return True
-                _t.sleep(1.5)
-        else:
-            log.info("当前视角没看到门 ⇒ 转视角找门（%d/6）", i + 1)
-            _turn_camera(0.33)
-            _t.sleep(0.4)
             if door_visible():
-                continue
-    return changed()
+                log.info("位置%d 第%d步看到门 ⇒ 对齐并走进去", pos + 1, step + 1)
+                if _walk_into_door(self, before):
+                    return True
+                deadline = time.monotonic() + max_wait
+                while time.monotonic() < deadline:
+                    if advanced():
+                        return True
+                    time.sleep(1.0)
+            _turn_camera(0.18)                 # 约 30°；8 步≈一圈
+            time.sleep(0.2)
+        if advanced():
+            return True
+        log.info("位置%d 整圈没找到门 ⇒ 前压换位置（%d/3）", pos + 1, pos + 1)
+        _walk(8.0, sprint=True, stop_on_enemy=False)
+        if advanced():
+            log.info("前压后阶段已变：%r → %r", before, _stage_text())
+            return True
+    return advanced()
 
 
+# ---------------------------------------------------------------- 战斗区主流程
 def _our_battle_stage(self):
-    """战斗区处理（替换 M7A 版）。定案版。
+    """战斗区处理（替换 M7A 版）。**每条出口都必须让阶段前进**。
 
-    演进（每版都是实机撞出来的）：
-      v1 直走 3 秒找名牌 → 撞墙/顶门时一步不动 ✗
-      v2 四方向扫场 → 横移不改变朝向，敌人仍在侧后方 ✗
-      v3 **原地转身扫一圈** → 实机 21:20 验证：转镜头后敌人进入视野、名牌立刻出现 ✓
-      v4 **边走边打** → 实机 21:30 验证：第 2 步前压后即进战斗（4 秒）✓
-      v5 战斗后走门 + **出口纪律** → 实机 21:33 发现：打完仗阶段号不前进（要走进随意门），
-         而且阶段字符串不变时主循环**静默空转**（原版靠 current_stage="" 强制重处理破局）。
+    ``check_stage()`` 只在阶段字符串变化时才调用本函数
+    （``if new_stage != self.current_stage``）。所以本函数不许静默 return：
+    要么进了战斗（阶段图标消失→恢复后序号前进），要么走门（阶段键变化），
+    要么重进关卡（清空 ``current_stage`` 让主循环重新处理）。
     """
-    from sr_od.app.div_uni.m7a_compat import log
-
     before = _stage_text()
     for attempt in range(1, 5):
         log.info("接敌尝试 %d/4（阶段=%r）", attempt, before)
 
         found = _see_enemy() or _scan_enemy_by_turning()
         if not found:
-            log.info("转身未发现 ⇒ 边走边转")
-            for _ in range(3):
-                _turn_camera(0.30)
-                if _walk(6.0, sprint=False):
+            # ★ 2026-11-24 01:21 全景留帧（debug/pano/）看到：敌人（蓝色小幻造生物）
+            #   在**街对面远处**，名牌要走近才出现。原地转身永远够不着，
+            #   必须**四个方向各走一段**去巡逻（每向 12 秒，sprint）。
+            log.info("转身未发现 ⇒ 四向巡逻（每向最多 12 秒）")
+            for heading in range(4):
+                if _walk(12.0, sprint=True):
                     found = True
+                    log.info("巡逻第 %d 向时看到敌人", heading + 1)
                     break
                 if _see_enemy():
                     found = True
                     break
+                _turn_camera(0.55)                 # 约 90°
+                time.sleep(0.3)
 
         if found:
             if _approach_and_attack(self):
@@ -405,15 +424,13 @@ def _our_battle_stage(self):
                 log.info("战斗结束 ⇒ 走向随意门")
                 if _ours_advance_after_battle(self, before):
                     return
-                log.info("走门未推进 ⇒ 清空 current_stage 重试")
-                log.info("走门后阶段未变，继续尝试")
-                before = _stage_text() or before
+                log.info("走门未推进 ⇒ 继续处理")
             else:
                 log.info("攻击后未进入战斗")
 
-        # 没接敌 / 没进战斗：区域可能已清空 ⇒ 先走门
-        log.info("尝试走随意门（区域可能已清空）")
-        if _ours_advance_after_battle(self, before, max_wait=12.0):
+        # 没接敌 / 没进战斗：区域可能已清空 ⇒ 先搜门
+        log.info("尝试搜门（区域可能已清空）")
+        if _ours_advance_after_battle(self, before):
             return
         before = _stage_text() or before
 
@@ -421,23 +438,16 @@ def _our_battle_stage(self):
             return
         log.info("重进关卡以重置位置（第 %d 次）", attempt)
         if self.process_re_enter():
-            # ★ 21:51 实机：重进后**阶段字符串不变**（还是 1/20 战斗），
-            #   主循环 check_stage 判定"阶段没变"就什么都不做 ⇒ 又静默空转。
-            #   照 M7A 的破局办法（divergent_universe.py:421）清空 current_stage，
-            #   让下一轮把它当成新阶段重新处理。
             log.info("重进成功 ⇒ 清空 current_stage，让主循环重新处理本阶段")
             self.current_stage = ""
             return
-        new_stage = _stage_text()
-        if new_stage:
-            before = new_stage
+        before = _stage_text() or before
 
-    # ★ 关键出口：什么都推进不了时，把 current_stage 清空，让主循环**重新处理**本阶段
-    #   （否则 check_stage 判定"阶段没变"就什么都不做，每 4 秒空转、日志一片安静）
     log.warning("接敌/走门/重进均未推进 ⇒ 重置 current_stage 以便重试")
     self.current_stage = ""
 
 
+# ---------------------------------------------------------------- 对外入口
 def run_divergent_universe(controller,
                            universe_type: Optional[str] = None,
                            *,
@@ -451,8 +461,6 @@ def run_divergent_universe(controller,
     """
     summary = bridge.install_bridge(controller)
     log.info("桥接已安装：%s", summary)
-    # ★ 必须注册入口钩子：移植代码里 choose_level() 之前会 change_to("..._cycle"/"_normal")，
-    #   没有钩子就会抛 NotImplementedError（干跑时实测踩到）。
     entry.install_entry_hook()
 
     import types
@@ -466,9 +474,7 @@ def run_divergent_universe(controller,
             log.info("跳过入口导航（调用方保证已在差分宇宙界面）")
 
         du = DivergentUniverse()
-        # ★ 用我们的入口替换它的 re-enter（见 _our_re_enter 的注释）
         du.process_re_enter = types.MethodType(_our_re_enter, du)
-        # ★ 战斗区找怪换成"四方向扫场"版（见 _our_battle_stage 的注释）
         du.process_battle_stage = types.MethodType(_our_battle_stage, du)
         log.info("交给移植版 DivergentUniverse.start()，类型=%r", universe_type)
         ok = bool(du.start(universe_type=universe_type))
@@ -486,7 +492,7 @@ def run_divergent_universe(controller,
                 pass
         bridge.uninstall_bridge()
         try:
-            entry.install_entry_hook(False)       # 注销钩子，避免污染后续调用
+            entry.install_entry_hook(False)
         except Exception:                          # noqa: BLE001
             from sr_od.app.div_uni.m7a_compat import screen as _screen
             _screen.set_entry_hook(None)
@@ -494,10 +500,7 @@ def run_divergent_universe(controller,
 
 
 def dry_run(controller, *, size: tuple[int, int] = (1920, 1080)) -> dict:
-    """不启动游戏的自检：只验证桥接与界面判别链路是否通。
-
-    返回一份摘要，便于"改完代码先自检"（AGENTS 的规矩）。
-    """
+    """不启动游戏的自检：只验证桥接与界面判别链路是否通。"""
     from sr_od.app.div_uni.m7a_compat import screen
 
     summary = bridge.install_bridge(controller)
