@@ -54,7 +54,8 @@ TEXTS: dict[str, tuple[tuple[str, ...], Optional[tuple[float, float, float, floa
     "mode_normal": (("常规演算",), (0.15, 0.25, 0.60, 0.65)),
     "mode_cycle": (("周期演算",), (0.15, 0.25, 0.60, 0.65)),
     # ★ 实机：周期演算详情页右下角的按钮是「启动「差分宇宙」」，不是「开始挑战」
-    "challenge": (("启动「差分宇宙」", "启动", "开始挑战"), (0.50, 0.72, 0.49, 0.27)),
+    # 常规演算在拟合等级满级后只给「进入星阶模式」（难度6），必须一起认
+    "challenge": (("启动「差分宇宙」", "进入星阶模式", "启动", "开始挑战"), (0.50, 0.72, 0.49, 0.27)),
     # 局内暂停面板（ESC 打开）
     # ★ 实机 00:36 标定：暂停面板按钮在**右侧一列**
     #   暂离 @(1350,897) / 结束并结算 @(1392,982)
@@ -67,10 +68,18 @@ TEXTS: dict[str, tuple[tuple[str, ...], Optional[tuple[float, float, float, floa
     # ★★ 实机 00:52 第三次踩同一个坑：文字在 y 961~990，而 (0.76,0.14) 只到 972 ⇒ 切一半读不出。
     #   口径定为「宁宽勿窄」：只要不把目标切边，宽一点只多花 0.1 秒，读不出要白折腾几分钟。
     "return_main": (("返回主界面",), (0.20, 0.70, 0.60, 0.25)),
+    # 星阶/常规结算确认框（实机 21:58：\u300c智瞳已完全熄灭 / 通关失败不熄灭智瞳 / 确认结算\u300d）
+    # ★ 实机 21:59：按钮文字在 y≈990~1013，裁剪底边必须 >1020（(0.70,0.22) 到 994 切掉了）
+    "confirm_settle": (("确认结算",), (0.30, 0.82, 0.45, 0.14)),
 }
 
 #: 星球（旷宇纷争）页签的标准坐标 —— 图标无文字，只能固定点
 GUIDE_PLANET_STD = (600, 210)
+
+#: 模式选择页两张卡片的固定标准坐标（实机 21:27 OCR 实测：常规演算 y=321、周期演算 y=528）
+#: ★ 不能用 _click_text：OCR 常把「周期演算」与下方「周期演算已完成」并成一个框，
+#:   点下去会落在两行之间（实测 y=603 ⇒ 点空，页面不动）。
+MODE_CARD_STD = {"cycle": (591, 528), "normal": (591, 321)}
 
 #: 子页名 → TEXTS 的键
 MODE_TEXT = {
@@ -172,6 +181,31 @@ def ensure_in_world(timeout: float = 90.0, max_absent: int = 3) -> bool:
     return False
 
 
+def clear_settlement_pages(max_rounds: int = 8) -> bool:
+    """把结算相关页面全部点掉（确认结算 / 返回主界面）。
+
+    ★ 22:00 实机：这些页面出现时 ``is_in_run()`` 已经是 False，
+      所以"先判断是否在局内再结算"的逻辑会直接返回、把页面留在屏幕上，
+      之后所有步骤都在错界面空转。因此入口第一步**无条件**先清一遍。
+    """
+    handled_any = False
+    for _ in range(max_rounds):
+        if _seen("confirm_settle", timeout=1.5):
+            log.info("清结算页：点「确认结算」")
+            _click_text("confirm_settle", timeout=8.0)
+            time.sleep(2.5)
+            handled_any = True
+            continue
+        if _seen("return_main", timeout=1.5):
+            log.info("清结算页：点「返回主界面」")
+            _click_text("return_main", timeout=10.0)
+            time.sleep(3.0)
+            handled_any = True
+            continue
+        break
+    return handled_any
+
+
 def _open_pause_panel(tries: int = 3) -> bool:
     """确保局内暂停面板是**打开**状态并返回 True。
 
@@ -187,10 +221,13 @@ def _open_pause_panel(tries: int = 3) -> bool:
     return _seen("leave", timeout=1.2) or _seen("settle", timeout=1.2)
 
 
-def settle_current_run(timeout: float = 60.0) -> bool:
-    """结束并结算当前这局（回大厅/主世界），用于"开新的一局"。
+def settle_current_run(timeout: float = 120.0) -> bool:
+    """结束并结算当前这局，并把后续所有结算页面点完（回大厅/主世界）。
 
-    与 ``leave_current_run``（只暂离、保进度）不同，这里会**真的结算掉**本局。
+    实机 21:56~21:58 的完整链路：
+      暂停面板 →「结束并结算」→「确认」→（星阶模式）「智瞳已完全熄灭…确认结算」
+      →「返回主界面」→ 差分宇宙主界面。
+    每一步都可能是不同按钮，所以这里做成**按钮驱动的循环**，而不是线性脚本。
     """
     if not screen.is_in_run():
         return True
@@ -200,16 +237,39 @@ def settle_current_run(timeout: float = 60.0) -> bool:
     if not _click_text("settle", timeout=8.0):
         log.warning("面板里没找到「结束并结算」")
         return False
-    time.sleep(1.5)
-    _click_text("confirm2", timeout=6.0)
+
     started = time.monotonic()
+    clean = 0
     while time.monotonic() - started < timeout:
+        handled = False
+        if _seen("confirm_settle", timeout=1.5):
+            log.info("点「确认结算」")
+            _click_text("confirm_settle", timeout=8.0)
+            time.sleep(2.5)
+            handled = True
+        elif _seen("return_main", timeout=1.5):
+            log.info("点「返回主界面」")
+            _click_text("return_main", timeout=10.0)
+            time.sleep(3.0)
+            handled = True
+        elif _seen("confirm2", timeout=1.2):
+            log.info("点「确认」")
+            _click_text("confirm2", timeout=6.0)
+            time.sleep(2.5)
+            handled = True
+        if handled:
+            clean = 0
+            continue
         if not screen.is_in_run():
-            log.info("已结束并结算（界面=%r）", screen.current_screen())
-            return True
+            clean += 1
+            if clean >= 3:
+                log.info("已结束并结算并回到非局内界面（%r）", screen.current_screen())
+                return True
+        else:
+            clean = 0
         time.sleep(1.5)
-    log.warning("结束并结算超时（仍在局内）")
-    return False
+    log.warning("结束并结算超时（仍在局内=%r）", screen.is_in_run())
+    return not screen.is_in_run()
 
 
 def resume_to_mode_select(timeout: float = 90.0) -> bool:
@@ -316,6 +376,11 @@ def _normalize_to_world(max_esc: int = 6) -> bool:
       原来只试 3 次就放弃 → 永远打不开指南。
     """
     for i in range(max_esc):
+        if _seen("return_main", timeout=1.5):
+            log.info("检测到结算报告页 ⇒ 点「返回主界面」")
+            _click_text("return_main", timeout=8.0)
+            time.sleep(3.0)
+            continue
         cur = screen.current_screen()
         if cur == "main":
             return True
@@ -362,6 +427,9 @@ def navigate_to_mode_select(timeout: float = 180.0, *, enter_run: bool = True) -
                  我们再点一次就点空了 ⇒ ``RuntimeError: 未找到继续进度按钮``。
     """
     started = time.monotonic()
+    # ★ 第一步：无条件清理残留结算页（它们出现时 is_in_run 已是 False，不能靠它判断）
+    clear_settlement_pages()
+
 
     def left() -> float:
         return max(0.0, timeout - (time.monotonic() - started))
@@ -380,8 +448,24 @@ def navigate_to_mode_select(timeout: float = 180.0, *, enter_run: bool = True) -
     log.info("入口流程开始，当前界面：%s", cur)
 
     if cur in ("divergent_mode_select", "divergent_mode_select_normal", "divergent_mode_select_cycle"):
-        log.info("已在模式选择界面，跳过导航")
-        return True
+        if not enter_run:
+            log.info("已在模式选择界面，跳过导航")
+            return True
+        # ★ 21:26 实机：enter_run=True 时不能在这里返回 —— 这里只是"模式选择"，
+        #   还没进局；早期返回会让 ensure_ready 一直等不到局内、白重试 3 轮。
+        log.info("已在模式选择界面 ⇒ 继续点进模式并启动")
+        _click_std(*MODE_CARD_STD["cycle"], settle=2.5)
+        if not _seen("challenge", timeout=2.5) and _seen("mode_normal", timeout=2.0):
+            # 周期演算本周已完成 ⇒ 改走常规演算（拟合满级后是"进入星阶模式"）
+            log.info("周期演算本周已完成 ⇒ 改走常规演算")
+            _click_std(*MODE_CARD_STD["normal"], settle=2.5)
+        if _seen("challenge", timeout=3.0):
+            _click_text("challenge", timeout=8.0)
+            ok = screen.wait_for_screen_change("divergent_main", timeout=60)
+            log.info("从模式选择直接启动：%r（界面=%r）", ok, screen.current_screen())
+            return ok or screen.is_in_run()
+        log.info("模式选择页没找到启动按钮（界面=%r）", screen.current_screen())
+        return False
 
     # ★ 结算报告页（结束并结算之后）：先点「返回主界面」，否则后面全在错界面
     if _seen("return_main", timeout=1.5):
@@ -441,8 +525,8 @@ def navigate_to_mode_select(timeout: float = 180.0, *, enter_run: bool = True) -
         if _click_text("start", timeout=8.0):
             time.sleep(2.0)
         if _seen("mode_cycle", timeout=1.5):
-            _click_text("mode_cycle", timeout=6.0)
-            time.sleep(1.5)
+            # ★ 固定坐标：_click_text 会把「周期演算」和「周期演算已完成」并框，点空（实测 y=604）
+            _click_std(*MODE_CARD_STD["cycle"], settle=2.0)
         if not enter_run:
             # ★ 语义修正（实机 00:34）：enter_run=False 要做完 开始游戏→周期演算，
             #   只**不点**最后的「继续进度」—— 那时界面才真的出现这个按钮。
