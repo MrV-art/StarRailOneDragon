@@ -43,6 +43,7 @@ from sr_od.app.div_uni.m7a_port.divergent_universe import DivergentUniverse
 ENEMY_TEMPLATE = "./assets/images/screen/divergent_universe/enemy.png"
 STAGE_TEMPLATE = "./assets/images/screen/divergent_universe/stage.png"
 F_TEMPLATE = "./assets/images/share/base/F.png"
+DOOR_TEMPLATE = "./assets/images/screen/divergent_universe/door.png"
 ENEMY_CROP = (675 / 1920, 41 / 1080, 274 / 1920, 37 / 1080)     # 顶部敌人名牌
 STAGE_CROP = (33 / 1920, 52 / 1080, 68 / 1920, 60 / 1080)       # 左上角阶段图标
 F_CROP = (998 / 1920, 473 / 1080, 40 / 1920, 30 / 1080)         # 屏幕中央的 F 提示
@@ -327,7 +328,7 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 14.0) -> bool:
             break
         auto.press_key("a" if cx < 960 else "d", wait_time=0.22)
 
-    log.info("按住 W 走向门（边看门边走，最多 %.0f 秒）", max_forward)
+    log.info("按住 W 走向门（边看门边走 + **到门前按 F 交互**，最多 %.0f 秒）", max_forward)
     auto.press_key_down("w")
     try:
         deadline = time.monotonic() + max_forward
@@ -337,11 +338,33 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 14.0) -> bool:
             if advanced():
                 log.info("进入门后阶段推进：%r → %r", before_stage, _stage_text())
                 return True
+
+            # ★★ 2026-11-24 02:29 从 M7A 成功日志里挖到的关键：
+            #   随意门不是"走进去"，而是**按 F 交互**。它的序列是
+            #     YOLO door 0.99 → 短按 d 对齐 → f.png 1.00「检测到F交互图标」
+            #     → 释放 w → door.png 1.00 → 连按 F ×5 → 阶段变化 → 成功进入随意门
+            #   我们之前只会按住 W 硬走 ⇒ 站在门前干等、阶段永远不变。
+            f_prompt = auto.find_element(F_TEMPLATE, "image", 0.9, crop=F_CROP) is not None
+            door_icon = auto.find_element(DOOR_TEMPLATE, "image", 0.9) is not None
+            if f_prompt or door_icon:
+                auto.press_key_up("w")           # 先松 W，避免边走边按 F
+                log.info("门前出现交互（F提示=%r 门图标=%r）⇒ 按 F 进入", f_prompt, door_icon)
+                for _ in range(5):
+                    auto.press_key("f")
+                    time.sleep(0.35)
+                    if advanced():
+                        log.info("按 F 后阶段推进：%r → %r", before_stage, _stage_text())
+                        return True
+                time.sleep(1.5)
+                if advanced():
+                    return True
+                # 没进去就继续走到门更近处
+                auto.press_key_down("w")
+                continue
+
             if self.detect_random_door():
                 last_seen = time.monotonic()
             elif time.monotonic() - last_seen > 3.0:
-                # 门消失 3 秒：要么已经穿过去（接下来会是加载/阶段变化），
-                # 要么被墙挡住看不到 —— 都该停下来重新判断，而不是继续盲走。
                 log.info("门已离开视野 3 秒 ⇒ 停止前进，重新判断")
                 break
     finally:
