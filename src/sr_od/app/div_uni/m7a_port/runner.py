@@ -432,6 +432,39 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
     return hit
 
 
+def _turn_to_door(self, box, max_steps: int = 4) -> None:
+    """把镜头转向门（先探测转向方向，再逐步对准）。
+
+    ★ 2026-11-24 23:29 实机：铸造区里门稳定可见，但用 a/d **横移**半天位置不变
+      （前面有灌木/障碍），于是永远对不准 ⇒ 走门必失败。改成转镜头。
+      转向符号不硬编码：先小转一次看画面里门的偏移是变大还是变小，据此定方向。
+    """
+    (x1, _y1), (x2, _y2) = box
+    off0 = (x1 + x2) // 2 - 960
+    if abs(off0) <= 90:
+        return
+    _turn_camera(0.15)
+    time.sleep(0.18)
+    nb = _door_box(self)
+    if nb:
+        off1 = (nb[0][0] + nb[1][0]) // 2 - 960
+        sign = 1.0 if abs(off1) < abs(off0) else -1.0
+        box = nb
+    else:
+        sign = 1.0
+    for _ in range(max_steps):
+        (ax1, _ay1), (ax2, _ay2) = box
+        off = (ax1 + ax2) // 2 - 960
+        if abs(off) <= 90:
+            return
+        _turn_camera(sign * min(0.40, max(0.12, abs(off) / 1920 * 1.1)))
+        time.sleep(0.15)
+        nb = _door_box(self)
+        if not nb:
+            return
+        box = nb
+
+
 def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
     """闭环走向随意门，看到 F 提示就连按 F 进门。
 
@@ -507,10 +540,9 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
         cx = (x1 + x2) // 2
         height = y2 - y1
         offset = cx - 960
-        if abs(offset) > 80:
-            key = "a" if offset < 0 else "d"
-            hold = 0.12 if abs(offset) < 220 else 0.22
-            auto.press_key(key, wait_time=hold)
+        if abs(offset) > 90:
+            # ★ 横移在障碍前常原地不动 ⇒ 改成转镜头对准（符号自校准）
+            _turn_to_door(self, box, max_steps=2)
             continue
 
         if height >= 170 and not big_box_tried and _door_icon():
@@ -520,11 +552,13 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
                 return True
             continue
 
-        # 对齐后短促前进
+        # 对齐后前进：带疾跑 0.7 秒一段（门口 F 提示由上面的轮询捕捉）
         auto.press_key_down("w")
-        time.sleep(0.45)
+        auto.press_key_down("shift")
+        time.sleep(0.7)
         auto.press_key_up("w")
-        time.sleep(0.15)
+        auto.press_key_up("shift")
+        time.sleep(0.1)
 
     auto.press_key_up("w")
     if advanced():
