@@ -604,6 +604,7 @@ def _our_battle_stage(self):
         log.info("看到敌人名牌 ⇒ 朝该方向边走边打")
         if _approach_and_attack(self, max_steps=10):
             _wait_battle_end(self)
+            _dismiss_panels(self, max_seconds=25.0)   # 选祝福等模态界面先处理掉
             log.info("战斗结束 ⇒ 走向随意门")
             if _ours_advance_after_battle(self, before):
                 return
@@ -634,6 +635,41 @@ def _our_battle_stage(self):
     if self.process_re_enter():
         log.info("重进成功 ⇒ 清空 current_stage 让主循环重新处理")
         self.current_stage = ""
+
+
+def _dismiss_panels(self, max_seconds: float = 25.0) -> bool:
+    """反复处理模态面板（选祝福/愿力满盈/选站点卡/点击空白处关闭…），直到没人接手。
+
+    ★ 2026-11-24 22:56 实机取证（debug/rec4k/r_0028.png）：战斗赢完游戏弹出
+      「你战胜了普通敌人，可选择1次祝福」的模态界面，而我们的巡逻循环正按 W/点鼠标，
+      90 秒都没回主循环 ⇒ `check_title()` 没机会处理它，阶段当然不推进。
+      所以巡逻/走门这类长循环必须**自己**顺手处理面板。
+    返回 True 表示这段时间内确实处理过至少一个面板。
+    """
+    handled = False
+    deadline = time.monotonic() + max_seconds
+    idle = 0
+    while time.monotonic() < deadline:
+        hit = False
+        for fn in (self.check_click_close, self.check_title, self.check_auto_battle):
+            try:
+                if fn():
+                    hit = True
+                    handled = True
+                    break
+            except Exception:                 # noqa: BLE001
+                pass
+        if hit:
+            idle = 0
+            time.sleep(0.8)
+        else:
+            idle += 1
+            if idle >= 2:
+                break
+            time.sleep(0.5)
+    if handled:
+        log.info("巡逻/收尾期间顺便处理了模态面板")
+    return handled
 
 
 def _explore_for_targets(self, max_seconds: float = 90.0, leg_seconds: float = 6.0) -> bool:
@@ -670,6 +706,10 @@ def _explore_for_targets(self, max_seconds: float = 90.0, leg_seconds: float = 6
         try:
             while time.monotonic() < leg_deadline:
                 time.sleep(0.3)
+                # ★ 模态面板优先（选祝福等）：处理掉就立刻回主循环重新判定阶段
+                if _dismiss_panels(self, max_seconds=3.0):
+                    log.info("巡逻中处理了模态面板 ⇒ 回主循环重新判定")
+                    return True
                 if advanced():
                     log.info("巡逻中阶段已推进：%r → %r", key0, _stage_text())
                     return True
@@ -700,6 +740,7 @@ def _explore_for_targets(self, max_seconds: float = 90.0, leg_seconds: float = 6
                     log.info("巡逻中看到敌人名牌 ⇒ 边走边打")
                     if _approach_and_attack(self):
                         _wait_battle_end(self)
+                        _dismiss_panels(self, max_seconds=25.0)   # 选祝福等
                         if advanced():
                             return True
                     auto.press_key_down("w")
