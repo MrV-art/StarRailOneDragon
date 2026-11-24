@@ -356,6 +356,78 @@ def _door_icon() -> bool:
     return auto.find_element(DOOR_TEMPLATE, "image", 0.9, crop=DOOR_ICON_CROP) is not None
 
 
+def _press_f_series(key0=None) -> bool:
+    """连按 F 5 次（每次查阶段键），用于"在门前交互"。
+
+    key0 为 None 时自己取一次基准，便于单独调用。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+    if key0 is None:
+        key0 = _stage_key()
+    for _ in range(5):
+        auto.press_key("f")
+        time.sleep(0.35)
+        k = _stage_key()
+        if k is not None and key0 is not None and k != key0:
+            log.info("按 F 后阶段推进：%r → %r", key0, _stage_text())
+            return True
+    k = _stage_key()
+    return bool(k is not None and key0 is not None and k != key0)
+
+
+def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True) -> bool:
+    """按住 W 连续前进，期间**高频轮询 F 提示**；出现就按 F，阶段变化即成功。
+
+    ★ 2026-11-24 18:xx 定案（照 M7A ``process_random_door`` 的真做法）：
+      它对齐一次之后就**一直按着 W**，循环里只查 `f.png`(F 提示) 与阶段图标，
+      **不依赖门框一直在视野里**。我们之前是"每 0.45 秒松开 W 重新找门框"，
+      一旦贴近门、门出画，就被判成"门丢了"而放弃 —— 这正是"门闪一下就丢"的由来。
+      本函数不需要门框：一路走 + 查 F，命中就按 F。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    key0 = _stage_key()
+
+    def advanced() -> bool:
+        k = _stage_key()
+        return k is not None and key0 is not None and k != key0
+
+    def f_prompt() -> bool:
+        return auto.find_element(DOOR_F_TEMPLATE, "image", 0.9, crop=DOOR_F_CROP) is not None
+
+    log.info("连续前进 %.0f 秒，其间轮询 F 提示（不依赖门框）", max_seconds)
+    auto.press_key_down("w")
+    if sprint:
+        auto.press_key_down("shift")
+    hit = False
+    try:
+        deadline = time.monotonic() + max_seconds
+        while time.monotonic() < deadline:
+            time.sleep(0.2)
+            if f_prompt():
+                auto.press_key_up("w")
+                if sprint:
+                    auto.press_key_up("shift")
+                log.info("检测到 F 交互提示 ⇒ 立即按 F")
+                if _press_f_series(key0):
+                    return True
+                # 没进去：继续走
+                auto.press_key_down("w")
+                if sprint:
+                    auto.press_key_down("shift")
+                continue
+            if advanced():
+                hit = True
+                return True
+    finally:
+        auto.press_key_up("w")
+        if sprint:
+            auto.press_key_up("shift")
+    if advanced():
+        return True
+    return hit
+
+
 def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
     """闭环走向随意门，看到 F 提示就连按 F 进门。
 
@@ -423,8 +495,8 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
                         return True
                 time.sleep(0.5)
             if not _door_box(self):
-                log.info("走门：门已不在视野（等 F 3 秒也没出现）")
-                return False
+                log.info("走门：门框已丢 ⇒ 改为连续前进 + 轮询 F")
+                return _walk_until_f_or_stage(self, max_seconds=10.0)
             continue
 
         (x1, y1), (x2, y2) = box
@@ -476,8 +548,9 @@ def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> boo
     #   3 个位置×8 方向都找不到；而这类区域的门通常在走廊尽头 ⇒ 先沿当前朝向前压 20 秒。
     if advanced():
         return True
-    log.info("搜门前先沿当前朝向前压 20 秒（门常在走廊尽头）")
-    _walk(20.0, sprint=True, stop_on_enemy=False)
+    log.info("搜门前先沿当前朝向连续前进 + 轮询 F（20 秒）")
+    if _walk_until_f_or_stage(self, max_seconds=20.0):
+        return True
     if advanced():
         log.info("前压后阶段已变：%r → %r", before, _stage_text())
         return True
