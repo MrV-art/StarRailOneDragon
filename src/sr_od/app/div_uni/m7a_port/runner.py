@@ -524,6 +524,46 @@ def _our_battle_stage(self):
     self.current_stage = ""
 
 
+def _our_stage_finish(self) -> None:
+    """区域收尾（替换 upstream 的 ``process_battle_stage_finish``）。
+
+    upstream 那一版是"F 交互 → 点鼠标 → 横移 → 找门 → 重进"的**长兜底链**：
+    单次 ``process_random_door()`` 最长 15 秒，外面还套 ``for _ in range(100)`` 的
+    2 秒等待 —— 实机 12:17 卡在里面 4 分钟没动静，而且它用的是**有假阳性**的
+    raw ``detect_random_door``（129×791 的墙也能当门）与"屏幕绝对中心"坐标比较。
+
+    我们这版只做三件事：
+      ① 有 F 交互提示就按 F（事件/奖励的拾取、对话）；
+      ② 系统搜门：``_ours_advance_after_battle``（转一圈 → 前压换位置 → 再转，用 ``_door_box`` 校验）；
+      ③ 还不行就重进关卡（重置位置/朝向）。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    self.process_stage = False
+    before = _stage_text()
+
+    if auto.find_element(F_TEMPLATE, "image", 0.9, crop=F_CROP) is not None:
+        log.info("收尾：检测到 F 交互提示 ⇒ 按 F")
+        auto.press_key("f")
+        time.sleep(2.0)
+        for _ in range(20):
+            if self.check_click_close() or self.check_title():
+                time.sleep(1.5)
+            else:
+                break
+
+    if _ours_advance_after_battle(self, before):
+        return
+
+    if self.stage_finish or self.end_loop:
+        return
+
+    log.info("收尾：搜门未推进 ⇒ 重进关卡")
+    if self.process_re_enter():
+        self.current_stage = ""
+        return
+
+
 # ---------------------------------------------------------------- 自研主循环
 def _our_loop(self, max_minutes: float = 120.0) -> bool:
     """自研主循环：用 **OCR 阶段行**分发，不依赖上游的 stage.png 门槛。
@@ -579,6 +619,14 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
         else:
             log.info("暂不支持的区域类型：%s", station)
             time.sleep(3.0)
+
+        # ★ 2026-11-24 12:14 实机：奖励/事件区处理完后**阶段不前进** —— 因为漏了上游
+        #   `elif self.process_stage:` 那条分支（区域处理完 ⇒ 走随意门）。
+        #   上游各处理器做完会把 self.process_stage 置 True，走门函数开头再置回 False。
+        if getattr(self, "process_stage", False):
+            log.info("本区域处理完成（process_stage=True）⇒ 走随意门")
+            self.process_battle_stage_finish()
+
         time.sleep(1.0)
         quiet += 1
 

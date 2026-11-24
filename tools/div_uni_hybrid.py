@@ -140,6 +140,7 @@ if not runner.ensure_ready(ctl, enter_run=True):
 du = DivergentUniverse()
 du.process_re_enter = types.MethodType(runner._our_re_enter, du)
 du.process_battle_stage = types.MethodType(runner._our_battle_stage, du)
+du.process_battle_stage_finish = types.MethodType(runner._our_stage_finish, du)
 try:
     # ★ 用自研主循环（OCR 阶段行分发）：上游 loop() 依赖 stage.png 门槛，
     #   这一版实测 stage.png 只有 0.16 ⇒ 整条流程不会被调用（2026-11-24 12:06）
