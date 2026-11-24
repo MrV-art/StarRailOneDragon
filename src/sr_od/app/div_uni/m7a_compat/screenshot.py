@@ -29,6 +29,21 @@ from typing import Callable, Optional
 
 from .log import log
 
+# 标准帧尺寸：帧提供者（OneDragon 的 controller.get_screenshot）已经把任何分辨率
+# 归一化成这个尺寸，所以**检测框、模板、OCR 全部工作在标准帧坐标系**。
+# 上游一部分逻辑用「窗口几何」推算屏幕中心，必须让它拿到的也是标准帧坐标系，
+# 否则 4K 下中心会被算成 1920（真实是 960）——见 get_window_region 的说明。
+STD_FRAME_WIDTH = 1920
+STD_FRAME_HEIGHT = 1080
+
+# 让本进程 DPI 感知：否则 200% 缩放下 GetClientRect 返回**逻辑**像素
+# （3840x2160 的窗口报成 1920x1080），真实分辨率与全屏判断都会失真。
+try:                                    # pragma: no cover - 仅 Windows
+    import ctypes as _ctypes
+    _ctypes.windll.user32.SetProcessDPIAware()
+except Exception:                       # noqa: BLE001
+    pass
+
 
 def _require_pil():
     try:
@@ -124,24 +139,41 @@ class Screenshot:
 
     @staticmethod
     def get_window_region(window):
-        """返回 ``(left, top, width, height)``；窗口无效时**明确报错**。"""
+        """返回 ``(left, top, width, height)``；窗口无效时**明确报错**。
+
+        ★★ 2026-11-24 22:47 实机定案：这里**必须返回「标准帧」坐标系** ``(0, 0, 1920, 1080)``，
+           而不是真实窗口尺寸。
+
+        为什么：本仓库的帧来自 OneDragon 的 ``controller.get_screenshot()``，它**已经把
+        3840x2160 归一化成 1920x1080 标准帧**，所以模板匹配、YOLO 框、OCR 框**全部是
+        标准帧坐标**。而上游有一批代码用窗口几何做"屏幕中心"：
+        ``screen_center_x = win_x + width // 2``（``process_event_stage`` /
+        ``process_random_door``）。4K 下 ``width=3840`` ⇒ 中心被算成 **1920**，
+        而真实中心是 960 ⇒ ``offset = 框中心 - 1920`` 永远是大负数
+        ⇒ 事件区一直按 A 横移、永远靠不近 ⇒ 被判"有可破坏物遮挡"、无限攻击直到超时。
+        （实测 22:35 异常区就是这么卡死的；M7A 在 13:19 是 1.7 秒就走到事件并看到 F 提示。）
+
+        返回标准帧坐标系后，上游所有几何计算与检测框统一，4K/1080p 下行为一致。
+        真实客户区尺寸仍可用 ``get_window_real_resolution`` 取（日志/诊断用）。
+        """
         if not window:
             raise RuntimeError(
                 "未找到游戏窗口（Screenshot.get_window 返回 False）；"
                 "请先确认游戏正在运行，或用 auto._set_screenshot_for_test() 注入帧"
             )
-        return int(window.left), int(window.top), int(window.width), int(window.height)
+        return 0, 0, STD_FRAME_WIDTH, STD_FRAME_HEIGHT
 
     @staticmethod
     def get_window_real_resolution(window):
-        """窗口客户区真实分辨率。当前实现与 ``get_window_region`` 同源。"""
-        left, top, width, height = Screenshot.get_window_region(window)
-        return width, height
+        """**真实**客户区分辨率（仅诊断/日志用；坐标换算请用 ``get_window_region``）。"""
+        if not window:
+            raise RuntimeError("未找到游戏窗口")
+        return int(window.width), int(window.height)
 
     @staticmethod
     def is_application_fullscreen(window) -> bool:
         try:
-            left, top, width, height = Screenshot.get_window_region(window)
+            width, height = Screenshot.get_window_real_resolution(window)
             import ctypes
             user32 = ctypes.windll.user32
             return (width, height) == (user32.GetSystemMetrics(0), user32.GetSystemMetrics(1))
