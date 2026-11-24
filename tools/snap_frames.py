@@ -27,6 +27,12 @@ import sys as _sys
 
 _sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+# ★ 必须 DPI 感知：不做的话在 200% 缩放下 GetClientRect 返回**逻辑**像素(1920x1080)，
+#   于是按逻辑坐标去截 4K 屏幕 ⇒ 抓到错误区域、内容非等比，模板分数全错
+#   （2026-11-24 22:33 就是被这个坑带偏，误判成"4K 模板失效"）。
+import ctypes as _ctypes
+_ctypes.windll.user32.SetProcessDPIAware()
+
 import argparse
 import os
 import time
