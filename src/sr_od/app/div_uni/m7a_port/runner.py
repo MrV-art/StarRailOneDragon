@@ -708,6 +708,21 @@ def _dismiss_panels(self, max_seconds: float = 25.0) -> bool:
     return handled
 
 
+def _long_sweep(self, seconds_per_dir: float = 25.0, directions: int = 4) -> bool:
+    """长距离扫场：每个方向**连续走 25 秒**（期间轮询 F），四方向覆盖大区域。
+
+    ★ 2026-11-24 23:38：小步巡逻（每 5 秒转 90°）其实在原地打转，走不出几十米；
+      而 DU 出口常在区域另一头，所以补一段"一口气走 25 秒"的长距扫场。
+    """
+    for i in range(directions):
+        log.info("长距扫场 第 %d/%d 方向（连续走 %.0f 秒）", i + 1, directions, seconds_per_dir)
+        if _walk_until_f_or_stage(self, max_seconds=seconds_per_dir):
+            return True
+        _turn_camera(0.62)
+        time.sleep(0.3)
+    return False
+
+
 def _explore_for_targets(self, max_seconds: float = 150.0, leg_seconds: float = 5.0) -> bool:
     """网格巡逻：一段段走 + 每段结束转 90°，途中处理"门/F/战斗/阶段推进"。
 
@@ -796,7 +811,12 @@ def _explore_for_targets(self, max_seconds: float = 150.0, leg_seconds: float = 
         _turn_camera(0.62 * turn_dir)
         turn_dir = -turn_dir
         time.sleep(0.3)
-    log.warning("巡逻 %.0f 秒仍未推进（%d 段）", max_seconds, legs)
+    log.warning("巡逻 %.0f 秒仍未推进（%d 段）⇒ 补 15 秒连续走", max_seconds, legs)
+    if _walk_until_f_or_stage(self, max_seconds=15.0):
+        return True
+    log.info("补走无果 ⇒ 长距扫场（4 方向 × 25 秒）")
+    if _long_sweep(self):
+        return True
     return advanced()
 
 
