@@ -367,22 +367,44 @@ def _door_icon() -> bool:
 
 
 def _press_f_series(key0=None) -> bool:
-    """连按 F 5 次（每次查阶段键），用于"在门前交互"。
+    """**只按一次** F，然后验证结果（低频，避免误操作）。
 
-    key0 为 None 时自己取一次基准，便于单独调用。
+    ★ 2026-11-24 23:56 作者明确要求：**不要高频按 F**，容易误操作。
+      原来这里是"连按 5 次"，加上外层 0.2 秒轮询，等于对着界面乱点。
+      现在：按一次 → 最多等 3.5 秒看「阶段变化」或「阶段行消失（弹界面）」；
+      调用方在未生效时必须**冷却**（见 _walk_until_f_or_stage）。
     """
     from sr_od.app.div_uni.m7a_compat import auto
     if key0 is None:
         key0 = _stage_key()
-    for _ in range(5):
-        auto.press_key("f")
-        time.sleep(0.35)
+    auto.press_key("f")
+    for _ in range(7):
+        time.sleep(0.5)
         k = _stage_key()
         if k is not None and key0 is not None and k != key0:
             log.info("按 F 后阶段推进：%r → %r", key0, _stage_text())
             return True
-    k = _stage_key()
-    return bool(k is not None and key0 is not None and k != key0)
+        if k is None:
+            # 阶段行消失：多半弹出了界面（事件/祝福/弹窗），交给面板处理
+            log.info("按 F 后阶段行消失 ⇒ 视为已触发交互")
+            return True
+    return False
+
+
+def _f_prompt_stable(checks: int = 3, interval: float = 0.25) -> bool:
+    """F 提示是否**稳定**出现（连续 checks 次里至少 checks-1 次命中）。
+
+    避免把某一帧的偶发高分当成提示，从而误按 F。
+    """
+    hits = 0
+    for _ in range(checks):
+        try:
+            if _f_prompt():
+                hits += 1
+        except Exception:                      # noqa: BLE001
+            pass
+        time.sleep(interval)
+    return hits >= max(1, checks - 1)
 
 
 def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True) -> bool:
@@ -415,17 +437,20 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
         while time.monotonic() < deadline:
             time.sleep(0.2)
             if f_prompt():
-                auto.press_key_up("w")
-                if sprint:
-                    auto.press_key_up("shift")
-                log.info("检测到 F 交互提示 ⇒ 立即按 F")
-                if _press_f_series(key0):
-                    return True
-                # 没进去：继续走
-                auto.press_key_down("w")
-                if sprint:
-                    auto.press_key_down("shift")
-                continue
+                # ★ 低频：先确认提示稳定（2/3 次），再按**一次**
+                if _f_prompt_stable(3, 0.25):
+                    auto.press_key_up("w")
+                    if sprint:
+                        auto.press_key_up("shift")
+                    log.info("F 提示稳定出现 ⇒ 按一次 F")
+                    if _press_f_series(key0):
+                        return True
+                    log.info("按 F 未生效 ⇒ 冷却 4 秒（避免高频误操作）")
+                    time.sleep(4.0)
+                    auto.press_key_down("w")
+                    if sprint:
+                        auto.press_key_down("shift")
+                    continue
             if advanced():
                 hit = True
                 return True
@@ -503,14 +528,13 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
         return auto.find_element(DOOR_TEMPLATE, "image", 0.9, crop=DOOR_ICON_CROP) is not None
 
     def press_f_series(reason: str) -> bool:
+        """**只按一次** F（低频；作者要求避免高频误操作），不生效则冷却 3 秒。"""
         auto.press_key_up("w")
-        log.info("按 F 尝试进门（%s）", reason)
-        for _ in range(5):
-            auto.press_key("f")
-            time.sleep(0.35)
-            if advanced():
-                log.info("按 F 后阶段推进：%r → %r", before_stage, _stage_text())
-                return True
+        log.info("按 F 尝试进门（%s，单次）", reason)
+        if _press_f_series(key0):
+            return True
+        log.info("按 F 未生效 ⇒ 冷却 3 秒")
+        time.sleep(3.0)
         return advanced()
 
     deadline = time.monotonic() + max_forward
