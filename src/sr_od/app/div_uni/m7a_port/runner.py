@@ -732,6 +732,22 @@ def _our_event_stage(self) -> None:
     key0 = _stage_key()
     for attempt in range(1, 4):
         log.info("事件区处理 第 %d/3 轮（阶段=%r）", attempt, key0)
+        # ★ 先**瞄准事件框**再走（23:52 取证：瞄准后走过去时 F 提示 0.944 出现；
+        #   而盲走 14 秒×3 轮 + 长距扫场都没命中过）
+        try:
+            evs = self.detect_events()
+        except Exception:                 # noqa: BLE001
+            evs = None
+        if evs:
+            box = evs[0]
+            (bx1, _by1), (bx2, _by2) = box
+            log.info("看到事件框 %r（cx=%d）⇒ 先转镜头瞄准", box, (bx1 + bx2) // 2)
+            _turn_to_door(self, box, max_steps=3)
+        else:
+            log.info("没看到事件框 ⇒ 转 45° 再找")
+            _turn_camera(0.32)
+            time.sleep(0.3)
+            continue
         if _walk_until_f_or_stage(self, max_seconds=14.0):
             _dismiss_panels(self, max_seconds=20.0)
             return
