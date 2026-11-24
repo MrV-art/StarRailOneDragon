@@ -611,10 +611,24 @@ def _our_battle_stage(self):
     if _explore_for_targets(self, max_seconds=90.0, leg_seconds=6.0):
         return
 
-    # ③ 都没结果 ⇒ 重进关卡重置位置
+    # ③ 都没结果 ⇒ **结算本局并开新局**
+    #   ★ 2026-11-24 18:17 对照 M7A 日志发现：它在同一类区域每次都**从新局进场**，
+    #     按 W 后 0.3 秒就「检测到敌对目标」、战后立刻看到门并「检测到F交互图标」。
+    #     而我们一直在**续档**（继续进度），位置异常 ⇒ 巡逻 90 秒既没敌人也没门。
+    #     所以这里换成"结算 + 开新局"，比续档重进干净得多。
     if self.stage_finish or self.end_loop:
         return
-    log.info("巡逻无果 ⇒ 重进关卡")
+    log.info("巡逻无果 ⇒ 结算本局并开新局（续档位置异常，M7A 都是从新局进场）")
+    try:
+        if entry.settle_current_run():
+            entry.clear_settlement_pages()
+            if entry.navigate_to_mode_select(timeout=300, enter_run=True):
+                log.info("新局已开 ⇒ 清空 current_stage 重新处理")
+                self.current_stage = ""
+                return
+    except Exception as exc:                      # noqa: BLE001
+        log.warning("结算+开新局失败：%s: %s", type(exc).__name__, exc)
+    log.info("退回续档重进")
     if self.process_re_enter():
         log.info("重进成功 ⇒ 清空 current_stage 让主循环重新处理")
         self.current_stage = ""
