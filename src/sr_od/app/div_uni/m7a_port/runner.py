@@ -286,12 +286,21 @@ def _stage_key():
 
 
 # ---------------------------------------------------------------- 走门
-def _walk_into_door(self, before_stage: str, max_forward: float = 14.0) -> bool:
-    """看到门 → 横移对齐到画面中心 → 按住 W 走过去；阶段键变化即成功。
+def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
+    """闭环走向随意门，看到 F 提示就连按 F 进门。
 
     不用原版 ``process_random_door``：它把 ``detect_random_door()`` 的**标准帧坐标**
     与 ``win_x + width//2``（**屏幕绝对中心**，我们窗口在 x=947）比较，
     永远认为"门在很左边"，横移到撞墙。
+
+    2026-11-24 02:29 从 M7A 成功日志挖到的关键：**门是「按 F」进去的，不是走进去**
+    （序列：YOLO door → 对齐 → `f.png` 1.00「检测到F交互图标」→ 释放 w → 连按 F ×5）。
+
+    2026-11-24 上午改成**闭环**：
+      * 每 0.4 秒重新检测门，按 bbox 中心与 960 的偏差短按 a/d 对齐（偏差大就多按一下）；
+      * 对齐后短按 w 逼近（0.4~0.6 秒一段），不长时间盲走；
+      * **只有 `f.png` 命中才按 F**（用 door.png 提前按没用，且按完门图标消失会被误判"门离开视野"）；
+      * 门 bbox 很大（≈已经贴到门上）但仍没 F 提示 ⇒ 原地试按一次 F 兜底。
     """
     from sr_od.app.div_uni.m7a_compat import auto
 
@@ -301,77 +310,66 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 14.0) -> bool:
         k = _stage_key()
         return k is not None and key0 is not None and k != key0
 
-    box = self.detect_random_door()
-    if not box:
-        return False
+    def f_prompt() -> bool:
+        return auto.find_element(F_TEMPLATE, "image", 0.9, crop=F_CROP) is not None
 
-    # ★ 2026-11-24 01:35 实机：同一位置连续 4 次「看到门」但走不进去 ——
-    #   门在**很远**的地方（YOLO 的 bbox 很小），按住 W 14 秒也只是走过去，
-    #   过程中反复重检又"看到门"。所以先要求门**足够大（够近）**，不够就先前压。
-    for _ in range(3):
-        (x1, y1), (x2, y2) = box
-        if (y2 - y1) >= 70 and (x2 - x1) >= 45:
-            break
-        log.info("门还太远（bbox %dx%d）⇒ 先前压 3 秒", x2 - x1, y2 - y1)
-        _walk(3.0, sprint=True, stop_on_enemy=False)
-        box = self.detect_random_door()
-        if not box:
-            return False
-
-    for _ in range(10):
-        box = self.detect_random_door()
-        if not box:
-            break
-        (x1, _y1), (x2, _y2) = box
-        cx = (x1 + x2) // 2
-        if abs(cx - 960) <= 100:
-            break
-        auto.press_key("a" if cx < 960 else "d", wait_time=0.22)
-
-    log.info("按住 W 走向门（边看门边走 + **到门前按 F 交互**，最多 %.0f 秒）", max_forward)
-    auto.press_key_down("w")
-    try:
-        deadline = time.monotonic() + max_forward
-        last_seen = time.monotonic()
-        while time.monotonic() < deadline:
-            time.sleep(0.8)
-            if advanced():
-                log.info("进入门后阶段推进：%r → %r", before_stage, _stage_text())
-                return True
-
-            # ★★ 2026-11-24 02:29 从 M7A 成功日志里挖到的关键：
-            #   随意门不是"走进去"，而是**按 F 交互**。它的序列是
-            #     YOLO door 0.99 → 短按 d 对齐 → f.png 1.00「检测到F交互图标」
-            #     → 释放 w → door.png 1.00 → 连按 F ×5 → 阶段变化 → 成功进入随意门
-            #   我们之前只会按住 W 硬走 ⇒ 站在门前干等、阶段永远不变。
-            # ★ 02:31 实机：先按 door.png 就提前按 F 没用（F 提示还没出来），
-            #   而且按完门图标就消失、被误判"门离开视野"。M7A 的成功序列里
-            #   **f.png 1.00「检测到F交互图标」** 才是可以按 F 的信号；
-            #   door.png 只说明"门在视野里/更近了"，继续走近即可。
-            f_prompt = auto.find_element(F_TEMPLATE, "image", 0.9, crop=F_CROP) is not None
-            if f_prompt:
-                auto.press_key_up("w")           # 先松 W，避免边走边按 F
-                log.info("检测到 F 交互图标 ⇒ 按 F 进入")
-                for _ in range(5):
-                    auto.press_key("f")
-                    time.sleep(0.35)
-                    if advanced():
-                        log.info("按 F 后阶段推进：%r → %r", before_stage, _stage_text())
-                        return True
-                time.sleep(1.5)
-                if advanced():
-                    return True
-                # 没进去就继续走到门更近处
-                auto.press_key_down("w")
-                continue
-
-            if self.detect_random_door() or auto.find_element(DOOR_TEMPLATE, "image", 0.9) is not None:
-                last_seen = time.monotonic()
-            elif time.monotonic() - last_seen > 3.0:
-                log.info("门已离开视野 3 秒 ⇒ 停止前进，重新判断")
-                break
-    finally:
+    def press_f_series(reason: str) -> bool:
         auto.press_key_up("w")
+        log.info("按 F 尝试进门（%s）", reason)
+        for _ in range(5):
+            auto.press_key("f")
+            time.sleep(0.35)
+            if advanced():
+                log.info("按 F 后阶段推进：%r → %r", before_stage, _stage_text())
+                return True
+        return advanced()
+
+    deadline = time.monotonic() + max_forward
+    big_box_tried = False
+    while time.monotonic() < deadline:
+        if advanced():
+            log.info("阶段已推进：%r → %r", before_stage, _stage_text())
+            return True
+        if f_prompt():
+            if press_f_series("检测到 F 交互图标"):
+                return True
+            continue
+
+        box = self.detect_random_door()
+        if not box:
+            # 门不在视野：可能刚进/被挡。短暂等一次再放弃（转向由上层负责）
+            time.sleep(0.5)
+            if advanced():
+                return True
+            if not self.detect_random_door():
+                log.info("走门：门已不在视野")
+                return False
+            continue
+
+        (x1, y1), (x2, y2) = box
+        cx = (x1 + x2) // 2
+        height = y2 - y1
+        offset = cx - 960
+        if abs(offset) > 80:
+            key = "a" if offset < 0 else "d"
+            hold = 0.12 if abs(offset) < 220 else 0.22
+            auto.press_key(key, wait_time=hold)
+            continue
+
+        if height >= 200 and not big_box_tried:
+            # 已经贴到门上但没 F 提示：兜底按一次
+            big_box_tried = True
+            if press_f_series("门已贴脸但无 F 提示，兜底试按"):
+                return True
+            continue
+
+        # 对齐后短促前进
+        auto.press_key_down("w")
+        time.sleep(0.45)
+        auto.press_key_up("w")
+        time.sleep(0.15)
+
+    auto.press_key_up("w")
     if advanced():
         return True
     log.info("走门未推进阶段（当前 %r）", _stage_text())

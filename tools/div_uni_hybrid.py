@@ -40,6 +40,53 @@ VenvPython = PROJECT / ".venv" / "Scripts" / "python.exe"
 M7A_DIR = Path(r"D:\_GAME_miHoYo_Star Rail_March7thAssistant")
 M7A_EXE = M7A_DIR / "m7a.exe"
 DEBUG_DIR = PROJECT / "debug"
+GAME_EXE = Path(r"S:\_GAME_miHoYo_Star Rail\Star Rail\Game\StarRail.exe")
+GAME_TITLE = "崩坏：星穹铁道"
+
+
+def _game_window() -> int:
+    """返回游戏窗口 hwnd；没有则 0。"""
+    try:
+        import win32gui
+    except Exception:                                  # noqa: BLE001
+        return 0
+    found = []
+
+    def cb(h, _):
+        try:
+            if win32gui.IsWindowVisible(h) and GAME_TITLE in win32gui.GetWindowText(h):
+                found.append(h)
+        except Exception:                              # noqa: BLE001
+            pass
+
+    win32gui.EnumWindows(cb, None)
+    return found[0] if found else 0
+
+
+def ensure_game_window(timeout: float = 210.0, game_exe: Path | None = None) -> bool:
+    """没有游戏窗口就自己拉起游戏并等窗口出现。
+
+    ★ 2026-11-24 上午补：此前流水线要求"游戏已经在跑"，否则 init_game_win 直接失败；
+      而我们的入口又没有启动器逻辑（M7A 才会拉游戏）。这里补上，让流水线自洽。
+    """
+    if _game_window():
+        print("   游戏窗口已在")
+        return True
+    exe = game_exe or GAME_EXE
+    if not exe.is_file():
+        print(f"   ✗ 找不到游戏 exe：{exe}")
+        return False
+    print(f"   启动游戏：{exe}")
+    subprocess.Popen([str(exe)], cwd=str(exe.parent),
+                     creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+    started = time.monotonic()
+    while time.monotonic() - started < timeout:
+        time.sleep(3)
+        if _game_window():
+            print(f"   游戏窗口已出现（{(time.monotonic() - started):.0f} 秒）")
+            return True
+    print("   ✗ 等游戏窗口超时")
+    return False
 
 #: 阶段行（子进程日志里出现的就是这个格式）
 _STAGE_LINE = re.compile(r"当前阶段\s*(\d+)/(\d+)#*，第([一二三])位面，区域：(\S+)")
@@ -103,8 +150,11 @@ finally:
 '''
 
 
-def phase_a(minutes: float, log_path: Path, stall_limit: int = 4) -> dict:
+def phase_a(minutes: float, log_path: Path, stall_limit: int = 4,
+            game_exe: Path | None = None) -> dict:
     """跑我们的移植版；返回 {'advanced': 最大阶段号, 'stages': [...], 'why': ...}。"""
+    if not ensure_game_window(game_exe=game_exe):
+        return {"advanced": 0, "stages": [], "why": "游戏无法启动"}
     if log_path.exists():
         log_path.unlink()
     child_src = DEBUG_DIR / "_hybrid_child.py"
@@ -216,6 +266,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="移植版优先、M7A 兜底的差分宇宙流水线")
     ap.add_argument("--phase-a-minutes", type=float, default=10.0)
     ap.add_argument("--phase-b-max-minutes", type=float, default=45.0)
+    ap.add_argument("--game-exe", default="", help="游戏 exe 路径（默认识别本机星铁）")
     ap.add_argument("--skip-a", action="store_true", help="跳过移植版，直接交给 M7A")
     ap.add_argument("--skip-b", action="store_true", help="只跑移植版")
     args = ap.parse_args()
@@ -223,7 +274,8 @@ def main() -> int:
     log_path = DEBUG_DIR / "hybrid_phase_a.log"
     result_a = {"advanced": 0, "stages": [], "why": "跳过"}
     if not args.skip_a:
-        result_a = phase_a(args.phase_a_minutes, log_path)
+        result_a = phase_a(args.phase_a_minutes, log_path,
+                           game_exe=Path(args.game_exe) if args.game_exe else None)
 
     if args.skip_b:
         return 0 if result_a["advanced"] else 1
