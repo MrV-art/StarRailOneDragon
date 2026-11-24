@@ -583,78 +583,122 @@ def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> boo
 
 # ---------------------------------------------------------------- 战斗区主流程
 def _our_battle_stage(self):
-    """战斗区处理（替换 M7A 版）。
+    """战斗区处理（替换 M7A 版）。定案版（2026-11-24 晚）。
 
-    ★ 2026-11-24 12:31 实机定案：**不要依赖"敌人名牌"或"看到门"**。
-      在这局里 YOLO 给出的"门"全是覆盖半屏的巨大框（如 ((-22,66),(781,1096))），
-      名牌也时常不出现；而 M7A 的做法很简单：**一直朝前走 + 不停点攻击**。
-      所以本函数改成三层：
-        ① 看到名牌 ⇒ 朝那个方向边走边打（快路径）
-        ② 没名牌 ⇒ **直接边走边打**（每 4 步转 45°，扩大覆盖）
-        ③ 打过之后 ⇒ 系统搜门（_door_box 校验）进入下一区域；仍不行就重进关卡
+    演进（每版都来自实机）：
+      v1 直走 3 秒找名牌 → 撞墙即失效
+      v2 四方向扫场 → 横移不改朝向 ⇒ 看不到侧后方敌人
+      v3 转身扫描 + 边走边打 → 实机 21:30 / 12:47 两次成功（第 1~3 步就进战斗）
+      v4 加"撞墙转身"与"连续前进+F 轮询"
+      v5（本版）清完的区域**既没敌人也没门也没事件**（18:06 取证：4 个朝向全空），
+         说明目标不在搜索半径内 ⇒ 用 **_explore_for_targets 网格巡逻**兜住：
+         一段段走 + 每段转 90°（左右交替），途中遇到门/敌人/F/阶段推进立刻处理。
     """
     before = _stage_text()
+    log.info("战斗区开始处理（阶段=%r）", before)
 
-    for attempt in range(1, 4):
-        log.info("接敌尝试 %d/3（阶段=%r）", attempt, before)
-
-        if _see_enemy() or _scan_enemy_by_turning():
-            log.info("看到敌人名牌 ⇒ 朝该方向边走边打")
-            if _approach_and_attack(self, max_steps=10):
-                _wait_battle_end(self)
-                log.info("战斗结束 ⇒ 走向随意门")
-                if _ours_advance_after_battle(self, before):
-                    return
-                before = _stage_text() or before
-
-        log.info("（未进战斗）⇒ 边走边打，最多 18 步（走不动就转身）")
-        blocked = 0
-        prev_sig = _screen_sig()
-        for step in range(18):
-            if self.end_loop or self.stage_finish:
+    # ① 快路径：当前朝向就看到敌人 ⇒ 直接边走边打
+    if _see_enemy() or _scan_enemy_by_turning():
+        log.info("看到敌人名牌 ⇒ 朝该方向边走边打")
+        if _approach_and_attack(self, max_steps=10):
+            _wait_battle_end(self)
+            log.info("战斗结束 ⇒ 走向随意门")
+            if _ours_advance_after_battle(self, before):
                 return
-            if _approach_and_attack(self, max_steps=1):
-                _wait_battle_end(self)
-                log.info("战斗结束 ⇒ 走向随意门")
-                if _ours_advance_after_battle(self, before):
-                    return
-                before = _stage_text() or before
-                break
-            # ★ 2026-11-24 12:59 实机：角色有时正对着墙，按 W 一步不动，
-            #   "边走边打"就白打 18 步。用画面指纹判断：连续 3 步几乎没变 ⇒ 撞墙 ⇒ 转身。
-            sig = _screen_sig()
-            diff = _sig_diff(prev_sig, sig)
-            prev_sig = sig
-            if diff < 1.5:
-                blocked += 1
-                log.info("画面几乎没变（diff=%.2f，连续 %d 步）", diff, blocked)
-                if blocked >= 3:
-                    log.info("判定撞墙 ⇒ 转身约 120°")
-                    _turn_camera(0.62)
-                    blocked = 0
-                    prev_sig = _screen_sig()
+            before = _stage_text() or before
+
+    # ② 主路径：网格巡逻（同时覆盖"找残余敌人 / 找门 / 找 F 交互"）
+    if _explore_for_targets(self, max_seconds=90.0, leg_seconds=6.0):
+        return
+
+    # ③ 都没结果 ⇒ 重进关卡重置位置
+    if self.stage_finish or self.end_loop:
+        return
+    log.info("巡逻无果 ⇒ 重进关卡")
+    if self.process_re_enter():
+        log.info("重进成功 ⇒ 清空 current_stage 让主循环重新处理")
+        self.current_stage = ""
+
+
+def _explore_for_targets(self, max_seconds: float = 90.0, leg_seconds: float = 6.0) -> bool:
+    """网格巡逻：一段段走 + 每段结束转 90°，途中处理"门/F/战斗/阶段推进"。
+
+    为什么需要（2026-11-24 18:06 实机取证）：1/13 战斗区清完后，
+    4 个朝向**既没有敌人名牌、也没有门框、也没有事件**（detect_events 全空），
+    而 HUD 仍是 0/1 —— 说明出口/残余目标不在我们当前的搜索半径内。
+    之前的"原地转一圈 + 前压 20 秒 + 3 个位置"覆盖太浅，所以改成**连续走格子**：
+      * 每段走 leg_seconds（其中每隔 0.3 秒：查 F 提示 → 查门框 → 查阶段推进，并点一次攻击）
+      * 看到门就对齐走进去；看到 F 就按；看到敌人名牌就朝它边走边打
+      * 每段结束转 90°（左右交替，避免总朝一侧兜圈）
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    key0 = _stage_key()
+    started = time.monotonic()
+    turn_dir = 1.0
+
+    def advanced() -> bool:
+        k = _stage_key()
+        return k is not None and key0 is not None and k != key0
+
+    def f_prompt() -> bool:
+        return auto.find_element(DOOR_F_TEMPLATE, "image", 0.9, crop=DOOR_F_CROP) is not None
+
+    legs = 0
+    while time.monotonic() - started < max_seconds:
+        legs += 1
+        log.info("巡逻第 %d 段（已 %.0fs / %.0fs）", legs, time.monotonic() - started, max_seconds)
+        leg_deadline = time.monotonic() + leg_seconds
+        auto.press_key_down("w")
+        auto.press_key_down("shift")
+        try:
+            while time.monotonic() < leg_deadline:
+                time.sleep(0.3)
+                if advanced():
+                    log.info("巡逻中阶段已推进：%r → %r", key0, _stage_text())
+                    return True
+                if f_prompt():
+                    auto.press_key_up("w")
+                    auto.press_key_up("shift")
+                    log.info("巡逻中发现 F 提示 ⇒ 按 F")
+                    if _press_f_series(key0):
+                        return True
+                    auto.press_key_down("w")
+                    auto.press_key_down("shift")
                     continue
-            else:
-                blocked = 0
-            if step % 4 == 3:
-                _turn_camera(0.30)          # 每 4 步换 45° 方向
-
-        log.info("边走边打未进战斗 ⇒ 尝试搜门")
-        if _ours_advance_after_battle(self, before):
-            return
-        before = _stage_text() or before
-
-        if self.stage_finish:
-            return
-        log.info("重进关卡以重置位置（第 %d 次）", attempt)
-        if self.process_re_enter():
-            log.info("重进成功 ⇒ 清空 current_stage 让主循环重新处理")
-            self.current_stage = ""
-            return
-        before = _stage_text() or before
-
-    log.warning("接敌/走门/重进均未推进 ⇒ 清空 current_stage 重试")
-    self.current_stage = ""
+                box = _door_box(self)
+                if box:
+                    auto.press_key_up("w")
+                    auto.press_key_up("shift")
+                    (x1, _y1), (x2, _y2) = box
+                    cx = (x1 + x2) // 2
+                    log.info("巡逻中看到门（cx=%d）⇒ 对齐并进入", cx)
+                    if _walk_into_door(self, key0):
+                        return True
+                    auto.press_key_down("w")
+                    auto.press_key_down("shift")
+                    continue
+                if _see_enemy():
+                    auto.press_key_up("w")
+                    auto.press_key_up("shift")
+                    log.info("巡逻中看到敌人名牌 ⇒ 边走边打")
+                    if _approach_and_attack(self):
+                        _wait_battle_end(self)
+                        if advanced():
+                            return True
+                    auto.press_key_down("w")
+                    auto.press_key_down("shift")
+                    continue
+                auto.mouse_click(960, 520)      # 边走边打（维持与 M7A 相同的战斗触发方式）
+        finally:
+            auto.press_key_up("w")
+            auto.press_key_up("shift")
+        # 一段结束：转 90°（左右交替）
+        _turn_camera(0.62 * turn_dir)
+        turn_dir = -turn_dir
+        time.sleep(0.3)
+    log.warning("巡逻 %.0f 秒仍未推进（%d 段）", max_seconds, legs)
+    return advanced()
 
 
 def _our_stage_finish(self) -> None:
