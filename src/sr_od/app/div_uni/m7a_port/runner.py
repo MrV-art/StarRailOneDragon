@@ -293,7 +293,7 @@ def _stage_key():
 
 
 # ---------------------------------------------------------------- 走门
-def _door_box(self):
+def _door_box(du):
     """返回**可用的**随意门 bbox；YOLO 假阳性一律返回 None。
 
     ★ 2026-11-24 12:11 实机取证（debug/snap/now.png）：
@@ -304,7 +304,7 @@ def _door_box(self):
       所以这里做几何校验：尺寸不能离谱、宽高比接近方形、不能贴边。
     """
     try:
-        box = self.detect_random_door()
+        box = du.detect_random_door()
     except Exception:                      # noqa: BLE001
         return None
     if not box:
@@ -383,13 +383,13 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
                 return True
             continue
 
-        box = self._door_box()
+        box = _door_box(self)
         if not box:
             # 门不在视野：可能刚进/被挡。短暂等一次再放弃（转向由上层负责）
             time.sleep(0.5)
             if advanced():
                 return True
-            if not self._door_box():
+            if not _door_box(self):
                 log.info("走门：门已不在视野")
                 return False
             continue
@@ -437,7 +437,7 @@ def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> boo
         return k is not None and key0 is not None and k != key0
 
     def door_visible() -> bool:
-        return self._door_box() is not None
+        return _door_box(self) is not None
 
     for pos in range(3):
         for step in range(8):
