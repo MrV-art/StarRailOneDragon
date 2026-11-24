@@ -708,7 +708,7 @@ def _dismiss_panels(self, max_seconds: float = 25.0) -> bool:
     return handled
 
 
-def _explore_for_targets(self, max_seconds: float = 90.0, leg_seconds: float = 6.0) -> bool:
+def _explore_for_targets(self, max_seconds: float = 150.0, leg_seconds: float = 5.0) -> bool:
     """网格巡逻：一段段走 + 每段结束转 90°，途中处理"门/F/战斗/阶段推进"。
 
     为什么需要（2026-11-24 18:06 实机取证）：1/13 战斗区清完后，
@@ -760,11 +760,17 @@ def _explore_for_targets(self, max_seconds: float = 90.0, leg_seconds: float = 6
                     continue
                 box = _door_box(self)
                 if box:
+                    # ★ 2026-11-24 23:34 实机取证（debug/door_now_box.png）：YOLO 把
+                    #   **场景装饰门**也当随意门（606x817 的大框，角色走到跟前也没有 F 提示），
+                    #   于是每次巡逻都被它引过去白跑 25 秒。真出口只认 F 提示/门图标。
+                    if not (f_prompt() or _door_icon()):
+                        box = None
+                if box:
                     auto.press_key_up("w")
                     auto.press_key_up("shift")
                     (x1, _y1), (x2, _y2) = box
                     cx = (x1 + x2) // 2
-                    log.info("巡逻中看到门（cx=%d）⇒ 对齐并进入", cx)
+                    log.info("巡逻中看到门（cx=%d，且有 F/门图标）⇒ 对齐并进入", cx)
                     if _walk_into_door(self, key0):
                         return True
                     auto.press_key_down("w")
