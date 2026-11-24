@@ -716,6 +716,36 @@ def _dismiss_panels(self, max_seconds: float = 25.0) -> bool:
     return handled
 
 
+def _our_event_stage(self) -> None:
+    """事件/铸造/异常区处理（替换 upstream 的 ``process_event_stage``）。
+
+    ★ 2026-11-24 23:52 实机取证（debug/prompthunt/h_00.png）：
+      走到事件框前时 **F 提示确实出现，f.png 命中 0.944**（阈值 0.9 够用），
+      但我们走过头之后提示就消失（0.31）。upstream 的 "事件面积增长 + 2 秒窗口" 判定太慢，
+      经常在窗口里既没检出 F、面积也没长 ⇒ 误判"可破坏物遮挡" ⇒ 一直攻击、直到超时。
+
+    我们这版就三件事：
+      ① **边走边高频查 F**（`_walk_until_f_or_stage`，0.2 秒一次）——一命中立刻按 F；
+      ② 按完顺手处理模态面板（事件界面/选祝福等）；
+      ③ 几次都不成就长距扫场，不再无限攻击。
+    """
+    key0 = _stage_key()
+    for attempt in range(1, 4):
+        log.info("事件区处理 第 %d/3 轮（阶段=%r）", attempt, key0)
+        if _walk_until_f_or_stage(self, max_seconds=14.0):
+            _dismiss_panels(self, max_seconds=20.0)
+            return
+        if _dismiss_panels(self, max_seconds=8.0):
+            return
+        k = _stage_key()
+        if k is not None and key0 is not None and k != key0:
+            return
+        _turn_camera(0.35)                     # 换个方向再试
+        time.sleep(0.3)
+    log.warning("事件区 3 轮未成 ⇒ 长距扫场")
+    _long_sweep(self, seconds_per_dir=20.0, directions=3)
+
+
 def _long_sweep(self, seconds_per_dir: float = 25.0, directions: int = 4) -> bool:
     """长距离扫场：每个方向**连续走 25 秒**（期间轮询 F），四方向覆盖大区域。
 
