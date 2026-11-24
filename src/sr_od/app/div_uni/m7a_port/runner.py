@@ -354,6 +354,12 @@ def _door_box(du):
     return box
 
 
+def _f_prompt() -> bool:
+    """画面中下方是否出现 **F 交互提示**（M7A 的 f.png + DOOR_F_CROP）。"""
+    from sr_od.app.div_uni.m7a_compat import auto
+    return auto.find_element(DOOR_F_TEMPLATE, "image", 0.9, crop=DOOR_F_CROP) is not None
+
+
 def _door_icon() -> bool:
     """门前景的**交互图标**（door.png 在小裁剪里，M7A 用它确认"到门前了"）。"""
     from sr_od.app.div_uni.m7a_compat import auto
@@ -598,8 +604,10 @@ def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> boo
             if advanced():
                 log.info("阶段已推进：%r → %r", before, _stage_text())
                 return True
-            if door_visible():
-                log.info("位置%d 第%d步看到门 ⇒ 对齐并走进去", pos + 1, step + 1)
+            # ★ 2026-11-24 23:42：这里原来只看"有门框"就冲过去，结果被**场景装饰门**
+            #   骗了无数次（角色站到门上也没有 F 提示）。真出口必须同时有 F 提示或门图标。
+            if door_visible() and (_f_prompt() or _door_icon()):
+                log.info("位置%d 第%d步看到门（有 F/门图标）⇒ 对齐并走进去", pos + 1, step + 1)
                 if _walk_into_door(self, before):
                     return True
                 deadline = time.monotonic() + max_wait
