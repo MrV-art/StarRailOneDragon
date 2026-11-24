@@ -293,6 +293,43 @@ def _stage_key():
 
 
 # ---------------------------------------------------------------- 走门
+def _door_box(self):
+    """返回**可用的**随意门 bbox；YOLO 假阳性一律返回 None。
+
+    ★ 2026-11-24 12:11 实机取证（debug/snap/now.png）：
+      ``detect_random_door()`` 返回 ``((1,263),(130,1054))`` —— 一个 129×791、
+      紧贴画面左边缘的长条，明显是**墙/柱子**的假阳性。
+      上游 ``detect_random_door`` 的 YOLO 阈值只有 0.01（极度宽松），
+      拿它当"有门"会：① 一直朝它横移、撞墙；② 命中"门已贴脸"兜底去乱按 F。
+      所以这里做几何校验：尺寸不能离谱、宽高比接近方形、不能贴边。
+    """
+    try:
+        box = self.detect_random_door()
+    except Exception:                      # noqa: BLE001
+        return None
+    if not box:
+        return None
+    (x1, y1), (x2, y2) = box
+    w, h = x2 - x1, y2 - y1
+    if w <= 0 or h <= 0:
+        return None
+    # 真实随意门：大约 40~420 px 高、宽高比 0.5~2.5；贴边多半是墙
+    if h < 30 or h > 460 or w < 20 or w > 380:
+        return None
+    ratio = h / max(1, w)
+    if ratio < 0.5 or ratio > 2.6:
+        return None
+    if x1 <= 2 or x2 >= 1918:
+        return None
+    return box
+
+
+def _door_icon() -> bool:
+    """门前景的**交互图标**（door.png 在小裁剪里，M7A 用它确认"到门前了"）。"""
+    from sr_od.app.div_uni.m7a_compat import auto
+    return auto.find_element(DOOR_TEMPLATE, "image", 0.9, crop=DOOR_ICON_CROP) is not None
+
+
 def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
     """闭环走向随意门，看到 F 提示就连按 F 进门。
 
@@ -346,13 +383,13 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
                 return True
             continue
 
-        box = self.detect_random_door()
+        box = self._door_box()
         if not box:
             # 门不在视野：可能刚进/被挡。短暂等一次再放弃（转向由上层负责）
             time.sleep(0.5)
             if advanced():
                 return True
-            if not self.detect_random_door():
+            if not self._door_box():
                 log.info("走门：门已不在视野")
                 return False
             continue
@@ -367,10 +404,10 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
             auto.press_key(key, wait_time=hold)
             continue
 
-        if height >= 200 and not big_box_tried:
-            # 已经贴到门上但没 F 提示：兜底按一次
+        if height >= 170 and not big_box_tried and _door_icon():
+            # 门很大 **且** 看到了门图标（避免假阳性误触）：兜底按一次 F
             big_box_tried = True
-            if press_f_series("门已贴脸但无 F 提示，兜底试按"):
+            if press_f_series("门已贴脸且见门图标"):
                 return True
             continue
 
@@ -400,10 +437,7 @@ def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> boo
         return k is not None and key0 is not None and k != key0
 
     def door_visible() -> bool:
-        try:
-            return bool(self.detect_random_door())
-        except Exception:                      # noqa: BLE001
-            return False
+        return self._door_box() is not None
 
     for pos in range(3):
         for step in range(8):
@@ -488,6 +522,68 @@ def _our_battle_stage(self):
 
     log.warning("接敌/走门/重进均未推进 ⇒ 重置 current_stage 以便重试")
     self.current_stage = ""
+
+
+# ---------------------------------------------------------------- 自研主循环
+def _our_loop(self, max_minutes: float = 120.0) -> bool:
+    """自研主循环：用 **OCR 阶段行**分发，不依赖上游的 stage.png 门槛。
+
+    ★ 2026-11-24 12:06 实机定位：这一局 ``stage.png`` 匹配只有 **0.16**
+      （图标根本不在画面里），而上游 ``check_stage()`` 第一行就是
+      ``if not find_element(stage.png): return`` ⇒ 战斗/走门流程**从未被调用**，
+      主循环只是空转（CPU 很高、日志一片安静，看起来像卡死）。
+      同帧验证：OCR 阶段行 `（1/13）第一位面-战斗` 完全可靠 ⇒ 用 OCR 做分发。
+
+    面板处理仍复用上游的 ``check_click_close / check_title / check_auto_battle /
+    check_click_return``（后者负责收尾：点「返回主界面/确认结算」并置 ``end_loop``）。
+    """
+    from sr_od.app.div_uni.m7a_compat import screen
+
+    started = time.monotonic()
+    last_key = None
+    quiet = 0
+    log.info("进入自研主循环（上限 %.0f 分钟，OCR 阶段行分发）", max_minutes)
+    while time.monotonic() - started < max_minutes * 60:
+        if self.end_loop:
+            log.info("主循环结束标志已置位，result=%r", self.result)
+            return bool(self.result)
+
+        if (self.check_click_close() or self.check_title()
+                or self.check_auto_battle() or self.check_click_return()):
+            quiet = 0
+            time.sleep(1.0)
+            continue
+
+        key = _stage_key()
+        if key is None:
+            quiet += 1
+            if quiet % 20 == 0:
+                log.info("看不到阶段行（界面=%r，静默 %d 轮），继续等待", screen.current_screen(), quiet)
+            time.sleep(2.0)
+            continue
+
+        cur, total, plane, station = key
+        if key != last_key:
+            self.current_stage = f"{cur}/{total}|第{plane}位面|{station}"
+            self.stage_finish = False
+            log.hr(f"当前阶段 {cur}/{total}，第{plane}位面，区域：{station}", 2)
+            last_key = key
+            quiet = 0
+
+        if any(k in station for k in ("首领", "战斗", "精英", "转化")):
+            self.process_battle_stage()
+        elif any(k in station for k in ("空白", "休整", "商店", "财富")):
+            self.process_battle_stage_finish()
+        elif any(k in station for k in ("事件", "异常", "奖励", "铸造")):
+            self.process_event_stage()
+        else:
+            log.info("暂不支持的区域类型：%s", station)
+            time.sleep(3.0)
+        time.sleep(1.0)
+        quiet += 1
+
+    log.warning("自研主循环达到时间上限 %.0f 分钟（最后阶段=%r）", max_minutes, last_key)
+    return False
 
 
 # ---------------------------------------------------------------- 对外入口

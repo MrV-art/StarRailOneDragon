@@ -116,12 +116,13 @@ print("keys released")
         pass
 
 
-def _child_code(log_file: str) -> str:
+def _child_code(log_file: str, plan_minutes: float = 90.0) -> str:
     return f'''
 import sys, os, types, time
 sys.path.insert(0, r"{PROJECT / 'src'}")
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 os.environ["SR_OD_M7A_LOG_FILE"] = r"{log_file}"
+PLAN_MINUTES = {plan_minutes}
 from one_dragon.base.controller.pc_controller_base import PcControllerBase
 from sr_od.app.div_uni.m7a_compat import screen, one_dragon_bridge as bridge
 from sr_od.app.div_uni.m7a_port import entry, runner
@@ -140,7 +141,9 @@ du = DivergentUniverse()
 du.process_re_enter = types.MethodType(runner._our_re_enter, du)
 du.process_battle_stage = types.MethodType(runner._our_battle_stage, du)
 try:
-    ok = du.loop()
+    # ★ 用自研主循环（OCR 阶段行分发）：上游 loop() 依赖 stage.png 门槛，
+    #   这一版实测 stage.png 只有 0.16 ⇒ 整条流程不会被调用（2026-11-24 12:06）
+    ok = runner._our_loop(du, max_minutes=PLAN_MINUTES)
     print("PHASE_A_DONE ok=%r" % ok, flush=True)
 finally:
     b = bridge.current_input()
@@ -159,7 +162,7 @@ def phase_a(minutes: float, log_path: Path, stall_limit: int = 4,
         log_path.unlink()
     child_src = DEBUG_DIR / "_hybrid_child.py"
     DEBUG_DIR.mkdir(parents=True, exist_ok=True)
-    child_src.write_text(_child_code(str(log_path)), encoding="utf-8")
+    child_src.write_text(_child_code(str(log_path), max(5.0, minutes + 5.0)), encoding="utf-8")
 
     print(f"=== Phase A：移植版 loop（预算 {minutes:.0f} 分钟）===")
     proc = subprocess.Popen([str(VenvPython), str(child_src)],
