@@ -148,6 +148,26 @@ def _our_re_enter(self, timeout: float = 120.0) -> bool:
 
 
 # ---------------------------------------------------------------- 感知/动作
+def _screen_sig():
+    """取一张极小的灰度缩略图当"画面指纹"，用于判断有没有走动。"""
+    from sr_od.app.div_uni.m7a_compat import auto
+    try:
+        auto.take_screenshot()
+        img = auto.screenshot
+        if img is None:
+            return None
+        return list(img.convert("L").resize((40, 22)).getdata())
+    except Exception:                      # noqa: BLE001
+        return None
+
+
+def _sig_diff(a, b) -> float:
+    """两个指纹的平均像素差（0~255）。"""
+    if not a or not b or len(a) != len(b):
+        return 999.0
+    return sum(abs(x - y) for x, y in zip(a, b)) / float(len(a))
+
+
 def _see_enemy() -> bool:
     """顶部敌人名牌是否出现（= 敌人处在前方视野内）。"""
     from sr_od.app.div_uni.m7a_compat import auto
@@ -314,12 +334,18 @@ def _door_box(du):
     if w <= 0 or h <= 0:
         return None
     # 真实随意门：大约 40~420 px 高、宽高比 0.5~2.5；贴边多半是墙
+    reason = None
     if h < 30 or h > 460 or w < 20 or w > 380:
-        return None
-    ratio = h / max(1, w)
-    if ratio < 0.5 or ratio > 2.6:
-        return None
-    if x1 <= 2 or x2 >= 1918:
+        reason = "尺寸异常"
+    else:
+        ratio = h / max(1, w)
+        if ratio < 0.5 or ratio > 2.6:
+            reason = "宽高比 %.2f" % ratio
+        elif x1 <= 2 or x2 >= 1918:
+            reason = "贴边"
+    if reason:
+        # 2026-11-24 12:29：把被拒的框打出来，便于判断是"假阳性"还是"校验过严"
+        log.info("门候选被拒（%s）：%r", reason, box)
         return None
     return box
 
@@ -385,12 +411,19 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
 
         box = _door_box(self)
         if not box:
-            # 门不在视野：可能刚进/被挡。短暂等一次再放弃（转向由上层负责）
-            time.sleep(0.5)
-            if advanced():
-                return True
+            # ★ 2026-11-24 12:48 实机：追到门边时 YOLO 反而看不到门了（门占满画面/出画），
+            #   而 F 提示通常滞后 1~2 秒才出现。原来只等 0.5 秒就放弃 ⇒ 白跑一次。
+            #   现在最多等 3 秒，其间一旦看到 F 提示就按 F。
+            for _ in range(6):
+                if advanced():
+                    log.info("走门中阶段已推进：%r → %r", before_stage, _stage_text())
+                    return True
+                if f_prompt():
+                    if press_f_series("门贴身后出现 F 提示"):
+                        return True
+                time.sleep(0.5)
             if not _door_box(self):
-                log.info("走门：门已不在视野")
+                log.info("走门：门已不在视野（等 F 3 秒也没出现）")
                 return False
             continue
 
@@ -439,6 +472,16 @@ def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> boo
     def door_visible() -> bool:
         return _door_box(self) is not None
 
+    # ★ 2026-11-24 13:00 实机：战斗区清完后门只在视野里闪一下就跟丢，
+    #   3 个位置×8 方向都找不到；而这类区域的门通常在走廊尽头 ⇒ 先沿当前朝向前压 20 秒。
+    if advanced():
+        return True
+    log.info("搜门前先沿当前朝向前压 20 秒（门常在走廊尽头）")
+    _walk(20.0, sprint=True, stop_on_enemy=False)
+    if advanced():
+        log.info("前压后阶段已变：%r → %r", before, _stage_text())
+        return True
+
     for pos in range(3):
         for step in range(8):
             if advanced():
@@ -467,46 +510,63 @@ def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> boo
 
 # ---------------------------------------------------------------- 战斗区主流程
 def _our_battle_stage(self):
-    """战斗区处理（替换 M7A 版）。**每条出口都必须让阶段前进**。
+    """战斗区处理（替换 M7A 版）。
 
-    ``check_stage()`` 只在阶段字符串变化时才调用本函数
-    （``if new_stage != self.current_stage``）。所以本函数不许静默 return：
-    要么进了战斗（阶段图标消失→恢复后序号前进），要么走门（阶段键变化），
-    要么重进关卡（清空 ``current_stage`` 让主循环重新处理）。
+    ★ 2026-11-24 12:31 实机定案：**不要依赖"敌人名牌"或"看到门"**。
+      在这局里 YOLO 给出的"门"全是覆盖半屏的巨大框（如 ((-22,66),(781,1096))），
+      名牌也时常不出现；而 M7A 的做法很简单：**一直朝前走 + 不停点攻击**。
+      所以本函数改成三层：
+        ① 看到名牌 ⇒ 朝那个方向边走边打（快路径）
+        ② 没名牌 ⇒ **直接边走边打**（每 4 步转 45°，扩大覆盖）
+        ③ 打过之后 ⇒ 系统搜门（_door_box 校验）进入下一区域；仍不行就重进关卡
     """
     before = _stage_text()
-    for attempt in range(1, 5):
-        log.info("接敌尝试 %d/4（阶段=%r）", attempt, before)
 
-        found = _see_enemy() or _scan_enemy_by_turning()
-        if not found:
-            # ★ 2026-11-24 01:21 全景留帧（debug/pano/）看到：敌人（蓝色小幻造生物）
-            #   在**街对面远处**，名牌要走近才出现。原地转身永远够不着，
-            #   必须**四个方向各走一段**去巡逻（每向 12 秒，sprint）。
-            log.info("转身未发现 ⇒ 四向巡逻（每向最多 12 秒）")
-            for heading in range(4):
-                if _walk(12.0, sprint=True):
-                    found = True
-                    log.info("巡逻第 %d 向时看到敌人", heading + 1)
-                    break
-                if _see_enemy():
-                    found = True
-                    break
-                _turn_camera(0.55)                 # 约 90°
-                time.sleep(0.3)
+    for attempt in range(1, 4):
+        log.info("接敌尝试 %d/3（阶段=%r）", attempt, before)
 
-        if found:
-            if _approach_and_attack(self):
+        if _see_enemy() or _scan_enemy_by_turning():
+            log.info("看到敌人名牌 ⇒ 朝该方向边走边打")
+            if _approach_and_attack(self, max_steps=10):
                 _wait_battle_end(self)
                 log.info("战斗结束 ⇒ 走向随意门")
                 if _ours_advance_after_battle(self, before):
                     return
-                log.info("走门未推进 ⇒ 继续处理")
-            else:
-                log.info("攻击后未进入战斗")
+                before = _stage_text() or before
 
-        # 没接敌 / 没进战斗：区域可能已清空 ⇒ 先搜门
-        log.info("尝试搜门（区域可能已清空）")
+        log.info("（未进战斗）⇒ 边走边打，最多 18 步（走不动就转身）")
+        blocked = 0
+        prev_sig = _screen_sig()
+        for step in range(18):
+            if self.end_loop or self.stage_finish:
+                return
+            if _approach_and_attack(self, max_steps=1):
+                _wait_battle_end(self)
+                log.info("战斗结束 ⇒ 走向随意门")
+                if _ours_advance_after_battle(self, before):
+                    return
+                before = _stage_text() or before
+                break
+            # ★ 2026-11-24 12:59 实机：角色有时正对着墙，按 W 一步不动，
+            #   "边走边打"就白打 18 步。用画面指纹判断：连续 3 步几乎没变 ⇒ 撞墙 ⇒ 转身。
+            sig = _screen_sig()
+            diff = _sig_diff(prev_sig, sig)
+            prev_sig = sig
+            if diff < 1.5:
+                blocked += 1
+                log.info("画面几乎没变（diff=%.2f，连续 %d 步）", diff, blocked)
+                if blocked >= 3:
+                    log.info("判定撞墙 ⇒ 转身约 120°")
+                    _turn_camera(0.62)
+                    blocked = 0
+                    prev_sig = _screen_sig()
+                    continue
+            else:
+                blocked = 0
+            if step % 4 == 3:
+                _turn_camera(0.30)          # 每 4 步换 45° 方向
+
+        log.info("边走边打未进战斗 ⇒ 尝试搜门")
         if _ours_advance_after_battle(self, before):
             return
         before = _stage_text() or before
@@ -515,27 +575,22 @@ def _our_battle_stage(self):
             return
         log.info("重进关卡以重置位置（第 %d 次）", attempt)
         if self.process_re_enter():
-            log.info("重进成功 ⇒ 清空 current_stage，让主循环重新处理本阶段")
+            log.info("重进成功 ⇒ 清空 current_stage 让主循环重新处理")
             self.current_stage = ""
             return
         before = _stage_text() or before
 
-    log.warning("接敌/走门/重进均未推进 ⇒ 重置 current_stage 以便重试")
+    log.warning("接敌/走门/重进均未推进 ⇒ 清空 current_stage 重试")
     self.current_stage = ""
 
 
 def _our_stage_finish(self) -> None:
-    """区域收尾（替换 upstream 的 ``process_battle_stage_finish``）。
+    """区域收尾（替换 upstream 的 process_battle_stage_finish）。
 
-    upstream 那一版是"F 交互 → 点鼠标 → 横移 → 找门 → 重进"的**长兜底链**：
-    单次 ``process_random_door()`` 最长 15 秒，外面还套 ``for _ in range(100)`` 的
-    2 秒等待 —— 实机 12:17 卡在里面 4 分钟没动静，而且它用的是**有假阳性**的
-    raw ``detect_random_door``（129×791 的墙也能当门）与"屏幕绝对中心"坐标比较。
-
-    我们这版只做三件事：
-      ① 有 F 交互提示就按 F（事件/奖励的拾取、对话）；
-      ② 系统搜门：``_ours_advance_after_battle``（转一圈 → 前压换位置 → 再转，用 ``_door_box`` 校验）；
-      ③ 还不行就重进关卡（重置位置/朝向）。
+    upstream 那版是"F 交互 → 点鼠标 → 横移 → 找门 → 重进"的长兜底链（单次找门 15 秒，
+    外面还套 100×2 秒等待，实机 12:17 卡 4 分钟无输出），且用的是**有假阳性**的
+    raw detect_random_door 与"屏幕绝对中心"坐标比较。我们这版只做三步：
+      ① 有 F 交互提示就按 F；② 系统搜门；③ 不行就重进关卡。
     """
     from sr_od.app.div_uni.m7a_compat import auto
 
@@ -554,17 +609,14 @@ def _our_stage_finish(self) -> None:
 
     if _ours_advance_after_battle(self, before):
         return
-
     if self.stage_finish or self.end_loop:
         return
 
     log.info("收尾：搜门未推进 ⇒ 重进关卡")
     if self.process_re_enter():
         self.current_stage = ""
-        return
 
 
-# ---------------------------------------------------------------- 自研主循环
 def _our_loop(self, max_minutes: float = 120.0) -> bool:
     """自研主循环：用 **OCR 阶段行**分发，不依赖上游的 stage.png 门槛。
 

@@ -261,10 +261,18 @@ def settle_current_run(timeout: float = 120.0) -> bool:
             clean = 0
             continue
         if not screen.is_in_run():
-            clean += 1
-            if clean >= 3:
-                log.info("已结束并结算并回到非局内界面（%r）", screen.current_screen())
-                return True
+            # ★ 2026-11-24 12:32 实机：只判"不在局内"会抓在中转帧上，
+            #   紧接着暂停面板/HUD 回来又变回局内（随后入口一直说"在局内逃不出去"）。
+            #   所以必须**界面也确认**已到主世界或差分宇宙大厅。
+            cur = screen.current_screen()
+            if cur in ("main", "divergent_main"):
+                clean += 1
+                if clean >= 2:
+                    log.info("已结束并结算，界面=%r", cur)
+                    return True
+            else:
+                clean = 0
+                time.sleep(1.0)
         else:
             clean = 0
         time.sleep(1.5)
