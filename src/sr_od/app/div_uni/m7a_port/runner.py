@@ -44,6 +44,13 @@ ENEMY_TEMPLATE = "./assets/images/screen/divergent_universe/enemy.png"
 STAGE_TEMPLATE = "./assets/images/screen/divergent_universe/stage.png"
 F_TEMPLATE = "./assets/images/share/base/F.png"
 DOOR_TEMPLATE = "./assets/images/screen/divergent_universe/door.png"
+#: 随意门前的 **F 交互提示**（★ 与 share/base/F.png 不是同一个东西、位置也完全不同）
+DOOR_F_TEMPLATE = "./assets/images/screen/divergent_universe/f.png"
+#: 下面两个裁剪照抄 M7A ``process_random_door`` 的同名局部变量（2026-11-24 09:25 读源码发现）：
+#: 我们此前用 F_CROP=(998,473,40,30) 去找这个 F 提示，位置完全不同 ⇒ **永远命中不了**，
+#: 于是"看到门却进不去"。正确位置在画面中下方偏右（y≈595~632）。
+DOOR_F_CROP = (1078 / 1920, 595 / 1080, 37 / 1920, 37 / 1080)
+DOOR_ICON_CROP = (1146 / 1920, 585 / 1080, 57 / 1920, 57 / 1080)
 ENEMY_CROP = (675 / 1920, 41 / 1080, 274 / 1920, 37 / 1080)     # 顶部敌人名牌
 STAGE_CROP = (33 / 1920, 52 / 1080, 68 / 1920, 60 / 1080)       # 左上角阶段图标
 F_CROP = (998 / 1920, 473 / 1080, 40 / 1920, 30 / 1080)         # 屏幕中央的 F 提示
@@ -311,7 +318,11 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
         return k is not None and key0 is not None and k != key0
 
     def f_prompt() -> bool:
-        return auto.find_element(F_TEMPLATE, "image", 0.9, crop=F_CROP) is not None
+        # ★ 用 M7A 的 f.png + DOOR_F_CROP（画面中下方），不是 share/base/F.png
+        return auto.find_element(DOOR_F_TEMPLATE, "image", 0.9, crop=DOOR_F_CROP) is not None
+
+    def door_icon() -> bool:
+        return auto.find_element(DOOR_TEMPLATE, "image", 0.9, crop=DOOR_ICON_CROP) is not None
 
     def press_f_series(reason: str) -> bool:
         auto.press_key_up("w")
