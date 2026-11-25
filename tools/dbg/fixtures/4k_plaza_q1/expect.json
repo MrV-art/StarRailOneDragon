@@ -1,0 +1,14 @@
+{
+  "name": "4k_plaza_q1",
+  "source": "4k",
+  "note": "同一地点另一朝向：阶段行完整、无门无提示（负例）",
+  "verify": "measured",
+  "expect": {
+    "stage_ok": true,
+    "door_ok": false,
+    "f_prompt": false,
+    "door_icon": false,
+    "enemy": false,
+    "stage_contains": "战斗"
+  }
+}

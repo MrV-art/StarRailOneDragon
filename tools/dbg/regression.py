@@ -159,13 +159,81 @@ def bootstrap(case: Path) -> bool:
     return True
 
 
+def run_session(session_dir: Path, limit: int = 0, verbose: bool = False) -> int:
+    """把一次 M0 session 的帧批量重跑判据（M1 验收第 3 条）。
+
+    还能与 session 里记录的 ``detect`` 事件对比：若同帧的判定与记录不一致，
+    说明"录制之后判据被改过"，逐条打印出来 —— 这正是回归集存在的意义。
+    """
+    from dbg import detectors
+
+    frames_dir = session_dir / "frames"
+    files = sorted(frames_dir.glob("*.jpg")) + sorted(frames_dir.glob("*.png"))
+    if limit:
+        files = files[:limit]
+    if not files:
+        print(f"{session_dir} 里没有帧")
+        return 2
+    # 已记录的判定（按帧序号）
+    recorded: dict[int, bool] = {}
+    ev_path = session_dir / "events.jsonl"
+    if ev_path.is_file():
+        for line in ev_path.read_text(encoding="utf-8").splitlines():
+            try:
+                ev = json.loads(line)
+            except Exception:                # noqa: BLE001
+                continue
+            if ev.get("kind") == "detect" and ev.get("frame") is not None:
+                d = ev.get("data") or {}
+                recorded[int(ev["frame"])] = bool(d.get("ok"))
+    detectors.warmup()
+    print(f"session: {session_dir.name}  帧 {len(files)}  有记录的判定 {len(recorded)} 条")
+    print(f"{'帧':<8}{'door':<6}{'f':<6}{'icon':<6}{'enemy':<7}{'stage':<26}与录制对比")
+    print("-" * 96)
+    diffs = 0
+    for i, p in enumerate(files):
+        img = cv2.imread(str(p))
+        if img is None:
+            continue
+        res = detectors.detect_all(img)
+        stage = (res.get("stage") or {}).get("stage") or ""
+        door_ok = bool((res.get("door") or {}).get("ok"))
+        cmp = ""
+        if i in recorded:
+            same = (recorded[i] == door_ok)
+            cmp = "一致" if same else "**不一致**"
+            if not same:
+                diffs += 1
+        if verbose or i in recorded or args_limit_none(limit):
+            print(f"{i:<8}{('Y' if door_ok else 'n'):<6}"
+                  f"{('Y' if (res.get('f_prompt') or {}).get('ok') else 'n'):<6}"
+                  f"{('Y' if (res.get('door_icon') or {}).get('ok') else 'n'):<6}"
+                  f"{('Y' if (res.get('enemy') or {}).get('ok') else 'n'):<7}"
+                  f"{stage!r:<26}{cmp}")
+    print("-" * 96)
+    print(f"与录制记录不一致：{diffs} 帧")
+    return 0 if diffs == 0 else 1
+
+
+def args_limit_none(_limit: int) -> bool:
+    return True
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="M1 识别回归")
     ap.add_argument("--only", default="", help="只跑名字包含该子串的 case")
     ap.add_argument("--list", action="store_true", help="列出 case")
     ap.add_argument("--bootstrap", action="store_true", help="为缺 expect.json 的 case 生成初稿")
     ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("--session", default="", help="改为批量重跑某次 M0 session 的帧")
+    ap.add_argument("--limit", type=int, default=0, help="配合 --session：只跑前 N 帧")
     args = ap.parse_args()
+
+    if args.session:
+        sp = Path(args.session)
+        if not sp.is_absolute():
+            sp = (PROJECT / args.session) if (PROJECT / args.session).is_dir() else sp
+        return run_session(sp, limit=args.limit, verbose=args.verbose)
 
     cases = _cases()
     if args.list:

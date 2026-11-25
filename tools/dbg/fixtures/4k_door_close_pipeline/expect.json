@@ -1,0 +1,18 @@
+{
+  "name": "4k_door_close_pipeline",
+  "source": "4k",
+  "note": "目视核对：门占大半屏、右下角「F 事件」提示在，门图标也命中（门已贴脸）——第 3 个真出口正例",
+  "verify": "visual",
+  "expect": {
+    "stage_ok": true,
+    "door_ok": true,
+    "f_prompt": true,
+    "door_icon": true,
+    "enemy": false,
+    "stage_contains": "战斗",
+    "f_score_min": 0.95,
+    "icon_score_min": 0.947,
+    "door_size_min": 410,
+    "door_size_max": 1297
+  }
+}
