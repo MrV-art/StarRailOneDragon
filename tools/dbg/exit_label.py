@@ -65,8 +65,52 @@ def _save(data: dict) -> None:
     STATE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def _candidates(extra_dirs: list[Path]) -> list[Path]:
+def _sig(img) -> "np.ndarray":
+    """16x16 灰度指纹（用于近似去重）。"""
+    g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    return cv2.resize(g, (16, 16), interpolation=cv2.INTER_AREA)
+
+
+def _dedup(files: list[Path], threshold: float = 6.0, log_every: int = 0) -> list[Path]:
+    """近似去重：连续/相似画面只留第一张（按 16x16 灰度平均差 < threshold 视为同画面）。
+
+    实机录像 1 fps 会有大量几乎相同的帧（走一步、转一下），不去重没法人工标定。
+    """
+    kept: list[Path] = []
+    sigs: list["np.ndarray"] = []
+    for i, p in enumerate(files):
+        img = cv2.imread(str(p))
+        if img is None:
+            continue
+        sg = _sig(img)
+        dup = False
+        for prev in sigs:
+            if float(np.mean(np.abs(sg.astype("int16") - prev.astype("int16")))) < threshold:
+                dup = True
+                break
+        if not dup:
+            sigs.append(sg)
+            kept.append(p)
+        if log_every and (i + 1) % log_every == 0:
+            print(f"    去重进度 {i + 1}/{len(files)}（保留 {len(kept)}）")
+    return kept
+
+
+def _candidates(extra_dirs: list[Path], step: int = 1, dedup: bool = False,
+                dedup_threshold: float = 6.0) -> list[Path]:
     """候选帧：fixtures 全部 + 额外目录里的 png/jpg。"""
+    raw = _candidates_raw(extra_dirs)
+    if step > 1:
+        raw = raw[::step]
+    if dedup:
+        before = len(raw)
+        raw = _dedup(raw, dedup_threshold, log_every=200)
+        print(f"    去重：{before} → {len(raw)} 帧")
+    return raw
+
+
+def _candidates_raw(extra_dirs: list[Path]) -> list[Path]:
+    """未过滤的候选帧列表。"""
     out: list[Path] = []
     fix = HERE / "fixtures"
     if fix.is_dir():
@@ -106,12 +150,12 @@ def _suggest(res: dict) -> str:
 
 
 # ---------------------------------------------------------------------------
-def cmd_collect(extra: list[Path]) -> int:
+def cmd_collect(extra: list[Path], only=None, step: int = 1, dedup: bool = False) -> int:
     from dbg import detectors
 
     detectors.warmup()
     data = _load()
-    files = _candidates(extra)
+    files = _candidates(extra, step=step, dedup=dedup)
     if not files:
         print("没有候选帧")
         return 2
@@ -121,7 +165,7 @@ def cmd_collect(extra: list[Path]) -> int:
         img = cv2.imread(str(p))
         if img is None:
             continue
-        res = detectors.detect_all(img)
+        res = detectors.detect_all(img, only=only)
         sug = _suggest(res)
         k = _key(p)
         cur = (data.get(k) or {}).get("label", "")
@@ -136,6 +180,7 @@ def cmd_collect(extra: list[Path]) -> int:
             "f": bool(f.get("ok")),
             "icon": bool(icon.get("ok")),
             "stage": (res.get("stage") or {}).get("stage"),
+            "door_boxes": (res.get("door") or {}).get("boxes") or [],
             "collected_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         })
         entry.setdefault("label", "")
@@ -147,12 +192,12 @@ def cmd_collect(extra: list[Path]) -> int:
     return 0
 
 
-def cmd_sheet(out: Path, cols: int, thumb: int, extra: list[Path]) -> int:
+def cmd_sheet(out: Path, cols: int, thumb: int, extra: list[Path],
+              step: int = 1, dedup: bool = False) -> int:
     from dbg import detectors
 
-    detectors.warmup()
     data = _load()
-    files = _candidates(extra)
+    files = _candidates(extra, step=step, dedup=dedup)
     if not files:
         print("没有候选帧")
         return 2
@@ -161,9 +206,16 @@ def cmd_sheet(out: Path, cols: int, thumb: int, extra: list[Path]) -> int:
         img = cv2.imread(str(p))
         if img is None:
             continue
-        res = detectors.detect_all(img)
+        entry = data.get(_key(p)) or {}
+        if entry.get("door_boxes") is not None:
+            boxes = entry.get("door_boxes") or []
+            sug = entry.get("suggest") or "?"
+        else:
+            res = detectors.detect_all(img)
+            boxes = (res.get("door") or {}).get("boxes") or []
+            sug = _suggest(res)
         vis = img.copy()
-        for b in (res.get("door") or {}).get("boxes") or []:
+        for b in boxes:
             x1, y1, x2, y2 = b
             cv2.rectangle(vis, (x1, y1), (x2, y2), (0, 255, 0), 6)
         h, w = vis.shape[:2]
@@ -172,12 +224,12 @@ def cmd_sheet(out: Path, cols: int, thumb: int, extra: list[Path]) -> int:
         # 顶部信息条
         bar = vis.shape[0]
         canvas = cv2.copyMakeBorder(vis, 46, 0, 0, 0, cv2.BORDER_CONSTANT, value=(20, 20, 24))
-        label = (data.get(_key(p)) or {}).get("label", "") or (res.get("door") and "?") or "?"
-        text = f"#{i} {_suggest(res)} | {label}"
+        label = (data.get(_key(p)) or {}).get("label", "") or "?"
+        text = f"#{i} {sug} | {label}"
         cv2.putText(canvas, text[:52], (8, 32), cv2.FONT_HERSHEY_SIMPLEX, 0.75,
                     (240, 240, 240), 2, cv2.LINE_AA)
         tiles.append(canvas)
-        meta.append((i, _key(p), _suggest(res), label))
+        meta.append((i, _key(p), sug, label))
 
     if not tiles:
         print("没有可用帧")
@@ -255,20 +307,25 @@ def main() -> int:
     ap.add_argument("--note", default="", help="配合 --set 的备注")
     ap.add_argument("--report", action="store_true", help="分桶报表")
     ap.add_argument("--extra", nargs="*", default=[], help="额外帧目录或文件")
-    ap.add_argument("--session", default="", help="直接收某次 M0 session 的 frames/ 目录")
+    ap.add_argument("--session", nargs="*", default=[], help="直接收 M0 session 的 frames/（可多个）")
+    ap.add_argument("--step", type=int, default=1, help="每 N 帧取 1（快速抽样）")
+    ap.add_argument("--dedup", action="store_true", help="近似去重（16x16 灰度差 < 阈值视为同画面）")
+    ap.add_argument("--only", default="", help="只跑部分判据，逗号分隔：door,f_prompt,door_icon")
     args = ap.parse_args()
 
     extra = [Path(x) for x in args.extra]
-    if args.session:
-        sp = Path(args.session)
+    for sess in (args.session or []):
+        sp = Path(sess)
         if not sp.is_absolute():
-            sp = (PROJECT / args.session) if (PROJECT / args.session).is_dir() else sp
+            sp = (PROJECT / sess) if (PROJECT / sess).is_dir() else sp
         frames_dir = sp / "frames" if (sp / "frames").is_dir() else sp
         extra.append(frames_dir)
+    only = [x.strip() for x in (args.only or "").split(",") if x.strip()] or None
     if args.collect:
-        return cmd_collect(extra)
+        return cmd_collect(extra, only=only, step=args.step, dedup=args.dedup)
     if args.sheet:
-        return cmd_sheet(Path(args.sheet), args.cols, args.thumb, extra)
+        return cmd_sheet(Path(args.sheet), args.cols, args.thumb, extra,
+                         step=args.step, dedup=args.dedup)
     if args.set:
         return cmd_set(args.set[0], args.set[1], args.note)
     if args.report:
