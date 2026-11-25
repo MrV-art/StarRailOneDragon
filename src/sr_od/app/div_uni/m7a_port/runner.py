@@ -953,6 +953,29 @@ def _dismiss_panels(self, max_seconds: float = 25.0) -> bool:
     return handled
 
 
+def _retreat_to_entrance(self, attempts: int = 3, walk_seconds: float = 8.0) -> bool:
+    """**固定脱困**：转身朝入口方向前进，沿途轮询 F / 阶段变化。
+
+    ★ 2026-11-25 20:0x：多轮实机里角色最后都停在「ZZZ 装饰门」前，而
+      "画面差"这个度量在贴墙/贴门时不可靠（差异本来就只有 1.0~1.5）。
+      所以这里**不依赖任何位移度量**，改用固定动作序列：
+        转身 180° → 连续前进 N 秒（期间查 F/阶段）→ 稍偏一点再来一次。
+      差分宇宙的区域出口通常就在入口方向（进区时是背对入口往里走）。
+    """
+    for i in range(attempts):
+        log.info("脱困 %d/%d：转身 180° 沿入口方向前进 %.0f 秒", i + 1, attempts, walk_seconds)
+        _turn_camera(1.45)
+        time.sleep(0.3)
+        if _walk_until_f_or_stage(self, max_seconds=walk_seconds):
+            log.info("脱困成功：前进途中命中了 F 或阶段变化")
+            return True
+        # 偏 35° 再试，避免每次都撞同一面墙
+        _turn_camera(0.24 if i % 2 == 0 else -0.24)
+        time.sleep(0.2)
+    log.warning("脱困 %d 次都未成功", attempts)
+    return False
+
+
 def _back_off_door(self, seconds: float = 4.0) -> None:
     """进不去的门（多半是装饰门）：**转身 180° 再走开几秒**。
 
@@ -1164,7 +1187,10 @@ def _our_event_stage(self) -> None:
         _turn_camera(0.35)                     # 换个方向再试
         time.sleep(0.3)
     log.warning("事件区 3 轮未成 ⇒ 长距扫场")
-    _long_sweep(self, seconds_per_dir=20.0, directions=3)
+    if _long_sweep(self, seconds_per_dir=20.0, directions=3):
+        return
+    # ★ 20:1x：扫场也失败 ⇒ 走固定脱困（不依赖画面差度量）
+    _retreat_to_entrance(self)
 
 def _long_sweep(self, seconds_per_dir: float = 25.0, directions: int = 4) -> bool:
     """长距离扫场：每个方向**连续走 25 秒**（期间轮询 F），四方向覆盖大区域。
