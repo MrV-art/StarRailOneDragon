@@ -1,0 +1,17 @@
+{
+  "name": "4k_door_prompt_h01",
+  "source": "4k",
+  "note": "同上（h_01），F 提示持续约 0.9 秒窗口的第 2 帧",
+  "verify": "visual",
+  "expect": {
+    "stage_ok": true,
+    "door_ok": true,
+    "f_prompt": true,
+    "door_icon": false,
+    "enemy": false,
+    "stage_contains": "铸造",
+    "f_score_min": 0.95,
+    "door_size_min": 110,
+    "door_size_max": 399
+  }
+}

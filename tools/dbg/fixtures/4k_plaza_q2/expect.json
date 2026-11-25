@@ -1,0 +1,14 @@
+{
+  "name": "4k_plaza_q2",
+  "source": "4k",
+  "note": "同上（另一朝向），阶段行仍应完整解析",
+  "verify": "measured",
+  "expect": {
+    "stage_ok": true,
+    "door_ok": false,
+    "f_prompt": false,
+    "door_icon": false,
+    "enemy": false,
+    "stage_contains": "战斗"
+  }
+}

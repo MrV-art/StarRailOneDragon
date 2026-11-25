@@ -41,11 +41,18 @@ from sr_od.app.div_uni.m7a_port.divergent_universe import DivergentUniverse
 
 # ---------------------------------------------------------------- 模板与裁剪
 ENEMY_TEMPLATE = "./assets/images/screen/divergent_universe/enemy.png"
+#: 同上（4K 归一化帧重切）：上游 enemy.png 走 compat 的**彩色**匹配只有 0.876（阈值 0.9）
+#: ⇒ 4K 下"看不到敌人名牌"，全天只能靠盲点攻击开战。这个模板实测彩色 1.000。
+ENEMY_TEMPLATE_ALT = "./assets/images/screen/divergent_universe/enemy_4k.png"
 STAGE_TEMPLATE = "./assets/images/screen/divergent_universe/stage.png"
 F_TEMPLATE = "./assets/images/share/base/F.png"
 DOOR_TEMPLATE = "./assets/images/screen/divergent_universe/door.png"
 #: 随意门前的 **F 交互提示**（★ 与 share/base/F.png 不是同一个东西、位置也完全不同）
 DOOR_F_TEMPLATE = "./assets/images/screen/divergent_universe/f.png"
+#: 2026-11-25 M1 回归抓到的真 bug 修复用：上游 ``f.png`` 在本机实测只有 0.888（阈值 0.9）
+#: ⇒ ``_f_prompt()`` 永远不命中。这个是从 4K 归一化真帧（debug/prompthunt/h_00.png 的
+#: (1087,600)-(1107,627)）重切的模板，线上实测 0.984 命中、负例 ≤0.367。两个模板取或判定。
+DOOR_F_TEMPLATE_ALT = "./assets/images/screen/divergent_universe/f_4k.png"
 #: 下面两个裁剪照抄 M7A ``process_random_door`` 的同名局部变量（2026-11-24 09:25 读源码发现）：
 #: 我们此前用 F_CROP=(998,473,40,30) 去找这个 F 提示，位置完全不同 ⇒ **永远命中不了**，
 #: 于是"看到门却进不去"。正确位置在画面中下方偏右（y≈595~632）。
@@ -169,10 +176,20 @@ def _sig_diff(a, b) -> float:
 
 
 def _see_enemy() -> bool:
-    """顶部敌人名牌是否出现（= 敌人处在前方视野内）。"""
+    """顶部敌人名牌是否出现（= 敌人处在前方视野内）。
+
+    ★ 2026-11-25 09:0x 由 M1 回归集抓到：上游 ``enemy.png`` 经 compat 的**彩色**匹配
+      在 4K 归一化帧上只有 **0.876**（阈值 0.9）⇒ 名牌明明在也判"看不到"，
+      于是 11-24 全天都只能靠盲点攻击碰运气进战斗。同一帧用 4K 重切模板
+      （enemy_4k.png）彩色匹配 **1.000**。与 F 提示一样：两个模板取或，避免
+      假设"新模板在 1080p 也一定适用"。
+    """
     from sr_od.app.div_uni.m7a_compat import auto
 
-    return auto.find_element(ENEMY_TEMPLATE, "image", 0.9, crop=ENEMY_CROP) is not None
+    for tpl in (ENEMY_TEMPLATE, ENEMY_TEMPLATE_ALT):
+        if tpl and auto.find_element(tpl, "image", 0.9, crop=ENEMY_CROP) is not None:
+            return True
+    return False
 
 
 def _walk(seconds: float, sprint: bool = True, stop_on_enemy: bool = True) -> bool:
@@ -355,9 +372,27 @@ def _door_box(du):
 
 
 def _f_prompt() -> bool:
-    """画面中下方是否出现 **F 交互提示**（M7A 的 f.png + DOOR_F_CROP）。"""
+    """画面中下方是否出现 **F 交互提示**。
+
+    ★ 2026-11-25 08:5x 由 M1 回归集抓到的**真 bug**：
+      上游自带的 ``f.png``（16×23）在**这台机器/这个游戏版本**上，即使 F 提示就在画面里，
+      经 compat 的匹配路径也只有 **0.888**（阈值 0.9）⇒ ``_f_prompt()`` **永远返回 False**。
+      也就是说 11-24 一整天"明明有 F 提示却不按"，根因在这里（之前靠 ``_door_icon``
+      或盲按才偶尔进去）。
+
+      实测（tools/dbg/fixtures，9 帧，同一裁剪）：
+        旧模板  f.png     正例 0.888 ✗ / 负例 ≤ 0.329
+        新模板  f_4k.png  正例 **0.984 ✓** / 负例 ≤ 0.367   ← 从 4K 归一化真帧重切
+
+      为避免"新模板在 1080p 是否也适用"这个未验证假设，这里**两个模板取或**：
+      任一命中即算看到提示（多花一次模板匹配，约 10ms，代价可忽略）。
+    """
     from sr_od.app.div_uni.m7a_compat import auto
-    return auto.find_element(DOOR_F_TEMPLATE, "image", 0.9, crop=DOOR_F_CROP) is not None
+
+    for tpl in (DOOR_F_TEMPLATE, DOOR_F_TEMPLATE_ALT):
+        if tpl and auto.find_element(tpl, "image", 0.9, crop=DOOR_F_CROP) is not None:
+            return True
+    return False
 
 
 def _door_icon() -> bool:

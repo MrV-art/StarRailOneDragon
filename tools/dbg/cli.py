@@ -89,6 +89,24 @@ def cmd_info(args) -> int:
     return 0
 
 
+def cmd_regression(args) -> int:
+    from dbg import regression as rg
+
+    argv = ["regression"]
+    if getattr(args, "only", ""):
+        argv += ["--only", args.only]
+    if getattr(args, "list", False):
+        argv += ["--list"]
+    if getattr(args, "bootstrap", False):
+        argv += ["--bootstrap"]
+    old = sys.argv
+    try:
+        sys.argv = argv
+        return rg.main()
+    finally:
+        sys.argv = old
+
+
 def cmd_selftest(_args) -> int:
     from dbg import selftest as st
 
@@ -111,6 +129,12 @@ def main() -> int:
 
     p = sub.add_parser("selftest", help="离线自测")
     p.set_defaults(func=cmd_selftest)
+
+    p = sub.add_parser("regression", help="识别回归（fixtures）")
+    p.add_argument("--only", default="", help="只跑名字含该子串的 case")
+    p.add_argument("--list", action="store_true", help="列出 case")
+    p.add_argument("--bootstrap", action="store_true", help="为缺 expect.json 的 case 生成初稿")
+    p.set_defaults(func=cmd_regression)
 
     args = ap.parse_args()
     return int(args.func(args) or 0)

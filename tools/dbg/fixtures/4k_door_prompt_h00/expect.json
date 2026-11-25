@@ -1,0 +1,17 @@
+{
+  "name": "4k_door_prompt_h00",
+  "source": "4k",
+  "note": "目视核对：绿框套在粉色随意门上、右下角「F 事件」提示可见（走位中）",
+  "verify": "visual",
+  "expect": {
+    "stage_ok": true,
+    "door_ok": true,
+    "f_prompt": true,
+    "door_icon": false,
+    "enemy": false,
+    "stage_contains": "铸造",
+    "f_score_min": 0.95,
+    "door_size_min": 105,
+    "door_size_max": 376
+  }
+}

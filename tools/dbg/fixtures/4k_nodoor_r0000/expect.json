@@ -1,0 +1,13 @@
+{
+  "name": "4k_nodoor_r0000",
+  "source": "4k",
+  "note": "无门无阶段行（过场/加载），防误判为「门」或「阶段推进」",
+  "verify": "measured",
+  "expect": {
+    "stage_ok": false,
+    "door_ok": false,
+    "f_prompt": false,
+    "door_icon": false,
+    "enemy": false
+  }
+}

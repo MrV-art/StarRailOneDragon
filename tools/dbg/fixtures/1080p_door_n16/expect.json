@@ -1,0 +1,13 @@
+{
+  "name": "1080p_door_n16",
+  "source": "1080p",
+  "note": "1080p 原生帧：阶段行被截断（OCR 不稳）⇒ 不得判为阶段有效",
+  "verify": "measured",
+  "expect": {
+    "stage_ok": false,
+    "door_ok": false,
+    "f_prompt": false,
+    "door_icon": false,
+    "enemy": false
+  }
+}

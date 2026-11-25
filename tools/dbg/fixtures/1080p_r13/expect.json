@@ -1,0 +1,16 @@
+{
+  "name": "1080p_r13",
+  "source": "1080p",
+  "note": "已知限制：YOLO 把建筑当门（622×831），宽度方向上不可区分，靠 F 提示兜底；M3 出口标定解决",
+  "verify": "known-limitation",
+  "expect": {
+    "stage_ok": true,
+    "door_ok": true,
+    "f_prompt": false,
+    "door_icon": false,
+    "enemy": false,
+    "stage_contains": "战斗",
+    "door_size_min": 373,
+    "door_size_max": 1246
+  }
+}

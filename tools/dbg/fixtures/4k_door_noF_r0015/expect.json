@@ -1,0 +1,15 @@
+{
+  "name": "4k_door_noF_r0015",
+  "source": "4k",
+  "note": "目视核对：框在真门上但离得远、无 F 提示；顶部有敌人名牌。防「有框就冲」",
+  "verify": "visual",
+  "expect": {
+    "stage_ok": false,
+    "door_ok": true,
+    "f_prompt": false,
+    "door_icon": false,
+    "enemy": true,
+    "door_size_min": 98,
+    "door_size_max": 321
+  }
+}
