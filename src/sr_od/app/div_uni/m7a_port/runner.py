@@ -780,11 +780,46 @@ def _our_battle_stage(self):
         self.current_stage = ""
 
 
+#: 交互目标签名容差与"已处理"冷却（同一台造物调试台会一直显示 F，处理过就别再按）
+EV_SIG_TOL = (120, 100, 100)
+EV_COOLDOWN = 900.0
+
+
+def _ev_sig(box):
+    (x1, y1), (x2, y2) = box
+    return (int((x1 + x2) // 2), int(x2 - x1), int(y2 - y1))
+
+
+def _ev_handled(owner, box) -> bool:
+    tries = getattr(owner, "_ev_done", None) or []
+    sig = _ev_sig(box)
+    now = time.monotonic()
+    for old, ts in tries:
+        if (now - ts) <= EV_COOLDOWN and all(
+                abs(a - b) <= tol for a, b, tol in zip(sig, old, EV_SIG_TOL)):
+            return True
+    return False
+
+
+def _mark_ev(owner, box) -> None:
+    if getattr(owner, "_ev_done", None) is None:
+        owner._ev_done = []
+    owner._ev_done.append((_ev_sig(box), time.monotonic()))
+
+
 def _event_close_pos():
-    """事件右侧面板的 ✕ 关闭按钮位置（找不到返回 None）。"""
+    """事件右侧面板的关闭按钮**中心点**（找不到返回 None）。
+
+    ★ 2026-11-25 19:1x：``auto.find_element`` 返回的是**框** ``((x1,y1),(x2,y2))``，
+      之前直接当"点"用 ⇒ 日志 ``%d`` 拿到元组、刷出一屏 logging error。
+    """
     from sr_od.app.div_uni.m7a_compat import auto
 
-    return auto.find_element(EVENT_CLOSE_TEMPLATE, "image", 0.85, crop=EVENT_CLOSE_CROP)
+    box = auto.find_element(EVENT_CLOSE_TEMPLATE, "image", 0.85, crop=EVENT_CLOSE_CROP)
+    if not box:
+        return None
+    (x1, y1), (x2, y2) = box
+    return ((x1 + x2) // 2, (y1 + y2) // 2)
 
 
 def _dismiss_event_panel(max_seconds: float = 8.0, max_clicks: int = 3) -> bool:
@@ -983,8 +1018,16 @@ def _our_event_stage(self) -> None:
         except Exception:                 # noqa: BLE001
             evs = None
 
+        box = None
         if evs:
-            box = evs[0]
+            for cand in evs:
+                if not _ev_handled(self, cand):
+                    box = cand
+                    break
+            if box is None:
+                log.info("事件框都处理过了（%d 个，%.0f 秒内不再按）⇒ 转开找别的",
+                         len(evs), EV_COOLDOWN)
+        if box is not None:
             (bx1, _by1), (bx2, _by2) = box
             log.info("看到事件框 %r（cx=%d）⇒ 先转镜头瞄准", box, (bx1 + bx2) // 2)
             _turn_to_door(self, box, max_steps=3)
@@ -1000,6 +1043,12 @@ def _our_event_stage(self) -> None:
                 # ★ 交互后可能弹出右侧面板（造物调试台/选择拟造物品）⇒ 先按 ✕ 关掉
                 _dismiss_event_panel(max_seconds=8.0)
                 _dismiss_panels(self, max_seconds=20.0)
+                # ★ 2026-11-25 19:1x 实机：这台设备的 F 提示**会一直存在**，
+                #   不登记的话就是"F→开面板→关→再 F"死循环（实测每 6 秒一轮、连刷十几轮）。
+                _mark_ev(self, box)
+                log.info("该交互已处理并关闭面板 ⇒ 转开找出口（同一目标 %.0f 秒内不再按）",
+                         EV_COOLDOWN)
+                _turn_camera(0.9)
                 return
         else:
             # ② 没事件框：把门候选当作"可能的事件/出口"去试
