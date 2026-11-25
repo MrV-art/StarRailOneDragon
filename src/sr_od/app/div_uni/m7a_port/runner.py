@@ -780,6 +780,78 @@ def _dismiss_panels(self, max_seconds: float = 25.0) -> bool:
     return handled
 
 
+def _approach_target(self, box_fn, max_seconds: float = 20.0, key0=None) -> bool:
+    """**分段接近**目标：每轮重新瞄准 + 前进 0.5 秒 + 被挡转向绕障 + F 提示即按。
+
+    ★ 2026-11-25 18:30 定性（`debug/evbox_frame.png`）：铸造区的「造物调试台」在**街对面墙上**，
+      角色这边隔着栏杆/花坛 ⇒ "瞄准一次 + 直走 14 秒"会被挡停（实机 14 分钟 0 推进）。
+      本函数按 0.5 秒一小段推进，**每段都重新瞄准**目标框；用画面指纹（``_screen_sig``）
+      判断"到底有没有走动"，连续 3 段几乎无变化 ⇒ 判定被挡 ⇒ 转 ±35°（左右交替）绕障后继续。
+
+    :param box_fn: 无参回调，返回目标框 ``((x1,y1),(x2,y2))`` 或 ``None``（每段都会重新调用）
+    :param max_seconds: 总预算
+    :param key0: 阶段键基准（不传则自己取）
+    :return: 是否"成功了"（出现 F 并按下生效 / 阶段已推进）
+    """
+    key0 = key0 if key0 is not None else _stage_key()
+
+    def advanced() -> bool:
+        k = _stage_key()
+        return k is not None and key0 is not None and k != key0
+
+    def f_prompt() -> bool:
+        return _f_prompt()
+
+    deadline = time.monotonic() + max_seconds
+    blocked = 0
+    turn_times = 0
+    turn_dir = 1.0
+    prev = _screen_sig()
+    aim = 0
+    MAX_TURNS = 12          # 绕障转向上限：转太多次说明这块地形过不去，别再耗时间
+    MIN_STEP = 0.02         # 最小步长：万一 _walk 立刻返回（异常/打桩），别把循环打成死转
+    while time.monotonic() < deadline:
+        if f_prompt():
+            log.info("接近目标：看到 F 提示 ⇒ 按一次 F（已瞄准 %d 次，转向 %d 次）", aim, turn_times)
+            if _press_f_series(key0):
+                return True
+            time.sleep(0.8)
+            continue
+        try:
+            box = box_fn()
+        except Exception:                     # noqa: BLE001
+            box = None
+        if box:
+            _turn_to_door(self, box, max_steps=1)
+            aim += 1
+        _walk(0.5, sprint=True, stop_on_enemy=False)
+        time.sleep(MIN_STEP)
+        if advanced():
+            log.info("接近目标：阶段已推进（瞄准 %d 次 / 转向 %d 次）", aim, turn_times)
+            return True
+        sig = _screen_sig()
+        diff = _sig_diff(prev, sig)
+        prev = sig
+        if diff < 1.5:
+            blocked += 1
+            log.info("接近目标：这一小段几乎没动（diff=%.2f，连续 %d）", diff, blocked)
+            if blocked >= 3:
+                turn_times += 1
+                log.info("接近目标：判定被挡 ⇒ 转向约 35° 绕障（第 %d 次，方向 %s）",
+                         turn_times, "右" if turn_dir > 0 else "左")
+                _turn_camera(0.24 * turn_dir)
+                turn_dir = -turn_dir
+                blocked = 0
+                prev = _screen_sig()
+                if turn_times >= MAX_TURNS:
+                    log.warning("接近目标：已转向 %d 次仍被挡 ⇒ 放弃（这块地形过不去）", turn_times)
+                    break
+        else:
+            blocked = 0
+    log.warning("接近目标 %.0f 秒未成（瞄准 %d 次 / 转向 %d 次）", max_seconds, aim, turn_times)
+    return advanced()
+
+
 def _our_event_stage(self) -> None:
     """事件/铸造/异常区处理（替换 upstream 的 ``process_event_stage``）。
 
@@ -847,7 +919,15 @@ def _our_event_stage(self) -> None:
             (bx1, _by1), (bx2, _by2) = box
             log.info("看到事件框 %r（cx=%d）⇒ 先转镜头瞄准", box, (bx1 + bx2) // 2)
             _turn_to_door(self, box, max_steps=3)
-            if _walk_until_f_or_stage(self, max_seconds=14.0):
+            # ★ 2026-11-25 18:3x：目标常在障碍另一侧，改用**分段接近**（每段重瞄 + 被挡转向绕障）
+            def _ev_box():
+                try:
+                    got = self.detect_events()
+                except Exception:             # noqa: BLE001
+                    return None
+                return got[0] if got else None
+
+            if _approach_target(self, _ev_box, max_seconds=18.0, key0=key0):
                 _dismiss_panels(self, max_seconds=20.0)
                 return
         else:
