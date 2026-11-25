@@ -45,6 +45,43 @@ sys.path.insert(0, str(PROJECT / "src"))
 import dbg  # noqa: E402
 
 
+def _start_focus_keeper(interval: float = 15.0):
+    """前台保活线程：每 interval 秒确认游戏窗口是前台，不是就拉回来。
+
+    ★ 2026-11-25 20:0x：实机跑的时候角色"原地不动、镜头不转"（画面差恒 ~1.0），
+      而单独探针里同样的 _walk / _turn_camera 差分是 10~18 ⇒ 差别就在**前台**。
+      后台 python 进程不会抢焦点，但别的窗口（终端/IDE）可能抢走游戏焦点。
+    """
+    import threading
+    import time as _t
+
+    import win32gui
+
+    state = {"hwnd": None, "fixes": 0}
+
+    def loop():
+        while not state.get("stop"):
+            _t.sleep(interval)
+            try:
+                hs = []
+                win32gui.EnumWindows(
+                    lambda h, _: hs.append(h) if (win32gui.IsWindowVisible(h)
+                                                  and "星穹铁道" in win32gui.GetWindowText(h)) else None,
+                    None)
+                if not hs:
+                    continue
+                state["hwnd"] = hs[0]
+                if win32gui.GetForegroundWindow() != hs[0]:
+                    win32gui.SetForegroundWindow(hs[0])
+                    state["fixes"] += 1
+            except Exception:                # noqa: BLE001
+                pass
+
+    th = threading.Thread(target=loop, daemon=True)
+    th.start()
+    return state
+
+
 def _read_stuck(session_dir: Path) -> tuple[int, int]:
     """回读 session：统计卡住诊断与状态转移条数。"""
     stuck = transitions = 0
@@ -100,6 +137,8 @@ def main() -> int:
                 dbg.detach()
             return 1
     print(f"  进局：阶段={runner._stage_text()!r}")
+    keeper = _start_focus_keeper(15.0)
+    print("  前台保活已启动（每 15 秒确认游戏在前台）")
 
     du = DivergentUniverse()
     du.process_re_enter = types.MethodType(runner._our_re_enter, du)
@@ -118,6 +157,10 @@ def main() -> int:
         except Exception:                    # noqa: BLE001
             pass
         bridge.uninstall_bridge()
+        try:
+            keeper["stop"] = True
+        except Exception:                    # noqa: BLE001
+            keeper = None
         info = dbg.detach() if sess else None
 
     print(f"  主循环结果：{ok!r}  最终阶段={runner._stage_text()!r}")
