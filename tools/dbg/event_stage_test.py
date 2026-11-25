@@ -51,7 +51,8 @@ def main() -> int:
         return 1
     auto._set_screenshot_for_test(img, pos=(0, 0))
 
-    calls = {"walk_into_door": 0, "turn": 0, "sweep": 0, "walk_f": 0}
+    calls = {"walk_into_door": 0, "turn": 0, "sweep": 0, "walk_f": 0,
+             "find_door": 0, "retreat": 0}
     orig = {n: getattr(runner, n) for n in
             ("_walk_into_door", "_turn_camera", "_long_sweep", "_walk_until_f_or_stage",
              "_dismiss_panels", "_door_box", "_stage_key")}
@@ -65,6 +66,11 @@ def main() -> int:
     runner._dismiss_panels = lambda _self, **kw: False
     runner._turn_camera = lambda dx: calls.__setitem__("turn", calls["turn"] + 1)
     runner._long_sweep = lambda _self, **kw: (calls.__setitem__("sweep", calls["sweep"] + 1) or False)
+    # ★ 2026-11-26：事件区新增"先环视找随意门 → 扫场 → 脱困"，测试要一并打桩
+    runner._find_random_door = lambda _self, **kw: (calls.__setitem__(
+        "find_door", calls["find_door"] + 1) or False)
+    runner._retreat_to_entrance = lambda _self, **kw: (calls.__setitem__(
+        "retreat", calls["retreat"] + 1) or False)
 
     class FakeDU:
         def detect_events(self):
@@ -86,7 +92,8 @@ def main() -> int:
           f"没看到事件框时去接近门候选一次（实得 {calls['walk_into_door']} 次）")
     check(calls["turn"] >= 2, f"失败后转开换方向（转镜头 {calls['turn']} 次）")
     check(calls["sweep"] == 1, f"3 轮都没成才长距扫场（实得 {calls['sweep']} 次）")
-    check(calls["walk_f"] == 0, f"没有事件框时不该盲走查 F（实得 {calls['walk_f']} 次）")
+    check(calls["find_door"] >= 1, f"3 轮未成后先环视找「随意门」（实得 {calls['find_door']} 次）")
+    check(calls["retreat"] >= 1, f"扫场失败后进入固定脱困（实得 {calls['retreat']} 次）")
 
     # ---- 冷却语义（门签名 + 容差近邻）：同一扇 300 秒 / 任意门 30 秒 ----
     SIG = (882, 164, 214)          # 固定门候选 ((800,300),(964,514)) 的签名

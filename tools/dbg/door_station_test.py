@@ -53,7 +53,7 @@ def main() -> int:
 
     # ---- 2) 站点选择界面识别（真实帧）----
     print("\n[2] 站点选择界面识别（真实帧 OCR）")
-    station = HERE / "fixtures" / "station_select_1080p" / "frame.png"
+    station = HERE / "fixtures_ui" / "station_select_1080p" / "frame.png"
     img = cv2.imread(str(station))
     check(img is not None, f"站点选择帧存在（{station.name}）")
     if img is not None:
