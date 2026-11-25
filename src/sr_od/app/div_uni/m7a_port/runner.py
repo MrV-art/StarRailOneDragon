@@ -252,26 +252,64 @@ def _strafe(key: str, seconds: float) -> None:
     time.sleep(0.3)
 
 
-def _turn_camera(dx_ratio: float = 0.14, duration: float = 0.35) -> None:
-    """左键拖拽转镜头（实机验证：画面差 20+，转过去敌人名牌/门会进视野）。
+#: 相对拖拽标定：**400px ≈ 10°**（2026-11-26 02:0x 实测：dx=+400 让事件框 cx 443→241）
+_REL_PX_PER_DEG = 40.0
 
-    dx_ratio 是相对屏幕宽度的总拖动量（0.14 ≈ 270px ≈ 20~30°）。
-    ★ 单次拖动必须 ≤0.18 且**居中**：``drag_mouse`` 要求归一化坐标 0~1，
-      直接拖 0.55 会算出 1.05 ⇒ ``ValueError: 坐标必须在 0 到 1 之间``（01:21 踩到）。
-      所以大角度拆成多段，每段都从中心附近出发。
+
+def _rel_drag(dx_px: int, dy_px: int = 0, steps: int = 30) -> None:
+    """**SendInput 相对位移**拖拽（按住左键 → 分步相对移动 → 松开）。
+
+    ★ 2026-11-26 02:0x 定案（一步一探针实测）：
+      ``auto.drag_mouse()``（绝对坐标跳变）返回 True 但**画面完全不动** ——
+      ``_turn_camera`` 一直"看起来在转"、实际从未转动，这是此前所有
+      "顶着墙/花坛、走不到出口"的**根本原因**。
+      换成相对位移后立刻见效（dx=+400 ⇒ 事件框 cx 443 → 241）。
     """
-    from sr_od.app.div_uni.m7a_compat import auto
+    import ctypes
+    from ctypes import wintypes
 
-    sign = 1.0 if dx_ratio >= 0 else -1.0
-    remaining = abs(dx_ratio)
-    while remaining > 1e-6:
-        d = min(0.18, remaining) * sign
-        x_start = 0.5 - d / 2.0                    # 居中拖动，绝不越界
-        auto.drag_mouse((x_start, 0.5), (x_start + d, 0.5),
-                        duration=max(0.2, duration * min(1.0, abs(d) / 0.18)))
-        remaining -= abs(d)
-        time.sleep(0.15)
+    user32 = ctypes.windll.user32
 
+    class MOUSEINPUT(ctypes.Structure):
+        _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG),
+                    ("mouseData", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
+                    ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.POINTER(wintypes.ULONG))]
+
+    class INPUT(ctypes.Structure):
+        _fields_ = [("type", wintypes.DWORD), ("mi", MOUSEINPUT)]
+
+    MOVE, DOWN, UP = 0x0001, 0x0002, 0x0004
+
+    def send(dx_: int, dy_: int, flags: int) -> None:
+        inp = INPUT(type=0, mi=MOUSEINPUT(dx_, dy_, 0, flags, 0, None))
+        user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
+
+    if dx_px == 0 and dy_px == 0:
+        return
+    send(0, 0, DOWN)
+    try:
+        per_x = int(dx_px / steps)
+        per_y = int(dy_px / steps)
+        for _ in range(steps):
+            send(per_x, per_y, MOVE)
+            time.sleep(0.012)
+        # 余数补齐，保证总量准确（否则小角度会累积误差）
+        send(int(dx_px - per_x * steps), int(dy_px - per_y * steps), MOVE)
+        time.sleep(0.05)
+    finally:
+        send(0, 0, UP)
+
+
+def _turn_camera(dx_ratio: float = 0.14, duration: float = 0.35) -> None:
+    """转镜头：``dx_ratio`` 为"角度比例"，**1.0 ≈ 120°**（+右 / −左）。
+
+    ★ 2026-11-26 02:0x：实现换成 ``_rel_drag``（相对位移）。
+      保留原比例语义（旧注释里 0.24≈35°、0.62≈90°、1.45≈180° 与 120°/单位 基本吻合），
+      这样所有既有调用点的意图不变，但**现在真的会转**。
+      ``duration`` 仅为兼容旧签名保留，不再使用（相对位移的节奏由 steps 控制）。
+    """
+    deg = float(dx_ratio) * 120.0
+    _rel_drag(int(deg * _REL_PX_PER_DEG))
 
 def _scan_enemy_by_turning(max_steps: int = 18, dx_ratio: float = 0.14) -> bool:
     """原地转一圈找敌人名牌；找到返回 True（镜头已对准敌人方向）。"""
@@ -1047,6 +1085,80 @@ def _retreat_to_entrance(self, attempts: int = 3, walk_seconds: float = 8.0) -> 
     return False
 
 
+#: 站点选择界面（2026-11-26 02:0x 实机取证，1920x1080 基准）
+#: 标题区：实测 (0.25,0.16,0.50,0.12) 能稳定读出「选择一张站点卡」
+STATION_SELECT_CROP = (0.25, 0.16, 0.50, 0.12)
+#: 底部按钮区：读出「重抽」/「确定」也算同一界面（双区域取或，抗 OCR 抖动）
+STATION_BOTTOM_CROP = (0.25, 0.85, 0.55, 0.10)
+STATION_CARD_POINTS = {                                # 三张卡的中心点
+    "精英": (688, 607),
+    "战斗": (950, 607),
+    "商店": (1208, 607),
+}
+STATION_CONFIRM = (1158, 964)                          # 「确定」
+STATION_REROLL = (742, 964)                            # 「重抽」
+
+
+def _is_random_door_label(label: str) -> bool:
+    """F 提示标签是不是「随意门」（= 区域出口）。"""
+    return "随意门" in (label or "")
+
+
+def _is_station_select() -> bool:
+    """当前是不是「选择下一站 / 选择一张站点卡」界面。"""
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    for crop in (STATION_SELECT_CROP, STATION_BOTTOM_CROP):
+        try:
+            txt = auto.get_single_line_text(crop=crop, max_retries=1) or ""
+        except Exception:                    # noqa: BLE001
+            continue
+        if ("站点卡" in txt) or ("选择下一站" in txt) or ("重抽" in txt):
+            return True
+    return False
+
+
+def _find_random_door(self, max_turns: int = 8, deg: float = 45.0) -> bool:
+    """原地环视找出口：**F 提示标签为「随意门」**即命中。
+
+    ★ 2026-11-26 02:0x 定案：出口就是一扇**粉色带眼睛的「随意门」**，站在门前
+      F 提示的文字标签直接写着「随意门」。这比 YOLO 门框可靠得多
+      （YOLO 会把装饰门/台座也框成门，我们为此浪费了数小时）。
+    """
+    for i in range(max_turns):
+        if _f_prompt_stable(2, 0.12):
+            lab = _prompt_label()
+            if _is_random_door_label(lab):
+                log.info("第 %d/%d 个方向看到「%s」⇒ 就是出口", i + 1, max_turns, lab)
+                return True
+        _turn_camera(deg / 120.0)          # 一次约 45°
+        time.sleep(0.25)
+    log.info("环视 %d 个方向没找到「随意门」标签", max_turns)
+    return False
+
+
+def _pick_station(prefer: tuple[str, ...] = ("战斗", "精英", "商店")) -> bool:
+    """在「选择一张站点卡」界面点一张卡 + 确定。
+
+    没 OCR 卡片文字（卡片文案在图标下方，识别不稳），按偏好顺序取已知坐标；
+    失败也不致命：再点一次「确定」即可。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    for name in prefer:
+        pt = STATION_CARD_POINTS.get(name)
+        if not pt:
+            continue
+        log.info("选择站点卡：%s @%r", name, pt)
+        auto.click_element_with_pos(((pt[0] - 3, pt[1] - 3), (pt[0] + 3, pt[1] + 3)))
+        time.sleep(0.9)
+    x, y = STATION_CONFIRM
+    log.info("点「确定」@(%d,%d)", x, y)
+    auto.click_element_with_pos(((x - 3, y - 3), (x + 3, y + 3)))
+    time.sleep(1.5)
+    return True
+
+
 def _back_off_door(self, seconds: float = 4.0) -> None:
     """进不去的门（多半是装饰门）：**转身 180° 再走开几秒**。
 
@@ -1266,7 +1378,13 @@ def _our_event_stage(self) -> None:
             return
         _turn_camera(0.35)                     # 换个方向再试
         time.sleep(0.3)
-    log.warning("事件区 3 轮未成 ⇒ 长距扫场")
+    log.warning("事件区 3 轮未成 ⇒ 先环视找「随意门」，再考虑长距扫场")
+    # ★ 2026-11-26 02:0x：出口就是粉色的「随意门」，站在门前 F 标签直接写「随意门」。
+    #   比"长距扫场 + 撞墙"高效得多（扫场是撞墙才发现的最后手段）。
+    if _find_random_door(self):
+        if _press_f_series(key0):
+            log.info("已按 F 进入随意门 ⇒ 交给主循环处理「选择下一站」")
+            return
     if _long_sweep(self, seconds_per_dir=20.0, directions=3):
         return
     # ★ 20:1x：扫场也失败 ⇒ 走固定脱困（不依赖画面差度量）
@@ -1522,6 +1640,16 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
                 _auto.click_element_with_pos(_pos)
                 panel_name = "事件面板（主循环）"
                 time.sleep(1.2)
+
+        # ---- ①.5 站点选择（出门后的「选择下一站」）----
+        try:
+            if _is_station_select():
+                log.hr("检测到「选择下一站」界面 ⇒ 选站点卡", 2)
+                _pick_station()
+                time.sleep(2.0)
+                continue
+        except Exception as exc:             # noqa: BLE001
+            log.warning("站点选择处理异常：%s: %s", type(exc).__name__, exc)
 
         # ---- ② 观测 ----
         text = _stage_text()
