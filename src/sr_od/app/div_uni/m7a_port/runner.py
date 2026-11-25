@@ -1235,6 +1235,22 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
         except Exception as exc:             # noqa: BLE001
             log.warning("面板检查异常：%s: %s", type(exc).__name__, exc)
 
+        # ★ 2026-11-25 19:0x 实机：按 F 触发交互后会弹「造物调试台/选择拟造物品」右侧面板，
+        #   而按 F 的路径不止一条（_approach_target / _walk_into_door / _walk_until_f_or_stage），
+        #   只在事件区分支里关会漏。**统一放到主循环每轮检查**：看到关闭按钮就点掉。
+        if panel_name is None:
+            try:
+                _pos = _event_close_pos()
+            except Exception:            # noqa: BLE001
+                _pos = None
+            if _pos is not None:
+                from sr_od.app.div_uni.m7a_compat import auto as _auto
+
+                log.info("主循环：看到事件面板关闭按钮 @%r ⇒ 点击", _pos)
+                _auto.click_element_with_pos(_pos)
+                panel_name = "事件面板（主循环）"
+                time.sleep(1.2)
+
         # ---- ② 观测 ----
         text = _stage_text()
         key = _parse_stage(text)
