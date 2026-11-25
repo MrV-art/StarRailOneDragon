@@ -1012,10 +1012,14 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
         if box:
             (x1, y1), (x2, y2) = box
             cache["size"] = (int(x2 - x1), int(y2 - y1))
+        # 2026-11-25 09:14 自己的 bug：曾写成 `fn(self) if key_name == "enemy" else fn()`，
+        # 但 `_see_enemy()` 是**无参**模块函数 ⇒ TypeError 被 except 吞掉 ⇒ 敌人永远记"无"，
+        # 诊断会失真。三个判据统一按"无参"调用。
         for key_name, fn in (("f", _f_prompt), ("icon", _door_icon), ("enemy", _see_enemy)):
             try:
-                cache[key_name] = bool(fn(self) if key_name == "enemy" else fn())
-            except Exception:                # noqa: BLE001
+                cache[key_name] = bool(fn())
+            except Exception as exc:         # noqa: BLE001
+                log.debug("判据 %s 取值失败：%s: %s", key_name, type(exc).__name__, exc)
                 cache[key_name] = False
 
     def world_of(in_run_now, has_stage):
