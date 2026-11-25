@@ -383,6 +383,22 @@ F 提示也不出现 ⇒ 只在转圈 + 长距扫场里循环。这属于 M3（�
 
 ---
 
+### ★ 2026-11-26 铁律：取消后台任务后必须显式释放方向键
+
+作者提醒："取消后台任务的时候记得释放方向键"。
+
+原因：脚本里虽然有 `try/finally` + `atexit` 释放，但 **`job_kill` / `Stop-Process -Force`
+不会执行 finally/atexit** ⇒ 按住的 W/A/S/D 留在"按下"状态，角色会自己一直走。
+
+**固定顺序（不可省）**：`job_kill` → 立刻跑
+```powershell
+D:\_GAME_miHoYo_StarRail_OneDragon\.venv\Scripts\python.exe tools\dbg\release_keys.py
+```
+该工具：前置游戏窗口 → 逐个 KEYUP → 走一遍 `release_all_keys()` →
+用 `GetAsyncKeyState` **复查**并打印仍按住的键（正常为空，exit 0）。
+
+---
+
 ## 五、踩坑清单（都已修，别再犯）
 
 ### 1. M7A 的 crop 语义是 `(x, y, 宽, 高)`，**不是** `(x1,y1,x2,y2)`
