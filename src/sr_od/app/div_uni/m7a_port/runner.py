@@ -552,11 +552,19 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
             if f_prompt():
                 # ★ 低频：先确认提示稳定（2/3 次），再按**一次**
                 if _f_prompt_stable(3, 0.25):
+                    # ★ 2026-11-25 19:4x：造物调试台的 F 提示会一直亮，扫场经过时若还按 F
+                    #   就会"开面板→关→再按"死循环（实测每 12 秒一轮）。已处理过的目标一律不按。
+                    if _any_handled_in_view(self):
+                        log.info("F 提示来自已处理过的交互目标 ⇒ 不按，继续前进")
+                        time.sleep(1.0)
+                        continue
                     auto.press_key_up("w")
                     if sprint:
                         auto.press_key_up("shift")
                     log.info("F 提示稳定出现 ⇒ 按一次 F")
                     if _press_f_series(key0):
+                        for _b in (getattr(self, "detect_events", lambda: [])() or []):
+                            _mark_ev(_b)
                         return True
                     log.info("按 F 未生效 ⇒ 冷却 4 秒（避免高频误操作）")
                     time.sleep(4.0)
@@ -830,21 +838,32 @@ def _ev_sig(box):
     return (int((x1 + x2) // 2), int(x2 - x1), int(y2 - y1))
 
 
-def _ev_handled(owner, box) -> bool:
-    tries = getattr(owner, "_ev_done", None) or []
+#: 已处理过的交互目标（**模块级**：造物调试台是世界对象，跟哪个循环对象无关；
+#: 扫场/走门路径也会经过它，必须共用同一份登记表，否则会反复触发）
+_EV_DONE: list = []
+
+
+def _ev_handled(box) -> bool:
     sig = _ev_sig(box)
     now = time.monotonic()
-    for old, ts in tries:
+    for old, ts in _EV_DONE:
         if (now - ts) <= EV_COOLDOWN and all(
                 abs(a - b) <= tol for a, b, tol in zip(sig, old, EV_SIG_TOL)):
             return True
     return False
 
 
-def _mark_ev(owner, box) -> None:
-    if getattr(owner, "_ev_done", None) is None:
-        owner._ev_done = []
-    owner._ev_done.append((_ev_sig(box), time.monotonic()))
+def _mark_ev(box) -> None:
+    _EV_DONE.append((_ev_sig(box), time.monotonic()))
+
+
+def _any_handled_in_view(owner) -> bool:
+    """视野里的事件框是否**全部**已处理过（用来自动跳过"一直亮 F"的造物调试台）。"""
+    try:
+        evs = owner.detect_events() or []
+    except Exception:                        # noqa: BLE001
+        return False
+    return bool(evs) and all(_ev_handled(b) for b in evs)
 
 
 def _event_close_pos():
@@ -1060,7 +1079,7 @@ def _our_event_stage(self) -> None:
         box = None
         if evs:
             for cand in evs:
-                if not _ev_handled(self, cand):
+                if not _ev_handled(cand):
                     box = cand
                     break
             if box is None:
@@ -1084,7 +1103,7 @@ def _our_event_stage(self) -> None:
                 _dismiss_panels(self, max_seconds=20.0)
                 # ★ 2026-11-25 19:1x 实机：这台设备的 F 提示**会一直存在**，
                 #   不登记的话就是"F→开面板→关→再 F"死循环（实测每 6 秒一轮、连刷十几轮）。
-                _mark_ev(self, box)
+                _mark_ev(box)
                 log.info("该交互已处理并关闭面板 ⇒ 转开找出口（同一目标 %.0f 秒内不再按）",
                          EV_COOLDOWN)
                 _turn_camera(0.9)
