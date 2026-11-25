@@ -54,7 +54,7 @@ def cmd_replay(args) -> int:
     if not sess:
         print("找不到 session（先跑一次 attach 录制，或指定目录）")
         return 2
-    out = build_replay(sess)
+    out = build_replay(sess, inline=bool(args.inline))
     print(f"回放页已生成：{out}")
     print(f"  会话目录：{sess}")
     return 0
@@ -101,6 +101,8 @@ def main() -> int:
 
     p = sub.add_parser("replay", help="生成 replay.html")
     p.add_argument("session", nargs="?", help="session 目录（默认取最新）")
+    p.add_argument("--inline", action="store_true",
+                   help="把帧内联进 HTML（浏览器禁 file:// 子资源时用；手机也能看）")
     p.set_defaults(func=cmd_replay)
 
     p = sub.add_parser("info", help="打印 session 摘要")

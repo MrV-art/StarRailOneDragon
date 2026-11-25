@@ -288,8 +288,16 @@ if (FRAMES.length) setFrame(0, true);
 """
 
 
-def build_replay(session_dir: Path | str, out: Optional[Path | str] = None) -> Path:
-    """生成 ``replay.html`` 并返回路径。"""
+def build_replay(session_dir: Path | str, out: Optional[Path | str] = None,
+                 inline: bool = False, inline_width: int = 1280,
+                 inline_quality: int = 80) -> Path:
+    """生成 ``replay.html`` 并返回路径。
+
+    :param inline: True 时把帧**内联成 data URI**（缩到 ``inline_width`` 宽）。
+        浏览器会拦 ``file://`` 下的子资源请求（实测 Edge 的 agent 配置里
+        canvas 画不出来，报"帧加载失败"），内联后双击即看、手机也能看；
+        代价是 HTML 变大（12 帧约 1~2 MB）。原始全分辨率帧仍留在 ``frames/``。
+    """
     session_dir = Path(session_dir)
     meta, events = _load(session_dir)
     frames = []
@@ -301,13 +309,17 @@ def build_replay(session_dir: Path | str, out: Optional[Path | str] = None) -> P
             frames.append({"file": f"frames/{p.name}"})
     # frames 里补 rel（从 frame 事件里取）
     rel_by_idx: dict[int, float] = {}
-    meta_by_idx: dict[int, dict] = {}
     for ev in events:
         if ev.get("kind") == "frame" and ev.get("frame") is not None:
             rel_by_idx[int(ev["frame"])] = ev.get("rel", 0.0)
     for i, f in enumerate(frames):
         f["i"] = i
         f["rel"] = rel_by_idx.get(i, 0.0)
+
+    if inline:
+        for f in frames:
+            src = session_dir / f["file"]
+            f["file"] = _data_uri(src, inline_width, inline_quality)
 
     title = session_dir.name
     html = (_HTML
@@ -318,3 +330,26 @@ def build_replay(session_dir: Path | str, out: Optional[Path | str] = None) -> P
     out_path = Path(out) if out else (session_dir / "replay.html")
     out_path.write_text(html, encoding="utf-8")
     return out_path
+
+
+def _data_uri(path: Path, width: int, quality: int) -> str:
+    """把一帧读进来、缩到 ``width`` 宽、编码成 JPEG data URI（失败则退回相对路径）。"""
+    try:
+        import base64
+
+        import cv2
+
+        img = cv2.imread(str(path))
+        if img is None:
+            return str(path.relative_to(path.parents[1])) if path.parents else str(path)
+        h, w = img.shape[:2]
+        if width and w > width:
+            nh = max(1, int(h * width / w))
+            img = cv2.resize(img, (width, nh), interpolation=cv2.INTER_AREA)
+        ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)])
+        if not ok:
+            return str(path)
+        b64 = base64.b64encode(buf.tobytes()).decode("ascii")
+        return f"data:image/jpeg;base64,{b64}"
+    except Exception:                        # noqa: BLE001
+        return str(path)
