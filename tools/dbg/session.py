@@ -30,8 +30,28 @@ import cv2
 import numpy as np
 
 
+def _to_bgr(frame):
+    """把控制器取到的帧转成 cv2 期望的 **BGR** 再编码。
+
+    ★ 2026-11-26 01:5x 作者发现"截图颜色怪、像负片"：实测
+      ``ctl.get_screenshot()`` 返回的是 **RGB**，而 ``cv2.imencode/imwrite`` 按 BGR 解释
+      ⇒ 直接存会 **红蓝互换**（与真实画面平均差 27.1；换回 R/B 后只差 3.0）。
+      检测管线不受影响（线上模板匹配一直走同一条 RGB 路径），但**录像与取证图颜色是错的**。
+    """
+    import numpy as np
+
+    try:
+        arr = np.asarray(frame)
+    except Exception:                    # noqa: BLE001
+        return frame
+    if arr.ndim == 3 and arr.shape[2] >= 3:
+        return arr[:, :, 2::-1] if arr.shape[2] == 3 else arr[:, :, [2, 1, 0]]
+    return arr
+
+
+
 def _jpeg(frame: np.ndarray, quality: int = 85) -> Optional[bytes]:
-    ok, buf = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)])
+    ok, buf = cv2.imencode(".jpg", _to_bgr(frame), [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)])
     if not ok:
         return None
     return buf.tobytes()
@@ -105,7 +125,7 @@ class SessionRecorder:
             idx = len(self.frames)
             fname = f"{idx:06d}.jpg"
             path = self.frames_dir / fname
-            ok, buf = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), self.quality])
+            ok, buf = cv2.imencode(".jpg", _to_bgr(frame), [int(cv2.IMWRITE_JPEG_QUALITY), self.quality])
             if not ok:
                 return None
             path.write_bytes(buf.tobytes())
