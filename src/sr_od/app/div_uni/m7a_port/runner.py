@@ -58,6 +58,14 @@ DOOR_F_TEMPLATE_ALT = "./assets/images/screen/divergent_universe/f_4k.png"
 EVENT_CLOSE_TEMPLATE = "./assets/images/screen/divergent_universe/event_close.png"
 #: 裁剪格式与 DOOR_F_CROP 一致：(左, 上, 宽, 高) 的**比例**，不是框 —— 19:2x 踩过
 EVENT_CLOSE_CROP = (1800 / 1920, 15 / 1080, 110 / 1920, 95 / 1080)
+#: 「随意门」模板（粉色门 + 两只眼睛 + V 嘴 + 金色描边）：**远距离**就能认出，
+#: 配合"门前 F 标签写「随意门」"做最终确认。2026-11-26 03:0x 从实机帧裁下（330x210）。
+RANDOM_DOOR_TEMPLATE = "./assets/m7a/images/screen/divergent_universe/random_door.png"
+#: 多尺度匹配的缩放范围（远→近）
+RANDOM_DOOR_SCALES = (0.22, 0.28, 0.35, 0.44, 0.55, 0.68, 0.85, 1.05,
+                      1.30, 1.60, 1.95, 2.40, 2.95)
+#: 匹配阈值（实测同一帧自匹配 1.000；不同视角经验值 0.6 以上可用）
+RANDOM_DOOR_SCORE = 0.62
 #: 下面两个裁剪照抄 M7A ``process_random_door`` 的同名局部变量（2026-11-24 09:25 读源码发现）：
 #: 我们此前用 F_CROP=(998,473,40,30) 去找这个 F 提示，位置完全不同 ⇒ **永远命中不了**，
 #: 于是"看到门却进不去"。正确位置在画面中下方偏右（y≈595~632）。
@@ -1120,6 +1128,60 @@ STATION_CONFIRM = (1158, 964)                          # 「确定」
 STATION_REROLL = (742, 964)                            # 「重抽」
 
 
+def _find_random_door_visual():
+    """**多尺度模板匹配**找「随意门」（远距离可认），返回 ``((x1,y1),(x2,y2))`` 或 None。
+
+    ★ 2026-11-26 03:0x：F 提示只在**近距离**才出现，所以"环视找「随意门」标签"
+      在刚打完战斗、离门十几米时必然找不到。门本身很好认（粉门 + 两只眼睛 + V 嘴 + 金边），
+      用模板在整帧上多尺度搜一遍，就能在远处锁定它，再走过去按 F。
+    """
+    import cv2
+    import numpy as np
+
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    tpl_path = "assets/m7a/images/screen/divergent_universe/random_door.png"
+    try:
+        auto.take_screenshot()
+        shot = auto.screenshot
+        if shot is None:
+            return None
+        frame = np.array(shot)
+        if frame.ndim == 3 and frame.shape[2] == 3:
+            gray = cv2.cvtColor(frame, cv2.COLOR_RGB2GRAY)
+        else:
+            gray = np.array(shot.convert("L"))
+    except Exception:                        # noqa: BLE001
+        return None
+    try:
+        import os
+
+        base = os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))))
+        tpl = cv2.imread(os.path.join(base, tpl_path), cv2.IMREAD_GRAYSCALE)
+    except Exception:                        # noqa: BLE001
+        tpl = None
+    if tpl is None:
+        return None
+
+    best = (0.0, None, None)
+    for scale in RANDOM_DOOR_SCALES:
+        t = cv2.resize(tpl, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        if t.shape[0] >= gray.shape[0] or t.shape[1] >= gray.shape[1]:
+            continue
+        res = cv2.matchTemplate(gray, t, cv2.TM_CCOEFF_NORMED)
+        _, mx, _, loc = cv2.minMaxLoc(res)
+        if mx > best[0]:
+            best = (mx, loc, t.shape)
+    score, loc, shape = best
+    if loc is None or score < RANDOM_DOOR_SCORE:
+        return None
+    x1, y1 = int(loc[0]), int(loc[1])
+    x2, y2 = x1 + int(shape[1]), y1 + int(shape[0])
+    log.info("视觉找到「随意门」: 分数 %.3f @((%d,%d),(%d,%d))", score, x1, y1, x2, y2)
+    return ((x1, y1), (x2, y2))
+
+
 def _is_random_door_label(label: str) -> bool:
     """F 提示标签是不是「随意门」（= 区域出口）。"""
     return "随意门" in (label or "")
@@ -1146,6 +1208,13 @@ def _find_random_door(self, max_turns: int = 8, deg: float = 45.0) -> bool:
       F 提示的文字标签直接写着「随意门」。这比 YOLO 门框可靠得多
       （YOLO 会把装饰门/台座也框成门，我们为此浪费了数小时）。
     """
+    # ① 先远距离视觉找（F 标签在远处不出现）
+    box = _find_random_door_visual()
+    if box is not None:
+        _turn_to_door(self, box, max_steps=3)
+        return True
+
+    # ② 再环视读 F 标签（近距离兜底）
     for i in range(max_turns):
         if _f_prompt_stable(2, 0.12):
             lab = _prompt_label()

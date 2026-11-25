@@ -67,6 +67,23 @@ def main() -> int:
         got2 = runner._is_station_select()
         check(got2 is False, f"普通局内帧 ⇒ False（实得 {got2}）")
 
+    # ---- 2.5) 视觉找「随意门」（远距离；近景靠 F 标签兜底）----
+    print("\n[2.5] 视觉找门（多尺度模板）")
+    cases = [
+        ("门在远处 ⇒ 命中", HERE / "fixtures_ui" / "random_door_far" / "frame.png", True),
+        ("刚打完战斗 ⇒ 无", HERE / "fixtures_ui" / "no_random_door" / "frame.png", False),
+        ("铸造广场 ⇒ 无", HERE / "fixtures" / "4k_plaza_q0" / "frame.png", False),
+    ]
+    for name, path, want in cases:
+        fi = cv2.imread(str(path))
+        if fi is None:
+            check(False, f"{name}（帧读取失败）")
+            continue
+        auto._set_screenshot_for_test(fi, pos=(0, 0))
+        got_box = runner._find_random_door_visual()
+        check((got_box is not None) == want, f"{name}: {got_box}")
+    check(runner.RANDOM_DOOR_SCORE <= 0.7, f"阈值 {runner.RANDOM_DOOR_SCORE} 合理（不太严）")
+
     # ---- 3) 站点选择动作序列：点卡 + 确定 ----
     print("\n[3] 站点选择动作序列（打桩）")
     clicks: list[tuple] = []
