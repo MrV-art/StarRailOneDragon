@@ -536,15 +536,23 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
                     _sweep_blocked += 1
                     log.info("前进受阻（第 %d 次，画面差 %.2f）", _sweep_blocked, _d)
                     if _sweep_blocked >= 2:
-                        log.info("连续受阻 ⇒ 松开 W 并转向约 35° 换条路")
+                        # 递进角度：死巷里 35° 往往不够，第 2/3 次加大到 ~70°/110°
+                        _ang = 0.24 if _sweep_blocked == 2 else (0.48 if _sweep_blocked == 3 else 0.75)
+                        log.info("连续受阻（已 %d 次）⇒ 松开 W 转向约 %.0f° 换条路",
+                                 _sweep_blocked, _ang / 0.24 * 35 if _ang > 0 else 0)
                         auto.press_key_up("w")
                         if sprint:
                             auto.press_key_up("shift")
-                        _turn_camera(0.24)
+                        _turn_camera(_ang)
                         time.sleep(0.3)
                         auto.press_key_down("w")
                         if sprint:
                             auto.press_key_down("shift")
+                        _sweep_blocked_total = locals().get("_sweep_blocked_total", 0) + 1
+                        if _sweep_blocked_total >= 6:
+                            log.warning("连续受阻 %d 次 ⇒ 放弃本段扫场（交给上层换策略）",
+                                        _sweep_blocked_total)
+                            return False
                         _sweep_blocked = 0
                         _sweep_prev = _screen_sig()
                 else:
@@ -942,6 +950,19 @@ def _dismiss_panels(self, max_seconds: float = 25.0) -> bool:
     return handled
 
 
+def _back_off_door(self, seconds: float = 4.0) -> None:
+    """进不去的门（多半是装饰门）：**转身 180° 再走开几秒**。
+
+    ★ 2026-11-25 19:5x 实机（debug/r2c_last.png）：角色贴着 ZZZ 装饰门一直顶门 ——
+      门签名 (755,600,820) 几分钟不变、扫场全在"受阻"，因为每次扫场又把它对准那扇门。
+      只转 120° 仍会在门附近打转；必须转身 + 走开，物理上离开那块地方。
+    """
+    log.info("转身离开 %r（约 180° + 走 %.0f 秒）", "装饰门", seconds)
+    _turn_camera(1.45)
+    time.sleep(0.3)
+    _walk(seconds, sprint=True, stop_on_enemy=False)
+
+
 def _approach_target(self, box_fn, max_seconds: float = 20.0, key0=None) -> bool:
     """**分段接近**目标：每轮重新瞄准 + 前进 0.5 秒 + 被挡转向绕障 + F 提示即按。
 
@@ -1119,8 +1140,9 @@ def _our_event_stage(self) -> None:
                 _note_door_try(fp)
                 if _walk_into_door(self, key0):
                     return
-                log.info("事件区：该门候选接近失败（多半是装饰门）⇒ 转开换方向（同一扇 120 秒内不再试）")
-                _turn_camera(1.1)
+                log.info("事件区：该门候选接近失败（多半是装饰门）⇒ **转身离开**"
+                         "（180° + 走 4 秒，避免顶着门原地耗）")
+                _back_off_door(self)
                 continue
             if door:
                 log.info("事件区：门候选在冷却中（签名=%r，同一扇 300 秒/任意门 30 秒）"
