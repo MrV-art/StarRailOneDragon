@@ -1089,16 +1089,20 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
             log.warning("%s", rep.text())
             _fsm.emit_stuck(rep)
             stuck_hits += 1
-            if stuck_hits >= 2:
-                log.warning("同一状态连续两次卡住 ⇒ 强制重置位置（续档重进）")
-                stuck_hits = 0
-                try:
-                    if self.process_re_enter():
-                        self.current_stage = ""
-                        last_key = None
-                        machine.update(_fsm.Obs(world=_fsm.WORLD_UNKNOWN, action="重进后重置"))
-                except Exception as exc:     # noqa: BLE001
-                    log.warning("重进失败：%s: %s", type(exc).__name__, exc)
+        elif machine.escalate(after=60.0):
+            # ★ 2026-11-25 12:15 实机：诊断只喊不做（stuck() 每段只报一次，永远凑不齐
+            #   "连续两次"）⇒ 报出后再等 60 秒仍没换状态，就**强制重置位置**。
+            log.warning("卡住已持续 %.0fs 且 60 秒内无任何状态变化 ⇒ 强制重置位置（续档重进）",
+                        machine.elapsed())
+            machine.ack_escalation()
+            stuck_hits = 0
+            try:
+                if self.process_re_enter():
+                    self.current_stage = ""
+                    last_key = None
+                    machine.update(_fsm.Obs(world=_fsm.WORLD_UNKNOWN, action="重进后重置"))
+            except Exception as exc:         # noqa: BLE001
+                log.warning("重进失败：%s: %s", type(exc).__name__, exc)
         elif rec:
             stuck_hits = 0
 

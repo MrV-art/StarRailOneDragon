@@ -163,6 +163,27 @@ def test_limits_are_per_state() -> None:
     check(m2.limits[fsm.TASK_HUNTING_DOOR] == 30.0, "可覆盖单个状态时限")
 
 
+def test_escalation() -> None:
+    print("\n[7] 升级动作：诊断报出后 60 秒仍无变化 ⇒ 该强制恢复")
+    clk = Clock()
+    m = fsm.Machine()
+    m.update(obs(clk, world=fsm.WORLD_IN_RUN, stage_key=("2", "13", "一", "铸造"),
+                 stage_text="(2/13)第一位面-铸造", door_ok=True, door_size=(596, 815)))
+    check(not m.escalate(now=clk.t + 100), "还没诊断过 ⇒ 不升级")
+    rep = m.stuck(now=clk.t + 160)
+    check(rep is not None, "先产出诊断")
+    check(not m.escalate(now=clk.t + 170), "刚报出 10 秒 ⇒ 还不升级（给恢复留时间）")
+    check(m.escalate(now=clk.t + 225), "报出后 65 秒仍无变化 ⇒ 升级（该重进）")
+    m.ack_escalation()
+    check(not m.escalate(now=clk.t + 300), "ack 之后不重复升级")
+    # 状态变化后：恢复诊断能力
+    clk.tick(10)
+    m.update(obs(clk, world=fsm.WORLD_IN_RUN, stage_key=("3", "13", "一", "事件"),
+                 stage_text="(3/13)第一位面-事件"))
+    check(m.stuck(now=clk.t + 200) is not None, "换状态后能再次诊断")
+    check(m.escalate(now=clk.t + 300), "也能再次升级")
+
+
 def main() -> int:
     print("=" * 66)
     print("M2 状态机离线自测（不需要游戏）")
@@ -173,6 +194,7 @@ def main() -> int:
     test_in_run_no_stage()
     test_fighting_stuck()
     test_limits_are_per_state()
+    test_escalation()
     print("\n" + "=" * 66)
     if FAILS:
         print(f"结果：FAIL（{len(FAILS)} 项）")

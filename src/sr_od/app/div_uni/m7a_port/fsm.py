@@ -230,6 +230,21 @@ class Machine:
             reasons=self.explain(obs),
         )
 
+    def escalate(self, after: float = 60.0, now: Optional[float] = None) -> bool:
+        """卡住诊断报出后，又过了 ``after`` 秒**状态仍没换** ⇒ 需要强制恢复。
+
+        ★ 2026-11-25 12:15 实机暴露的设计缺口：``stuck()`` 每段只报一次，
+          而主循环的升级逻辑要求"连续两次卡住" ⇒ 永远凑不齐 ⇒ 诊断只喊不做，
+          之后 8 分钟仍在"转 45° + 长距扫场"死循环（阶段一直 2/13）。
+        """
+        if self._stuck_reported_at is None:
+            return False
+        return ((now or time.monotonic()) - self._stuck_reported_at) >= after
+
+    def ack_escalation(self) -> None:
+        """升级动作执行完清标记：恢复后还能再诊断，也不会重复升级。"""
+        self._stuck_reported_at = None
+
     def explain(self, obs: Obs) -> list[str]:
         """按状态给"为什么不动"的候选原因（给人和给日志看的，不是自动决策）。"""
         out: list[str] = []
