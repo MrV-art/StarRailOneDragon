@@ -53,6 +53,10 @@ DOOR_F_TEMPLATE = "./assets/images/screen/divergent_universe/f.png"
 #: ⇒ ``_f_prompt()`` 永远不命中。这个是从 4K 归一化真帧（debug/prompthunt/h_00.png 的
 #: (1087,600)-(1107,627)）重切的模板，线上实测 0.984 命中、负例 ≤0.367。两个模板取或判定。
 DOOR_F_TEMPLATE_ALT = "./assets/images/screen/divergent_universe/f_4k.png"
+#: 「造物调试台 · 选择拟造物品」这类**右侧面板**的 ✕ 关闭按钮（2026-11-25 18:44 实机抠图）
+#: 实测区分度：面板帧 0.965~1.000 / 普通局内帧 0.252~0.363
+EVENT_CLOSE_TEMPLATE = "./assets/images/screen/divergent_universe/event_close.png"
+EVENT_CLOSE_CROP = ((1770, 5), (1920, 135))
 #: 下面两个裁剪照抄 M7A ``process_random_door`` 的同名局部变量（2026-11-24 09:25 读源码发现）：
 #: 我们此前用 F_CROP=(998,473,40,30) 去找这个 F 提示，位置完全不同 ⇒ **永远命中不了**，
 #: 于是"看到门却进不去"。正确位置在画面中下方偏右（y≈595~632）。
@@ -745,6 +749,40 @@ def _our_battle_stage(self):
         self.current_stage = ""
 
 
+def _event_close_pos():
+    """事件右侧面板的 ✕ 关闭按钮位置（找不到返回 None）。"""
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    return auto.find_element(EVENT_CLOSE_TEMPLATE, "image", 0.85, crop=EVENT_CLOSE_CROP)
+
+
+def _dismiss_event_panel(max_seconds: float = 8.0, max_clicks: int = 3) -> bool:
+    """关掉「造物调试台 · 选择拟造物品」这类**右侧面板**（右上角 ✕）。
+
+    ★ 2026-11-25 18:44 实机：``_approach_target`` 成功按 F 后弹出这个面板，
+      而 ``_dismiss_panels`` 不认识它 ⇒ 阶段行消失、界面 unknown、干等 6 分钟（12 分钟白跑）。
+      模板 ``event_close.png`` 从该帧抠出：面板帧 1.000 / 普通帧 ≤0.363。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    deadline = time.monotonic() + max_seconds
+    clicked = 0
+    while time.monotonic() < deadline:
+        pos = _event_close_pos()
+        if pos is None:
+            if clicked:
+                log.info("事件面板已关闭（关闭按钮消失，共点 %d 次）", clicked)
+            return True
+        clicked += 1
+        if clicked > max_clicks:
+            log.warning("事件面板点了 %d 次仍没关掉", max_clicks)
+            return False
+        log.info("看到事件面板的关闭按钮 @(%d,%d) ⇒ 点击（第 %d 次）", pos[0], pos[1], clicked)
+        auto.click_element_with_pos(pos)
+        time.sleep(1.2)
+    return _event_close_pos() is None
+
+
 def _dismiss_panels(self, max_seconds: float = 25.0) -> bool:
     """反复处理模态面板（选祝福/愿力满盈/选站点卡/点击空白处关闭…），直到没人接手。
 
@@ -928,6 +966,8 @@ def _our_event_stage(self) -> None:
                 return got[0] if got else None
 
             if _approach_target(self, _ev_box, max_seconds=18.0, key0=key0):
+                # ★ 交互后可能弹出右侧面板（造物调试台/选择拟造物品）⇒ 先按 ✕ 关掉
+                _dismiss_event_panel(max_seconds=8.0)
                 _dismiss_panels(self, max_seconds=20.0)
                 return
         else:
