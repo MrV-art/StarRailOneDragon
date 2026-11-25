@@ -915,6 +915,14 @@ def _our_battle_stage(self):
                 return
             before = _stage_text() or before
 
+    # ①.5 **没有敌人时先找出口**（2026-11-26 02:5x 实机：这轮没敌人 ⇒ 直接进网格巡逻，
+    #      而巡逻里的"补走 + 长距扫场"会先撞墙 100 秒。出口判据应该优先。）
+    if _find_random_door(self):
+        if _press_f_series(None):
+            log.info("已按 F 进入随意门 ⇒ 交给主循环处理「选择下一站」")
+            return
+        log.info("按 F 没进成 ⇒ 继续巡逻")
+
     # ② 主路径：网格巡逻（同时覆盖"找残余敌人 / 找门 / 找 F 交互"）
     if _explore_for_targets(self, max_seconds=90.0, leg_seconds=6.0):
         return
@@ -1208,14 +1216,14 @@ def _find_random_door(self, max_turns: int = 8, deg: float = 45.0) -> bool:
       F 提示的文字标签直接写着「随意门」。这比 YOLO 门框可靠得多
       （YOLO 会把装饰门/台座也框成门，我们为此浪费了数小时）。
     """
-    # ① 先远距离视觉找（F 标签在远处不出现）
-    box = _find_random_door_visual()
-    if box is not None:
-        _turn_to_door(self, box, max_steps=3)
-        return True
-
-    # ② 再环视读 F 标签（近距离兜底）
+    # ★ 2026-11-26 02:4x 实机修正：视觉匹配原来只在**当前朝向**试一次，
+    #   而门常在侧后方 ⇒ 必须**每个方向都试视觉**，再看 F 标签（近处兜底）。
     for i in range(max_turns):
+        box = _find_random_door_visual()
+        if box is not None:
+            log.info("第 %d/%d 个方向**视觉**命中随意门 ⇒ 转身对准", i + 1, max_turns)
+            _turn_to_door(self, box, max_steps=3)
+            return True
         if _f_prompt_stable(2, 0.12):
             lab = _prompt_label()
             if _is_random_door_label(lab):
