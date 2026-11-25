@@ -837,8 +837,12 @@ def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> boo
             if _press_f_series(None):
                 log.info("已按 F 进入随意门 ⇒ 交给主循环处理「选择下一站」")
                 return True
+        # 环视没找到 ⇒ 逐个门候选"走过去 + 标签确认"
+        if _try_door_candidates(self):
+            log.info("门候选尝试成功 ⇒ 交给主循环处理「选择下一站」")
+            return True
     except Exception as exc:                 # noqa: BLE001
-        log.warning("环视找随意门异常：%s: %s", type(exc).__name__, exc)
+        log.warning("找随意门/门候选异常：%s: %s", type(exc).__name__, exc)
 
     key0 = _stage_key()
 
@@ -921,7 +925,12 @@ def _our_battle_stage(self):
         if _press_f_series(None):
             log.info("已按 F 进入随意门 ⇒ 交给主循环处理「选择下一站」")
             return
-        log.info("按 F 没进成 ⇒ 继续巡逻")
+        log.info("按 F 没进成 ⇒ 继续逐候选尝试")
+
+    # ①.6 逐个门候选试（YOLO 候选 + F 标签确认；夜景区靠这条）
+    if _try_door_candidates(self):
+        log.info("门候选尝试成功 ⇒ 交给主循环处理「选择下一站」")
+        return
 
     # ② 主路径：网格巡逻（同时覆盖"找残余敌人 / 找门 / 找 F 交互"）
     if _explore_for_targets(self, max_seconds=90.0, leg_seconds=6.0):
@@ -1255,6 +1264,81 @@ def _pick_station(prefer: tuple[str, ...] = ("战斗", "精英", "商店")) -> b
     auto.click_element_with_pos(((x - 3, y - 3), (x + 3, y + 3)))
     time.sleep(1.5)
     return True
+
+
+def _approach_door_checked(self, box, key0=None, max_seconds: float = 20.0) -> bool:
+    """走向门候选，**按 F 之前先读标签确认是「随意门」**。
+
+    ★ 2026-11-26 03:1x：原来 ``_walk_into_door`` 见到 F 提示就按，结果在造物调试台/事件前
+      也按了（白白开面板）。这里把"按 F"这一步用标签闸住：
+        标签含「随意门」⇒ 按 F（成功返回 True）
+        标签是「造物调试台」/「事件」⇒ **不按**，直接返回 False（交给各自流程）
+        标签读不出 ⇒ 按一次兜底（沿用低频单次 + 冷却）
+    """
+    key0 = key0 if key0 is not None else _stage_key()
+
+    def advanced() -> bool:
+        k = _stage_key()
+        return k is not None and key0 is not None and k != key0
+
+    deadline = time.monotonic() + max_seconds
+    while time.monotonic() < deadline:
+        if _f_prompt_stable(2, 0.1):
+            lab = _prompt_label()
+            if _is_random_door_label(lab):
+                log.info("标签确认「%s」⇒ 按 F 进门", lab)
+                return _press_f_series(key0)
+            if _is_craft_device(lab):
+                log.info("标签是「%s」（台座）⇒ 不按", lab)
+                return False
+            if lab and ("事件" in lab):
+                log.info("标签是事件「%s」⇒ 不按（交给事件流程）", lab)
+                return False
+            log.info("标签读不出（%r）⇒ 按一次 F 兜底", lab)
+            return _press_f_series(key0)
+        b = _door_box(self) or box
+        if b is not None:
+            _turn_to_door(self, b, max_steps=1)
+        _walk(0.5, sprint=True, stop_on_enemy=False)
+        if advanced():
+            log.info("走向门候选途中阶段已推进")
+            return True
+    log.info("接近门候选 %.0f 秒未成功", max_seconds)
+    return advanced()
+
+
+def _try_door_candidates(self, max_tries: int = 4, max_seconds: float = 18.0) -> bool:
+    """**逐个门候选尝试**：走过去 → 标签确认「随意门」→ 按 F；否则后退 + 拉黑。
+
+    为夜景区那种"远处认不出门、但 YOLO 能给候选"的情况设计：
+    YOLO 的框可能套在装饰门/台座上，所以**最终判定一律用 F 提示标签**。
+    """
+    key0 = _stage_key()
+    for i in range(max_tries):
+        k = _stage_key()
+        if k is not None and key0 is not None and k != key0:
+            log.info("阶段已推进 ⇒ 门进对了")
+            return True
+        box = _door_box(self)
+        if box is None:
+            log.info("第 %d/%d 轮：视野里没有门候选 ⇒ 转 45° 再找", i + 1, max_tries)
+            _turn_camera(45.0 / 120.0)
+            time.sleep(0.25)
+            continue
+        if _ev_handled(box):
+            log.info("第 %d/%d 轮：这扇门候选试过了（拉黑中）⇒ 转开", i + 1, max_tries)
+            _turn_camera(45.0 / 120.0)
+            time.sleep(0.25)
+            continue
+        log.info("第 %d/%d 轮：走向门候选 %r", i + 1, max_tries, box)
+        _turn_to_door(self, box, max_steps=3)
+        ok = _approach_door_checked(self, box, key0, max_seconds=max_seconds)
+        if ok:
+            return True
+        # 没成：拉黑这扇，后退离开，避免每一轮都撞同一扇
+        _mark_ev(box)
+        _back_off_door(self, seconds=3.0)
+    return False
 
 
 def _back_off_door(self, seconds: float = 4.0) -> None:

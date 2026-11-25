@@ -117,6 +117,41 @@ def main() -> int:
     check(got_px[2] == int(120 * runner._REL_PX_PER_DEG),
           f"1.0 ⇒ 120° ⇒ {got_px[2]}px（标定 {runner._REL_PX_PER_DEG}px/度）")
 
+    # ---- 5) 门候选：标签闸住 F，并按候选拉黑 ----
+    print("\n[5] 门候选尝试（标签闸门 + 拉黑）")
+    saved = {n: getattr(runner, n) for n in (
+        "_door_box", "_turn_to_door", "_walk", "_f_prompt_stable", "_prompt_label",
+        "_press_f_series", "_ev_handled", "_mark_ev", "_back_off_door", "_stage_key",
+        "_turn_camera")}
+    try:
+        for label_text, want_ok, want_press in (("随意门", True, 1), ("造物调试台", False, 0)):
+            st = {"press": 0, "mark": 0, "backoff": 0}
+            runner._door_box = lambda _s: ((800, 300), (960, 600))
+            runner._turn_to_door = lambda *a, **k: None
+            runner._walk = lambda *a, **k: False
+            runner._f_prompt_stable = lambda *a, **k: True
+            runner._prompt_label = lambda t=label_text: t
+            runner._press_f_series = lambda *a, **k: (st.__setitem__("press", st["press"] + 1) or want_ok)
+            runner._ev_handled = lambda b: False
+            runner._mark_ev = lambda b: st.__setitem__("mark", st["mark"] + 1)
+            runner._back_off_door = lambda *a, **k: st.__setitem__("backoff", st["backoff"] + 1)
+            runner._stage_key = lambda: ("3", "13", "一", "战斗")
+            runner._turn_camera = lambda *a, **k: None
+
+            class _F:
+                detect_events = staticmethod(lambda: [])
+
+            got = runner._try_door_candidates(_F(), max_tries=1, max_seconds=1.0)
+            check(got is want_ok, f"标签「{label_text}」⇒ 结果 {got}（期望 {want_ok}）")
+            check(st["press"] == want_press,
+                  f"标签「{label_text}」⇒ 按 F {st['press']} 次（期望 {want_press}）")
+            if not want_ok:
+                check(st["mark"] >= 1, f"标签「{label_text}」⇒ 已拉黑该候选")
+                check(st["backoff"] >= 1, f"标签「{label_text}」⇒ 已后退离开")
+    finally:
+        for n, v in saved.items():
+            setattr(runner, n, v)
+
     print("\n" + "=" * 66)
     if FAILS:
         print(f"结果：FAIL（{len(FAILS)} 项）")
