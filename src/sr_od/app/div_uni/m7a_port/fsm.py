@@ -150,6 +150,7 @@ class Machine:
         self.stage_key: Optional[tuple] = None
         self.since = time.monotonic()
         self.transitions: list[dict] = []
+        self.recoveries = 0        # 强制恢复次数（诊断用）
         self._stuck_reported_at: Optional[float] = None
         self._last_obs: Optional[Obs] = None
 
@@ -244,6 +245,18 @@ class Machine:
     def ack_escalation(self) -> None:
         """升级动作执行完清标记：恢复后还能再诊断，也不会重复升级。"""
         self._stuck_reported_at = None
+
+    def restart_clock(self, now: Optional[float] = None) -> None:
+        """强制恢复动作执行后**重新计时**（无论恢复是否成功）。
+
+        ★ 2026-11-25 12:23 实机：`_our_re_enter()` 结尾是 ``return self.has_stage_changed()``，
+          重进到**同一区域**时阶段没变 ⇒ 返回 False ⇒ 升级块被 if 挡住 ⇒ 计时器没重置 ⇒
+          下一次 tick 立刻又报一次卡住（412s），形成"报了→重进→立刻再报"的噪音。
+          恢复动作本身就是一次进度尝试，必须重置计时。
+        """
+        self.since = now or time.monotonic()
+        self._stuck_reported_at = None
+        self.recoveries += 1
 
     def explain(self, obs: Obs) -> list[str]:
         """按状态给"为什么不动"的候选原因（给人和给日志看的，不是自动决策）。"""

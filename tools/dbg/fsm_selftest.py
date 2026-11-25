@@ -184,6 +184,29 @@ def test_escalation() -> None:
     check(m.escalate(now=clk.t + 300), "也能再次升级")
 
 
+def test_restart_clock() -> None:
+    print("\n[8] 强制恢复后重新计时（避免「报了→重进→立刻再报」）")
+    clk = Clock()
+    m = fsm.Machine()
+    m.update(obs(clk, world=fsm.WORLD_IN_RUN, stage_key=("2", "13", "一", "铸造"),
+                 stage_text="(2/13)第一位面-铸造", door_ok=True))
+    check(m.stuck(now=clk.t + 160) is not None, "先报一次卡住")
+    check(m.escalate(now=clk.t + 230), "60 秒后该升级（此时还没 ack）")
+    m.ack_escalation()                     # 升级动作执行后清标记（真实流程：escalate → ack）
+    m.restart_clock(now=clk.t + 231)
+    check(m.stuck(now=clk.t + 240) is None, "重新计时后 10 秒内不再报（关键：不能立刻重复）")
+    check(m.recoveries == 1, f"恢复次数计数正确（{m.recoveries}）")
+    check(m.stuck(now=clk.t + 231 + 160) is not None, "再过 150 秒才再报")
+    # 同一 obs 重新喂也不该重置计时（只有 restart_clock / 状态变化才重置）
+    m2 = fsm.Machine()
+    m2.update(obs(clk, world=fsm.WORLD_IN_RUN, stage_key=("2", "13", "一", "铸造"),
+                  stage_text="(2/13)第一位面-铸造"))
+    t0 = m2.since
+    m2.update(obs(clk, world=fsm.WORLD_IN_RUN, stage_key=("2", "13", "一", "铸造"),
+                  stage_text="(2/13)第一位面-铸造"))
+    check(m2.since == t0, "喂相同观测不会重置计时（否则永远报不出来）")
+
+
 def main() -> int:
     print("=" * 66)
     print("M2 状态机离线自测（不需要游戏）")
@@ -195,6 +218,7 @@ def main() -> int:
     test_fighting_stuck()
     test_limits_are_per_state()
     test_escalation()
+    test_restart_clock()
     print("\n" + "=" * 66)
     if FAILS:
         print(f"结果：FAIL（{len(FAILS)} 项）")

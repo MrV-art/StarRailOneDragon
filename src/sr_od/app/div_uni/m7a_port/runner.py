@@ -1096,13 +1096,19 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
                         machine.elapsed())
             machine.ack_escalation()
             stuck_hits = 0
+            # ★ 2026-11-25 12:23：`process_re_enter()` 的返回值是 has_stage_changed()，
+            #   重进到同一区域时为 False —— 不能因此跳过"重新计时"，否则下一 tick 立刻又报警。
+            re_ok = False
             try:
-                if self.process_re_enter():
-                    self.current_stage = ""
-                    last_key = None
-                    machine.update(_fsm.Obs(world=_fsm.WORLD_UNKNOWN, action="重进后重置"))
+                re_ok = bool(self.process_re_enter())
             except Exception as exc:         # noqa: BLE001
                 log.warning("重进失败：%s: %s", type(exc).__name__, exc)
+            finally:
+                log.info("重置位置结果：%r（无论成败都重新计时）", re_ok)
+                self.current_stage = ""
+                last_key = None
+                machine.restart_clock()
+                machine.update(_fsm.Obs(world=_fsm.WORLD_UNKNOWN, action="重进后重置"))
         elif rec:
             stuck_hits = 0
 
