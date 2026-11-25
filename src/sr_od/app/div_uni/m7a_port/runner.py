@@ -490,6 +490,27 @@ def _f_prompt_stable(checks: int = 3, interval: float = 0.25) -> bool:
     return hits >= max(1, checks - 1)
 
 
+def _strafe_step(seconds: float = 1.4, direction: str = "d") -> None:
+    """按住 W 的同时按 A/D **侧移**（沿障碍物滑行），不转镜头。
+
+    ★ 2026-11-25 20:2x 实机 + fixture(h00) 定位：铸造区的出口是**台阶上方平台**上的那扇
+      紫门（ZZZ 标记），角色从广场直线冲过去只会撞在楼梯/栏杆侧面 ⇒ 一直"受阻"。
+      侧移是沿墙/沿梯滑行的标准做法，比原地乱转有效。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    try:
+        auto.press_key_down("w")
+        auto.press_key_down(direction)
+        time.sleep(seconds)
+    finally:
+        try:
+            auto.press_key_up(direction)
+            auto.press_key_up("w")
+        except Exception:                    # noqa: BLE001
+            pass
+
+
 def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True) -> bool:
     """按住 W 连续前进，期间**高频轮询 F 提示**；出现就按 F，阶段变化即成功。
 
@@ -539,20 +560,40 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
                     _sweep_blocked += 1
                     log.info("前进受阻（第 %d 次，画面差 %.2f）", _sweep_blocked, _d)
                     if _sweep_blocked >= 3:
-                        # 递进角度：死巷里 35° 往往不够，第 2/3 次加大到 ~70°/110°
-                        _ang = 0.24 if _sweep_blocked == 3 else (0.48 if _sweep_blocked == 4 else 0.75)
-                        log.info("连续受阻（已 %d 次）⇒ 松开 W 转向约 %.0f° 换条路",
-                                 _sweep_blocked, _ang / 0.24 * 35 if _ang > 0 else 0)
-                        auto.press_key_up("w")
-                        if sprint:
-                            auto.press_key_up("shift")
-                        _turn_camera(_ang)
-                        time.sleep(0.3)
-                        auto.press_key_down("w")
-                        if sprint:
-                            auto.press_key_down("shift")
+                        # ★ 2026-11-25 20:2x：先试**侧移沿墙滑行**（楼梯/栏杆场景直线必被挡），
+                        #   侧移左右各一次都无效才转向。
+                        if _sweep_blocked == 3:
+                            log.info("连续受阻 ⇒ 先向右侧移 1.4 秒（沿障碍滑行）")
+                            auto.press_key_up("w")
+                            if sprint:
+                                auto.press_key_up("shift")
+                            _strafe_step(1.4, "d")
+                            auto.press_key_down("w")
+                            if sprint:
+                                auto.press_key_down("shift")
+                        elif _sweep_blocked == 4:
+                            log.info("仍受阻 ⇒ 向左侧移 1.4 秒")
+                            auto.press_key_up("w")
+                            if sprint:
+                                auto.press_key_up("shift")
+                            _strafe_step(1.4, "a")
+                            auto.press_key_down("w")
+                            if sprint:
+                                auto.press_key_down("shift")
+                        else:
+                            _ang = 0.24 if _sweep_blocked == 5 else (0.48 if _sweep_blocked == 6 else 0.75)
+                            log.info("侧移无效（第 %d 次）⇒ 松开 W 转向约 %.0f°",
+                                     _sweep_blocked, _ang / 0.24 * 35)
+                            auto.press_key_up("w")
+                            if sprint:
+                                auto.press_key_up("shift")
+                            _turn_camera(_ang)
+                            time.sleep(0.3)
+                            auto.press_key_down("w")
+                            if sprint:
+                                auto.press_key_down("shift")
                         _sweep_blocked_total = locals().get("_sweep_blocked_total", 0) + 1
-                        if _sweep_blocked_total >= 6:
+                        if _sweep_blocked_total >= 9:
                             log.warning("连续受阻 %d 次 ⇒ 放弃本段扫场（交给上层换策略）",
                                         _sweep_blocked_total)
                             return False
