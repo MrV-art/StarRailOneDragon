@@ -85,6 +85,13 @@ def ensure_ready(controller, *, enter_run: bool = True, retries: int = 2) -> boo
     宁可多花 60 秒确认，也别在错的地方启动 loop —— loop 在错界面会静默空转，
     看起来像"卡死"，非常耗排查时间。
     """
+    # ★ 2026-11-25 19:2x 实机：上一次运行崩在"点关闭按钮"那一刻，游戏被留在造物调试台面板里
+    #   ⇒ ESC 退不出去 ⇒ ensure_ready 连试 3 次全失败（每次 ~2 分钟）。入口前先尝试关面板。
+    try:
+        _dismiss_event_panel(max_seconds=3.0)
+    except Exception:                    # noqa: BLE001
+        pass
+
     from sr_od.app.div_uni.m7a_compat import screen
 
     for _ in range(30):
