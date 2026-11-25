@@ -1603,6 +1603,7 @@ def _explore_for_targets(self, max_seconds: float = 150.0, leg_seconds: float = 
     key0 = _stage_key()
     started = time.monotonic()
     turn_dir = 1.0
+    _visual_next = time.monotonic() + 2.0      # 视觉找门的节流（每 ~2 秒一次）
 
     def advanced() -> bool:
         k = _stage_key()
@@ -1628,6 +1629,20 @@ def _explore_for_targets(self, max_seconds: float = 150.0, leg_seconds: float = 
                 if _dismiss_panels(self, max_seconds=3.0):
                     log.info("巡逻中处理了模态面板 ⇒ 回主循环重新判定")
                     return True
+                # ★ 2026-11-26 03:2x：巡逻中**每 ~2 秒**做一次视觉找门。
+                #   夜景区 F 提示要很近才亮，只靠"看到 F"永远发现不了远处的门。
+                if time.monotonic() >= _visual_next:
+                    _visual_next = time.monotonic() + 2.0
+                    vbox = _find_random_door_visual()
+                    if vbox is not None:
+                        auto.press_key_up("w")
+                        auto.press_key_up("shift")
+                        log.info("巡逻中**视觉**找到「随意门」⇒ 转向接近")
+                        _turn_to_door(self, vbox, max_steps=3)
+                        if _approach_door_checked(self, vbox, key0, max_seconds=15.0):
+                            return True
+                        auto.press_key_down("w")
+                        auto.press_key_down("shift")
                 if advanced():
                     log.info("巡逻中阶段已推进：%r → %r", key0, _stage_text())
                     return True
@@ -1641,20 +1656,19 @@ def _explore_for_targets(self, max_seconds: float = 150.0, leg_seconds: float = 
                     auto.press_key_down("shift")
                     continue
                 box = _door_box(self)
-                if box:
-                    # ★ 2026-11-24 23:34 实机取证（debug/door_now_box.png）：YOLO 把
-                    #   **场景装饰门**也当随意门（606x817 的大框，角色走到跟前也没有 F 提示），
-                    #   于是每次巡逻都被它引过去白跑 25 秒。真出口只认 F 提示/门图标。
-                    if not (f_prompt() or _door_icon()):
-                        box = None
-                if box:
+                if box and not _ev_handled(box):
+                    # ★ 2026-11-26 03:2x 修正：原来要求"看到门的同时就有 F/门图标"，
+                    #   夜里离门远时 F 还没亮 ⇒ 永远进不去。改成**走过去 + 标签确认**：
+                    #   接近过程中只有在标签读到「随意门」时才按 F；读出来不是就拉黑。
                     auto.press_key_up("w")
                     auto.press_key_up("shift")
                     (x1, _y1), (x2, _y2) = box
-                    cx = (x1 + x2) // 2
-                    log.info("巡逻中看到门（cx=%d，且有 F/门图标）⇒ 对齐并进入", cx)
-                    if _walk_into_door(self, key0):
+                    log.info("巡逻中看到门候选（cx=%d）⇒ 标签确认式接近", (x1 + x2) // 2)
+                    _turn_to_door(self, box, max_steps=2)
+                    if _approach_door_checked(self, box, key0, max_seconds=12.0):
                         return True
+                    _mark_ev(box)
+                    log.info("该候选不是「随意门」⇒ 拉黑，继续巡逻")
                     auto.press_key_down("w")
                     auto.press_key_down("shift")
                     continue
