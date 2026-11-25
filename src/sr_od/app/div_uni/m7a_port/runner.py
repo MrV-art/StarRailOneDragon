@@ -610,6 +610,11 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
                         log.info("F 提示来自已处理过的交互目标 ⇒ 不按，继续前进")
                         time.sleep(1.0)
                         continue
+                    _lab = _prompt_label()
+                    if _is_craft_device(_lab):
+                        log.info("F 提示来自「%s」（加权奇物台座）⇒ 不按，继续找事件/出口", _lab)
+                        time.sleep(1.0)
+                        continue
                     auto.press_key_up("w")
                     if sprint:
                         auto.press_key_up("shift")
@@ -878,6 +883,31 @@ def _our_battle_stage(self):
     if self.process_re_enter():
         log.info("重进成功 ⇒ 清空 current_stage 让主循环重新处理")
         self.current_stage = ""
+
+
+#: F 提示右侧的**文字标签**区域（比例）。实测 (0.50, 0.55, 0.22, 0.06) 能读出「造物调试台」。
+PROMPT_LABEL_CROP = (0.50, 0.55, 0.22, 0.06)
+
+
+def _prompt_label() -> str:
+    """读 F 提示旁边的文字标签：区分「造物调试台」（台座）与「事件」（金框事件）等。"""
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    try:
+        return (auto.get_single_line_text(crop=PROMPT_LABEL_CROP, max_retries=1) or "").strip()
+    except Exception:                        # noqa: BLE001
+        return ""
+
+
+def _is_craft_device(label: str) -> bool:
+    """标签是不是「造物调试台」（加权奇物台座）。
+
+    ★ 2026-11-26 01:2x 作者指出：图片里那个**金框「F 事件」还没被互动**。
+      实测按 F 触发的是旁边的造物调试台（弹出"选择加权奇物"面板），
+      关掉面板对推进毫无帮助 ⇒ 见到"调试台"标签就不按，优先去找「事件」。
+    """
+    lab = label or ""
+    return ("调试台" in lab) or ("加权奇物" in lab)
 
 
 #: 交互目标签名容差与"已处理"冷却（同一台造物调试台会一直显示 F，处理过就别再按）
@@ -1167,9 +1197,18 @@ def _our_event_stage(self) -> None:
         box = None
         if evs:
             for cand in evs:
-                if not _ev_handled(cand):
-                    box = cand
-                    break
+                if _ev_handled(cand):
+                    continue
+                # ★ 造物调试台的框和事件框会被同一个模型检出；用 F 标签区分：
+                #   先把镜头对准候选，再读标签，"调试台"就直接登记掉、不再理它。
+                _turn_to_door(self, cand, max_steps=1)
+                _lab = _prompt_label()
+                if _is_craft_device(_lab):
+                    log.info("事件框 %r 其实是「%s」⇒ 登记并跳过（只做事件/出口）", cand, _lab)
+                    _mark_ev(cand)
+                    continue
+                box = cand
+                break
             if box is None:
                 log.info("事件框都处理过了（%d 个，%.0f 秒内不再按）⇒ 转开找别的",
                          len(evs), EV_COOLDOWN)
