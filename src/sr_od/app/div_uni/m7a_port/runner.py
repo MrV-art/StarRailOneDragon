@@ -508,7 +508,10 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
         return k is not None and key0 is not None and k != key0
 
     def f_prompt() -> bool:
-        return auto.find_element(DOOR_F_TEMPLATE, "image", 0.9, crop=DOOR_F_CROP) is not None
+        # ★ 2026-11-25 19:4x：原来只查旧模板 DOOR_F_TEMPLATE —— 它在本机 4K 归一化帧上只有
+        #   0.888（阈值 0.9）⇒ 这里永远"看不到 F 提示"（长距扫场 20 秒从未命中就是这么来的）。
+        #   改用 _f_prompt()（新旧模板取或，M1 回归 13/13 验证）。
+        return _f_prompt()
 
     log.info("连续前进 %.0f 秒，其间轮询 F 提示（不依赖门框）", max_seconds)
     auto.press_key_down("w")
@@ -604,8 +607,10 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
         return k is not None and key0 is not None and k != key0
 
     def f_prompt() -> bool:
-        # ★ 用 M7A 的 f.png + DOOR_F_CROP（画面中下方），不是 share/base/F.png
-        return auto.find_element(DOOR_F_TEMPLATE, "image", 0.9, crop=DOOR_F_CROP) is not None
+        # ★ 2026-11-25 19:4x：原来只查旧模板 DOOR_F_TEMPLATE —— 它在本机 4K 归一化帧上只有
+        #   0.888（阈值 0.9）⇒ 这里永远"看不到 F 提示"（长距扫场 20 秒从未命中就是这么来的）。
+        #   改用 _f_prompt()（新旧模板取或，M1 回归 13/13 验证）。
+        return _f_prompt()
 
     def door_icon() -> bool:
         return auto.find_element(DOOR_TEMPLATE, "image", 0.9, crop=DOOR_ICON_CROP) is not None
@@ -1127,7 +1132,10 @@ def _explore_for_targets(self, max_seconds: float = 150.0, leg_seconds: float = 
         return k is not None and key0 is not None and k != key0
 
     def f_prompt() -> bool:
-        return auto.find_element(DOOR_F_TEMPLATE, "image", 0.9, crop=DOOR_F_CROP) is not None
+        # ★ 2026-11-25 19:4x：原来只查旧模板 DOOR_F_TEMPLATE —— 它在本机 4K 归一化帧上只有
+        #   0.888（阈值 0.9）⇒ 这里永远"看不到 F 提示"（长距扫场 20 秒从未命中就是这么来的）。
+        #   改用 _f_prompt()（新旧模板取或，M1 回归 13/13 验证）。
+        return _f_prompt()
 
     legs = 0
     while time.monotonic() - started < max_seconds:
