@@ -88,23 +88,53 @@ def main() -> int:
     check(calls["sweep"] == 1, f"3 轮都没成才长距扫场（实得 {calls['sweep']} 次）")
     check(calls["walk_f"] == 0, f"没有事件框时不该盲走查 F（实得 {calls['walk_f']} 次）")
 
-    # 冷却：紧接着再跑一次，30 秒内不应再接近同一门候选
-    du2 = FakeDU()
-    du2._door_try_at = time.monotonic()      # 刚试过
-    calls2 = dict.fromkeys(calls, 0)
-    orig2 = {n: getattr(runner, n) for n in ("_walk_into_door", "_turn_camera", "_long_sweep")}
-    runner._walk_into_door = lambda _self, _k: (calls2.__setitem__("walk_into_door",
-                                                                  calls2["walk_into_door"] + 1) or False)
-    runner._turn_camera = lambda dx: calls2.__setitem__("turn", calls2["turn"] + 1)
-    runner._long_sweep = lambda _self, **kw: (calls2.__setitem__("sweep", calls2["sweep"] + 1) or False)
-    try:
-        runner._our_event_stage(du2)
-    finally:
-        for n, f in orig2.items():
-            setattr(runner, n, f)
-    print(f"  冷却期调用统计: {calls2}")
-    check(calls2["walk_into_door"] == 0, "冷却期内不再冲同一扇门候选（30 秒节流）")
-    check(calls2["turn"] >= 3, f"冷却期改为转方向找别的（转 {calls2['turn']} 次）")
+    # ---- 冷却语义（按门指纹）：同一扇 120 秒 / 任意门 30 秒 ----
+    FP = (int((800 + 964) // 2 // 60), int((964 - 800) // 60), int((514 - 300) // 60))
+    print(f"  门指纹 = {FP}")
+
+    def run_once(du_obj, label):
+        c = {"walk_into_door": 0}
+        keep_w = runner._walk_into_door
+        keep_b = runner._door_box
+        keep_t = runner._turn_camera
+        keep_s = runner._long_sweep
+        runner._walk_into_door = lambda _s, _k: (c.__setitem__("walk_into_door",
+                                                              c["walk_into_door"] + 1) or False)
+        # 假 DU 没有 detect_random_door ⇒ 必须打桩门框，否则真实 _door_box 抛异常返回 None
+        runner._door_box = lambda _s: ((800, 300), (964, 514))
+        runner._turn_camera = lambda dx: None
+        runner._long_sweep = lambda _s, **kw: False
+        try:
+            runner._our_event_stage(du_obj)
+        finally:
+            runner._walk_into_door = keep_w
+            runner._door_box = keep_b
+            runner._turn_camera = keep_t
+            runner._long_sweep = keep_s
+        print(f"  {label}: 接近次数={c['walk_into_door']}")
+        return c["walk_into_door"]
+
+    class DU2:
+        def detect_events(self):
+            return []
+
+    # (a) 同一扇门刚试过（指纹记录里有） ⇒ 不试
+    a = DU2()
+    a._door_try_at = time.monotonic() - 40
+    a._door_bl = {FP: time.monotonic()}
+    check(run_once(a, "(a) 同一扇门 120s 冷却") == 0, "同一扇门在 120 秒内不再冲")
+
+    # (b) 换了一扇门（指纹空），且离上次尝试超过 30 秒 ⇒ 应该试
+    b = DU2()
+    b._door_try_at = time.monotonic() - 40
+    b._door_bl = {}
+    check(run_once(b, "(b) 新门 + 30s 已过") == 1, "换掉门后可再次尝试")
+
+    # (c) 任意门 30 秒节流：刚试过别的门 ⇒ 也不试
+    c = DU2()
+    c._door_try_at = time.monotonic() - 5
+    c._door_bl = {}
+    check(run_once(c, "(c) 任意门 30s 节流") == 0, "刚试过任意门，30 秒内不再试")
 
     print("\n" + "=" * 66)
     if FAILS:

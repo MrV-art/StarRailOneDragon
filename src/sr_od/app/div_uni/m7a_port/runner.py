@@ -798,12 +798,31 @@ def _our_event_stage(self) -> None:
     """
     key0 = _stage_key()
 
-    def _door_cooldown_ready() -> bool:
-        last = float(getattr(self, "_door_try_at", 0.0) or 0.0)
-        return (time.monotonic() - last) > 30.0
+    def _door_fp(box):
+        """门**指纹**：按 60px 分桶的 (中心x, 宽, 高)。
 
-    def _note_door_try() -> None:
+        ★ 2026-11-25 13:35 实机：冷却按"时间"而非"哪扇门" ⇒ 30 秒后又回去冲**同一扇**装饰门
+          （三次尝试的框都是 cx≈760、约 600×830，尺寸几乎不变，说明就是同一个目标）。
+          改成按指纹冷却，同一扇门 120 秒内不再试。
+        """
+        (x1, y1), (x2, y2) = box
+        return (int(((x1 + x2) // 2) // 60), int((x2 - x1) // 60), int((y2 - y1) // 60))
+
+    def _door_cooldown_ready(fp) -> bool:
+        bl = getattr(self, "_door_bl", None)
+        if bl is None:
+            self._door_bl = {}
+            bl = self._door_bl
+        last = bl.get(fp, 0.0)
+        # 同一扇：120 秒；任何门：30 秒（避免高频往返）
+        return (time.monotonic() - last) > 120.0 and (
+            time.monotonic() - float(getattr(self, "_door_try_at", 0.0) or 0.0) > 30.0)
+
+    def _note_door_try(fp) -> None:
         self._door_try_at = time.monotonic()
+        if getattr(self, "_door_bl", None) is None:
+            self._door_bl = {}
+        self._door_bl[fp] = time.monotonic()
 
     for attempt in range(1, 4):
         log.info("事件区处理 第 %d/3 轮（阶段=%r）", attempt, key0)
@@ -823,18 +842,19 @@ def _our_event_stage(self) -> None:
         else:
             # ② 没事件框：把门候选当作"可能的事件/出口"去试
             door = _door_box(self)
-            if door and _door_cooldown_ready():
+            fp = _door_fp(door) if door else None
+            if door and _door_cooldown_ready(fp):
                 (dx1, dy1), (dx2, dy2) = door
-                log.info("事件区：没看到事件框，但看到门候选（cx=%d，%dx%d）⇒ 尝试接近"
-                         "（F 提示为闸门）", (dx1 + dx2) // 2, dx2 - dx1, dy2 - dy1)
-                _note_door_try()
+                log.info("事件区：没看到事件框，但看到门候选（cx=%d，%dx%d，指纹=%r）⇒ 尝试接近"
+                         "（F 提示为闸门）", (dx1 + dx2) // 2, dx2 - dx1, dy2 - dy1, fp)
+                _note_door_try(fp)
                 if _walk_into_door(self, key0):
                     return
-                log.info("事件区：该门候选接近失败（多半是装饰门）⇒ 转开换方向（30 秒内不再试）")
-                _turn_camera(0.9)
+                log.info("事件区：该门候选接近失败（多半是装饰门）⇒ 转开换方向（同一扇 120 秒内不再试）")
+                _turn_camera(1.1)
                 continue
             if door:
-                log.info("事件区：门候选在冷却中（30 秒内试过）⇒ 转 45° 找别的方向")
+                log.info("事件区：门候选在冷却中（指纹=%r，同一扇 120 秒）⇒ 转 45° 找别的方向", fp)
             else:
                 log.info("事件区：没看到事件框/门候选 ⇒ 转 45° 再找")
             _turn_camera(0.32)
