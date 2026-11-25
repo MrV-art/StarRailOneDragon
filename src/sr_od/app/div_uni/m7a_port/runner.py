@@ -783,38 +783,64 @@ def _dismiss_panels(self, max_seconds: float = 25.0) -> bool:
 def _our_event_stage(self) -> None:
     """事件/铸造/异常区处理（替换 upstream 的 ``process_event_stage``）。
 
-    ★ 2026-11-24 23:52 实机取证（debug/prompthunt/h_00.png）：
-      走到事件框前时 **F 提示确实出现，f.png 命中 0.944**（阈值 0.9 够用），
-      但我们走过头之后提示就消失（0.31）。upstream 的 "事件面积增长 + 2 秒窗口" 判定太慢，
-      经常在窗口里既没检出 F、面积也没长 ⇒ 误判"可破坏物遮挡" ⇒ 一直攻击、直到超时。
+    ★ 2026-11-24 23:52 取证：走到事件框前时 F 提示确实出现（f.png 命中 0.944），
+      走过头就消失（0.31）。upstream 的"面积增长 + 2 秒窗口"判定太慢 ⇒ 误判"可破坏物遮挡"。
 
-    我们这版就三件事：
-      ① **边走边高频查 F**（`_walk_until_f_or_stage`，0.2 秒一次）——一命中立刻按 F；
-      ② 按完顺手处理模态面板（事件界面/选祝福等）；
-      ③ 几次都不成就长距扫场，不再无限攻击。
+    ★ 2026-11-25 12:00~12:35 三轮实机暴露：铸造区 ``detect_events()`` **完全看不到**
+      「造物调试台」这个交互对象，于是每轮都是"看事件框→没有→转 45°→长距扫场"，
+      12 分钟原地打转。但同一画面里 YOLO **能看到门候选**（596×815 的装饰门）。
+
+    M3-A（2026-11-25 13:3x）：把"门候选"也用起来 ——
+      ① 看到事件框 ⇒ 瞄准 + 边走边查 F（原有逻辑）；
+      ② 没事件框但看到门候选 ⇒ **真的去接近它**（``_walk_into_door``，F 提示仍是唯一闸门）；
+         接近失败 ⇒ 判定"多半是装饰门"，转开换方向，并进入 **30 秒冷却**，避免反复冲同一扇；
+      ③ 都没有 ⇒ 转 45° 继续找；3 轮不成长距扫场。
     """
     key0 = _stage_key()
+
+    def _door_cooldown_ready() -> bool:
+        last = float(getattr(self, "_door_try_at", 0.0) or 0.0)
+        return (time.monotonic() - last) > 30.0
+
+    def _note_door_try() -> None:
+        self._door_try_at = time.monotonic()
+
     for attempt in range(1, 4):
         log.info("事件区处理 第 %d/3 轮（阶段=%r）", attempt, key0)
-        # ★ 先**瞄准事件框**再走（23:52 取证：瞄准后走过去时 F 提示 0.944 出现；
-        #   而盲走 14 秒×3 轮 + 长距扫场都没命中过）
         try:
             evs = self.detect_events()
         except Exception:                 # noqa: BLE001
             evs = None
+
         if evs:
             box = evs[0]
             (bx1, _by1), (bx2, _by2) = box
             log.info("看到事件框 %r（cx=%d）⇒ 先转镜头瞄准", box, (bx1 + bx2) // 2)
             _turn_to_door(self, box, max_steps=3)
+            if _walk_until_f_or_stage(self, max_seconds=14.0):
+                _dismiss_panels(self, max_seconds=20.0)
+                return
         else:
-            log.info("没看到事件框 ⇒ 转 45° 再找")
+            # ② 没事件框：把门候选当作"可能的事件/出口"去试
+            door = _door_box(self)
+            if door and _door_cooldown_ready():
+                (dx1, dy1), (dx2, dy2) = door
+                log.info("事件区：没看到事件框，但看到门候选（cx=%d，%dx%d）⇒ 尝试接近"
+                         "（F 提示为闸门）", (dx1 + dx2) // 2, dx2 - dx1, dy2 - dy1)
+                _note_door_try()
+                if _walk_into_door(self, key0):
+                    return
+                log.info("事件区：该门候选接近失败（多半是装饰门）⇒ 转开换方向（30 秒内不再试）")
+                _turn_camera(0.9)
+                continue
+            if door:
+                log.info("事件区：门候选在冷却中（30 秒内试过）⇒ 转 45° 找别的方向")
+            else:
+                log.info("事件区：没看到事件框/门候选 ⇒ 转 45° 再找")
             _turn_camera(0.32)
             time.sleep(0.3)
             continue
-        if _walk_until_f_or_stage(self, max_seconds=14.0):
-            _dismiss_panels(self, max_seconds=20.0)
-            return
+
         if _dismiss_panels(self, max_seconds=8.0):
             return
         k = _stage_key()
@@ -824,7 +850,6 @@ def _our_event_stage(self) -> None:
         time.sleep(0.3)
     log.warning("事件区 3 轮未成 ⇒ 长距扫场")
     _long_sweep(self, seconds_per_dir=20.0, directions=3)
-
 
 def _long_sweep(self, seconds_per_dir: float = 25.0, directions: int = 4) -> bool:
     """长距离扫场：每个方向**连续走 25 秒**（期间轮询 F），四方向覆盖大区域。
