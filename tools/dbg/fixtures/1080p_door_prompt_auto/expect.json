@@ -1,0 +1,17 @@
+{
+  "name": "1080p_door_prompt_auto",
+  "source": "1080p",
+  "note": "目视核对：1080p 原生渲染，画面中下方蓝色 F 图标 + 「造物调试台」交互标签；实测旧模板 0.9406 / 新模板 0.9367 双双命中 ⇒ 印证「1080p 下旧模板够用、4K 归一化帧才掉到 0.888」的诊断",
+  "verify": "visual",
+  "expect": {
+    "stage_ok": true,
+    "stage_contains": "铸造",
+    "door_ok": true,
+    "f_prompt": true,
+    "f_score_min": 0.95,
+    "door_icon": false,
+    "enemy": false,
+    "door_size_min": 89,
+    "door_size_max": 310
+  }
+}

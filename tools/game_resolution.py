@@ -119,16 +119,31 @@ def main() -> int:
         print("✗ 读不到当前值，不敢覆盖（避免把设置写坏）")
         return 2
 
-    BACKUP.parent.mkdir(parents=True, exist_ok=True)
-    BACKUP.write_text(json.dumps({"key": key, "value": current}), encoding="utf-8")
-    print(f"已备份原值 → {BACKUP}")
-
     if args.restore:
+        # ★ 2026-11-25 09:08 踩到的 bug：原实现"先备份当前值再恢复"，于是
+        #   `--restore` 会把备份覆盖成**当前**值（1080p），再"恢复"成 1080p —— 等于没恢复，
+        #   而且把真正的原值（4K）冲掉了。恢复路径**绝不能写备份**。
+        if not BACKUP.is_file():
+            print(f"✗ 备份文件不存在：{BACKUP}（无法恢复；请用 --set 显式指定原分辨率）")
+            return 4
         backup = json.loads(BACKUP.read_text(encoding="utf-8"))
-        v = backup["value"]
-        ok = write_resolution(int(v["width"]), int(v["height"]), bool(v.get("isFullScreen", False)), backup["key"])
+        v = backup.get("value") or {}
+        if not v.get("width"):
+            print(f"✗ 备份内容不可用：{backup}")
+            return 4
+        ok = write_resolution(int(v["width"]), int(v["height"]), bool(v.get("isFullScreen", False)),
+                              backup.get("key") or key)
         print(f"恢复 {v['width']}x{v['height']} 全屏={v.get('isFullScreen')} → {'成功' if ok else '失败'}")
+        print("提示：游戏需要**重启**才会应用该分辨率")
         return 0 if ok else 3
+
+    BACKUP.parent.mkdir(parents=True, exist_ok=True)
+    # 只在**还没有备份**时写，避免把真正的原值冲掉（同一次踩坑的第二重保护）
+    if not BACKUP.is_file():
+        BACKUP.write_text(json.dumps({"key": key, "value": current}), encoding="utf-8")
+        print(f"已备份原值 → {BACKUP}")
+    else:
+        print(f"备份已存在，保留不动 → {BACKUP}")
 
     w, h = args.set
     ok = write_resolution(w, h, args.fullscreen, key)
