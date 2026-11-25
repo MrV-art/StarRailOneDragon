@@ -307,13 +307,14 @@ def _stage_text() -> str:
     return txt if ("/" in txt or "位面" in txt) else ""
 
 
-def _stage_key():
-    """阶段行 → (序号, 总数, 位面, 区域)；解析不出（含 OCR 残读）返回 None。
+def _parse_stage(txt: str):
+    """阶段行文本 → (序号, 总数, 位面, 区域)；解析不出（含 OCR 残读）返回 None。
 
     ★ 过渡帧会读到残串 '(1/13)第' 或 '(1/13)第一位面-战'，全角/半角括号也会变 ——
-      都比字符串会误判"已推进"。所以：正则必须完全匹配，且区域名必须是已知关键词。
+      都比字符串会误判"已推进"。所以：正则必须**完全匹配**，且区域名必须是已知关键词。
+    ★ 2026-11-25（M2）：从 ``_stage_key`` 里拆出来，让主循环**只做一次 OCR**、
+      既能拿到原文（写进状态机证据）又能拿到解析结果。
     """
-    txt = _stage_text()
     if not txt:
         return None
     m = _STAGE_RE.match(txt)
@@ -328,6 +329,10 @@ def _stage_key():
         return None
     return (cur, total, plane, station)
 
+
+def _stage_key():
+    """阶段行 → (序号, 总数, 位面, 区域)（每次都重新 OCR，供外部调用）。"""
+    return _parse_stage(_stage_text())
 
 # ---------------------------------------------------------------- 走门
 def _door_box(du):
@@ -967,35 +972,138 @@ def _our_stage_finish(self) -> None:
 
 
 def _our_loop(self, max_minutes: float = 120.0) -> bool:
-    """自研主循环：用 **OCR 阶段行**分发，不依赖上游的 stage.png 门槛。
+    """自研主循环：OCR 阶段行分发 + **显式状态机**（M2）。
 
-    ★ 2026-11-24 12:06 实机定位：这一局 ``stage.png`` 匹配只有 **0.16**
-      （图标根本不在画面里），而上游 ``check_stage()`` 第一行就是
-      ``if not find_element(stage.png): return`` ⇒ 战斗/走门流程**从未被调用**，
-      主循环只是空转（CPU 很高、日志一片安静，看起来像卡死）。
-      同帧验证：OCR 阶段行 `（1/13）第一位面-战斗` 完全可靠 ⇒ 用 OCR 做分发。
+    与旧版的区别（M2，2026-11-25）：
+      * 每轮把"看到的"归纳成 ``(world, task, stage)`` 三元组喂给 ``fsm.Machine``；
+      * 同一三元组停留超过该状态时限 ⇒ 输出**卡住诊断**（耗时 + 全部判据证据 + 推断原因），
+        并写进 M0 的 session（事件 + 事故快照），供事后 10 分钟定位；
+      * 同一状态连续两次卡住 ⇒ **强制重置位置**（续档重进），不再干等。
 
-    面板处理仍复用上游的 ``check_click_close / check_title / check_auto_battle /
-    check_click_return``（后者负责收尾：点「返回主界面/确认结算」并置 ``end_loop``）。
+    沿用旧版两条已有结论：
+      1. 上游 ``check_stage()`` 用 ``stage.png`` 当门槛，本机 4K 下只有 0.16 ⇒ 改用 OCR 阶段行；
+      2. 面板处理复用上游 ``check_click_close / check_title / check_auto_battle /
+         check_click_return``（后者负责收尾并置 ``end_loop``）。
     """
     from sr_od.app.div_uni.m7a_compat import screen
+    from sr_od.app.div_uni.m7a_port import fsm as _fsm
 
     started = time.monotonic()
     last_key = None
     quiet = 0
-    log.info("进入自研主循环（上限 %.0f 分钟，OCR 阶段行分发）", max_minutes)
+    machine = _fsm.Machine(log_fn=lambda msg: log.info("%s", msg))
+    stuck_hits = 0
+    # 昂贵判据（YOLO/模板）节流：1.5 秒刷新一次，避免把主循环拖成 5 秒/轮
+    cache = {"t": 0.0, "door": False, "size": None, "f": False,
+             "icon": False, "enemy": False, "panel": None}
+
+    def refresh(panel_name):
+        now = time.monotonic()
+        cache["panel"] = panel_name
+        if now - cache["t"] < 1.5:
+            return
+        cache["t"] = now
+        try:
+            box = _door_box(self)
+        except Exception:                    # noqa: BLE001
+            box = None
+        cache["door"] = box is not None
+        cache["size"] = None
+        if box:
+            (x1, y1), (x2, y2) = box
+            cache["size"] = (int(x2 - x1), int(y2 - y1))
+        for key_name, fn in (("f", _f_prompt), ("icon", _door_icon), ("enemy", _see_enemy)):
+            try:
+                cache[key_name] = bool(fn(self) if key_name == "enemy" else fn())
+            except Exception:                # noqa: BLE001
+                cache[key_name] = False
+
+    def world_of(in_run_now, has_stage):
+        if in_run_now:
+            return _fsm.WORLD_IN_RUN if has_stage else _fsm.WORLD_IN_RUN_NO_STAGE
+        try:
+            cur = screen.current_screen()
+        except Exception:                    # noqa: BLE001
+            cur = "unknown"
+        return {
+            "divergent_main": _fsm.WORLD_LOBBY,
+            "mode_select": _fsm.WORLD_MODE_SELECT,
+            "divergent__normal": _fsm.WORLD_MODE_SELECT,
+            "divergent__cycle": _fsm.WORLD_MODE_SELECT,
+            "main": _fsm.WORLD_MAIN,
+        }.get(cur, _fsm.WORLD_UNKNOWN)
+
+    log.info("进入自研主循环（M2：OCR 分发 + 状态机诊断；上限 %.0f 分钟）", max_minutes)
     while time.monotonic() - started < max_minutes * 60:
         if self.end_loop:
+            machine.update(_fsm.Obs(world=_fsm.WORLD_SETTLING, action="end_loop 已置位"))
             log.info("主循环结束标志已置位，result=%r", self.result)
             return bool(self.result)
 
-        if (self.check_click_close() or self.check_title()
-                or self.check_auto_battle() or self.check_click_return()):
+        # ---- ① 面板（模态界面优先）----
+        panel_name = None
+        try:
+            if self.check_click_close():
+                panel_name = "点击空白处关闭"
+            elif self.check_title():
+                panel_name = "标题界面"
+            elif self.check_auto_battle():
+                panel_name = "自动战斗"
+            elif self.check_click_return():
+                panel_name = "结算返回"
+        except Exception as exc:             # noqa: BLE001
+            log.warning("面板检查异常：%s: %s", type(exc).__name__, exc)
+
+        # ---- ② 观测 ----
+        text = _stage_text()
+        key = _parse_stage(text)
+        try:
+            in_run_now = screen.is_in_run()
+        except Exception:                    # noqa: BLE001
+            in_run_now = key is not None
+        if panel_name:
             quiet = 0
+            refresh(panel_name)
+        elif key is not None:
+            refresh(None)
+        world = world_of(in_run_now, key is not None)
+        obs = _fsm.Obs(
+            world=world, stage_key=key, stage_text=text,
+            door_ok=cache["door"], door_size=cache["size"],
+            f_prompt=cache["f"], door_icon=cache["icon"], enemy=cache["enemy"],
+            panel=panel_name,
+            action=("处理面板：" + panel_name) if panel_name
+                   else (f"区域={key[3]}" if key else "等待阶段行"),
+        )
+        rec = machine.update(obs)
+        if rec:
+            _fsm.emit_transition(rec)
+
+        # ---- ③ 卡住自诊断 ----
+        rep = machine.stuck()
+        if rep:
+            log.warning("%s", rep.text())
+            _fsm.emit_stuck(rep)
+            stuck_hits += 1
+            if stuck_hits >= 2:
+                log.warning("同一状态连续两次卡住 ⇒ 强制重置位置（续档重进）")
+                stuck_hits = 0
+                try:
+                    if self.process_re_enter():
+                        self.current_stage = ""
+                        last_key = None
+                        machine.update(_fsm.Obs(world=_fsm.WORLD_UNKNOWN, action="重进后重置"))
+                except Exception as exc:     # noqa: BLE001
+                    log.warning("重进失败：%s: %s", type(exc).__name__, exc)
+        elif rec:
+            stuck_hits = 0
+
+        # ---- ④ 面板已处理 ⇒ 下一轮 ----
+        if panel_name:
             time.sleep(1.0)
             continue
 
-        key = _stage_key()
+        # ---- ⑤ 看不到阶段行 ----
         if key is None:
             quiet += 1
             if quiet % 20 == 0:
@@ -1003,6 +1111,7 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
             time.sleep(2.0)
             continue
 
+        # ---- ⑥ 阶段推进 ----
         cur, total, plane, station = key
         if key != last_key:
             self.current_stage = f"{cur}/{total}|第{plane}位面|{station}"
@@ -1011,6 +1120,7 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
             last_key = key
             quiet = 0
 
+        # ---- ⑦ 分发（与旧版一致）----
         if any(k in station for k in ("首领", "战斗", "精英", "转化")):
             self.process_battle_stage()
         elif any(k in station for k in ("空白", "休整", "商店", "财富")):
@@ -1021,9 +1131,6 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
             log.info("暂不支持的区域类型：%s", station)
             time.sleep(3.0)
 
-        # ★ 2026-11-24 12:14 实机：奖励/事件区处理完后**阶段不前进** —— 因为漏了上游
-        #   `elif self.process_stage:` 那条分支（区域处理完 ⇒ 走随意门）。
-        #   上游各处理器做完会把 self.process_stage 置 True，走门函数开头再置回 False。
         if getattr(self, "process_stage", False):
             log.info("本区域处理完成（process_stage=True）⇒ 走随意门")
             self.process_battle_stage_finish()
@@ -1035,7 +1142,6 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
     return False
 
 
-# ---------------------------------------------------------------- 对外入口
 def run_divergent_universe(controller,
                            universe_type: Optional[str] = None,
                            *,
