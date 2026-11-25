@@ -88,16 +88,14 @@ def main() -> int:
     check(calls["sweep"] == 1, f"3 轮都没成才长距扫场（实得 {calls['sweep']} 次）")
     check(calls["walk_f"] == 0, f"没有事件框时不该盲走查 F（实得 {calls['walk_f']} 次）")
 
-    # ---- 冷却语义（按门指纹）：同一扇 120 秒 / 任意门 30 秒 ----
-    FP = (int((800 + 964) // 2 // 60), int((964 - 800) // 60), int((514 - 300) // 60))
-    print(f"  门指纹 = {FP}")
+    # ---- 冷却语义（门签名 + 容差近邻）：同一扇 300 秒 / 任意门 30 秒 ----
+    SIG = (882, 164, 214)          # 固定门候选 ((800,300),(964,514)) 的签名
+    print(f"  门签名 = {SIG}")
 
     def run_once(du_obj, label):
         c = {"walk_into_door": 0}
-        keep_w = runner._walk_into_door
-        keep_b = runner._door_box
-        keep_t = runner._turn_camera
-        keep_s = runner._long_sweep
+        keep = dict(walk=runner._walk_into_door, box=runner._door_box,
+                    turn=runner._turn_camera, sweep=runner._long_sweep)
         runner._walk_into_door = lambda _s, _k: (c.__setitem__("walk_into_door",
                                                               c["walk_into_door"] + 1) or False)
         # 假 DU 没有 detect_random_door ⇒ 必须打桩门框，否则真实 _door_box 抛异常返回 None
@@ -107,10 +105,10 @@ def main() -> int:
         try:
             runner._our_event_stage(du_obj)
         finally:
-            runner._walk_into_door = keep_w
-            runner._door_box = keep_b
-            runner._turn_camera = keep_t
-            runner._long_sweep = keep_s
+            runner._walk_into_door = keep["walk"]
+            runner._door_box = keep["box"]
+            runner._turn_camera = keep["turn"]
+            runner._long_sweep = keep["sweep"]
         print(f"  {label}: 接近次数={c['walk_into_door']}")
         return c["walk_into_door"]
 
@@ -118,23 +116,30 @@ def main() -> int:
         def detect_events(self):
             return []
 
-    # (a) 同一扇门刚试过（指纹记录里有） ⇒ 不试
+    # (a) 同一扇门刚试过 ⇒ 不试
     a = DU2()
     a._door_try_at = time.monotonic() - 40
-    a._door_bl = {FP: time.monotonic()}
-    check(run_once(a, "(a) 同一扇门 120s 冷却") == 0, "同一扇门在 120 秒内不再冲")
+    a._door_bl_list = [(SIG, time.monotonic())]
+    check(run_once(a, "(a) 同一扇门 300s 冷却") == 0, "同一扇门在 300 秒内不再冲")
 
-    # (b) 换了一扇门（指纹空），且离上次尝试超过 30 秒 ⇒ 应该试
+    # (b) 抖动容差：签名略有差异（cx+8 / w-5 / h+6）仍应视为同一扇 ⇒ 不试
     b = DU2()
     b._door_try_at = time.monotonic() - 40
-    b._door_bl = {}
-    check(run_once(b, "(b) 新门 + 30s 已过") == 1, "换掉门后可再次尝试")
+    b._door_bl_list = [((SIG[0] - 8, SIG[1] + 5, SIG[2] - 6), time.monotonic())]
+    check(run_once(b, "(b) 签名抖动 ±8/±5/±6") == 0,
+          "签名小幅抖动（实机 599/604 那种）仍算同一扇，冷却不被绕过")
 
-    # (c) 任意门 30 秒节流：刚试过别的门 ⇒ 也不试
-    c = DU2()
-    c._door_try_at = time.monotonic() - 5
-    c._door_bl = {}
-    check(run_once(c, "(c) 任意门 30s 节流") == 0, "刚试过任意门，30 秒内不再试")
+    # (c) 换了一扇门（签名差很多）且离上次尝试超过 30 秒 ⇒ 应该试
+    c2 = DU2()
+    c2._door_try_at = time.monotonic() - 40
+    c2._door_bl_list = [((SIG[0] - 700, SIG[1], SIG[2]), time.monotonic())]
+    check(run_once(c2, "(c) 完全不同的门 + 30s 已过") == 1, "换掉门后可再次尝试")
+
+    # (d) 任意门 30 秒节流：刚试过别的门 ⇒ 也不试
+    d = DU2()
+    d._door_try_at = time.monotonic() - 5
+    d._door_bl_list = []
+    check(run_once(d, "(d) 任意门 30s 节流") == 0, "刚试过任意门，30 秒内不再试")
 
     print("\n" + "=" * 66)
     if FAILS:
