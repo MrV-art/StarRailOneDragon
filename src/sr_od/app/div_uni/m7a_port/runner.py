@@ -532,12 +532,15 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
                 _sweep_sig = _screen_sig()
                 _d = _sig_diff(_sweep_prev, _sweep_sig)
                 _sweep_prev = _sweep_sig
-                if _d < 1.5:
+                # ★ 2026-11-25 20:0x 实测修正：原来用 diff<1.5 判"被挡"，但**贴着墙/门走**
+                #   时画面差本来就只有 1.0~1.5（看不到位移）⇒ 误判、疯狂转向、反而原地打转。
+                #   只有 diff<0.5（几乎完全静止，通常是 UI/暂停/卡死）才算被挡，且要连续 3 次。
+                if _d < 0.5:
                     _sweep_blocked += 1
                     log.info("前进受阻（第 %d 次，画面差 %.2f）", _sweep_blocked, _d)
-                    if _sweep_blocked >= 2:
+                    if _sweep_blocked >= 3:
                         # 递进角度：死巷里 35° 往往不够，第 2/3 次加大到 ~70°/110°
-                        _ang = 0.24 if _sweep_blocked == 2 else (0.48 if _sweep_blocked == 3 else 0.75)
+                        _ang = 0.24 if _sweep_blocked == 3 else (0.48 if _sweep_blocked == 4 else 0.75)
                         log.info("连续受阻（已 %d 次）⇒ 松开 W 转向约 %.0f° 换条路",
                                  _sweep_blocked, _ang / 0.24 * 35 if _ang > 0 else 0)
                         auto.press_key_up("w")
