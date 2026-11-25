@@ -56,7 +56,8 @@ DOOR_F_TEMPLATE_ALT = "./assets/images/screen/divergent_universe/f_4k.png"
 #: 「造物调试台 · 选择拟造物品」这类**右侧面板**的 ✕ 关闭按钮（2026-11-25 18:44 实机抠图）
 #: 实测区分度：面板帧 0.965~1.000 / 普通局内帧 0.252~0.363
 EVENT_CLOSE_TEMPLATE = "./assets/images/screen/divergent_universe/event_close.png"
-EVENT_CLOSE_CROP = ((1770, 5), (1920, 135))
+#: 裁剪格式与 DOOR_F_CROP 一致：(左, 上, 宽, 高) 的**比例**，不是框 —— 19:2x 踩过
+EVENT_CLOSE_CROP = (1800 / 1920, 15 / 1080, 110 / 1920, 95 / 1080)
 #: 下面两个裁剪照抄 M7A ``process_random_door`` 的同名局部变量（2026-11-24 09:25 读源码发现）：
 #: 我们此前用 F_CROP=(998,473,40,30) 去找这个 F 提示，位置完全不同 ⇒ **永远命中不了**，
 #: 于是"看到门却进不去"。正确位置在画面中下方偏右（y≈595~632）。
@@ -808,18 +809,17 @@ def _mark_ev(owner, box) -> None:
 
 
 def _event_close_pos():
-    """事件右侧面板的关闭按钮**中心点**（找不到返回 None）。
+    """事件右侧面板的关闭按钮**框** ``((x1,y1),(x2,y2))``（找不到返回 None）。
 
-    ★ 2026-11-25 19:1x：``auto.find_element`` 返回的是**框** ``((x1,y1),(x2,y2))``，
-      之前直接当"点"用 ⇒ 日志 ``%d`` 拿到元组、刷出一屏 logging error。
+    ★ 2026-11-25 19:1x 踩了两次：
+      ① ``auto.find_element`` 返回的是**框**，我却用 ``@(%d,%d)`` 当日志点 ⇒ 刷一屏 logging error；
+      ② 改成"返回中心点"后，``click_element_with_pos`` 内部按 ``(left,top),(right,bottom)`` 解包
+         ⇒ TypeError: cannot unpack non-iterable int object。
+      **结论：这个函数返回框，日志用 %r 打印，点击直接传框。**
     """
     from sr_od.app.div_uni.m7a_compat import auto
 
-    box = auto.find_element(EVENT_CLOSE_TEMPLATE, "image", 0.85, crop=EVENT_CLOSE_CROP)
-    if not box:
-        return None
-    (x1, y1), (x2, y2) = box
-    return ((x1 + x2) // 2, (y1 + y2) // 2)
+    return auto.find_element(EVENT_CLOSE_TEMPLATE, "image", 0.85, crop=EVENT_CLOSE_CROP)
 
 
 def _dismiss_event_panel(max_seconds: float = 8.0, max_clicks: int = 3) -> bool:
@@ -843,7 +843,7 @@ def _dismiss_event_panel(max_seconds: float = 8.0, max_clicks: int = 3) -> bool:
         if clicked > max_clicks:
             log.warning("事件面板点了 %d 次仍没关掉", max_clicks)
             return False
-        log.info("看到事件面板的关闭按钮 @(%d,%d) ⇒ 点击（第 %d 次）", pos[0], pos[1], clicked)
+        log.info("看到事件面板的关闭按钮 @%r ⇒ 点击（第 %d 次）", pos, clicked)
         auto.click_element_with_pos(pos)
         time.sleep(1.2)
     return _event_close_pos() is None
