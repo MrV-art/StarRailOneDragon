@@ -131,10 +131,28 @@ def _our_re_enter(self, timeout: float = 120.0) -> bool:
     它假设"F 一定站在终端旁"，我们从区域里暂离时不在终端旁 ⇒ F 那步被跳过
     ⇒ change_to 把界面带进局内 ⇒ 它再点「继续进度」就点空 ⇒ RuntimeError。
     """
-    from sr_od.app.div_uni.m7a_compat import screen
+    from sr_od.app.div_uni.m7a_compat import auto, screen
 
     log.info("重新进入关卡（使用我们的入口实现）")
     started = time.monotonic()
+
+    # ★ 2026-11-25 19:0x 实机：停在「造物调试台」事件面板里时，ESC 关不掉它 ⇒
+    #   resume_to_mode_select 的整条路径全失败（连试 3 次都退不出来，12 分钟全废）。
+    #   所以重进前**先把能认出来的面板点掉**，再按一次 ESC 兜底。
+    for i in range(3):
+        try:
+            _p = _event_close_pos()
+        except Exception:                    # noqa: BLE001
+            _p = None
+        if _p is None:
+            break
+        log.info("重进前：先点掉事件面板的关闭按钮 @%r（第 %d 次）", _p, i + 1)
+        auto.click_element_with_pos(_p)
+        time.sleep(1.0)
+    if not screen.is_in_run():
+        log.info("重进前：不在局内（界面=%r）⇒ 按 ESC 关掉可能的面板", screen.current_screen())
+        auto.press_key("esc")
+        time.sleep(1.5)
 
     ok = entry.resume_to_mode_select(timeout=timeout)
     if not ok:
@@ -422,16 +440,29 @@ def _press_f_series(key0=None) -> bool:
     if key0 is None:
         key0 = _stage_key()
     auto.press_key("f")
+    none_streak = 0
     for _ in range(7):
         time.sleep(0.5)
+        # ① 先看是否弹出**事件面板**（右上角关闭按钮）—— 这是"交互成功但需要关面板"
+        try:
+            pos = _event_close_pos()
+        except Exception:                    # noqa: BLE001
+            pos = None
+        if pos is not None:
+            log.info("按 F 后弹出事件面板（关闭按钮 @%r）⇒ 交互已触发，先关面板", pos)
+            return True
         k = _stage_key()
         if k is not None and key0 is not None and k != key0:
             log.info("按 F 后阶段推进：%r → %r", key0, _stage_text())
             return True
         if k is None:
-            # 阶段行消失：多半弹出了界面（事件/祝福/弹窗），交给面板处理
-            log.info("按 F 后阶段行消失 ⇒ 视为已触发交互")
-            return True
+            none_streak += 1
+            # ★ 2026-11-25 19:0x：**别一消失就报成功** —— 面板弹出也会让阶段行消失，
+            #   而那次误报导致后面 6 分钟空等。要求"连续 2 次消失且始终没看到面板"才算过场。
+            if none_streak >= 2:
+                log.info("按 F 后阶段行持续消失且无事件面板（过场/其他界面）⇒ 视为已触发交互")
+                return True
+    log.info("按 F 后没有任何变化 ⇒ 视为未生效")
     return False
 
 
