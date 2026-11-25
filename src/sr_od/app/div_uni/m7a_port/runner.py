@@ -821,6 +821,17 @@ def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> boo
     01:14 离线问诊结论（tools/m7a_oracle.py）：卡住那帧 M7A 自己也判"没门"
     （door 0.53 / YOLO door None），所以这里要的不是更聪明的判据，而是**有组织地搜索**。
     """
+
+    # ★ 2026-11-26 03:0x：出口是粉色「随意门」，门前 F 标签直接写「随意门」。
+    #   比"补走 + 长距扫场撞墙"高效得多，所以放在最前面。
+    try:
+        if _find_random_door(self):
+            if _press_f_series(None):
+                log.info("已按 F 进入随意门 ⇒ 交给主循环处理「选择下一站」")
+                return True
+    except Exception as exc:                 # noqa: BLE001
+        log.warning("环视找随意门异常：%s: %s", type(exc).__name__, exc)
+
     key0 = _stage_key()
 
     def advanced() -> bool:
@@ -899,6 +910,16 @@ def _our_battle_stage(self):
     # ② 主路径：网格巡逻（同时覆盖"找残余敌人 / 找门 / 找 F 交互"）
     if _explore_for_targets(self, max_seconds=90.0, leg_seconds=6.0):
         return
+
+    # ②.5 巡逻也没结果 ⇒ 再环视一次找「随意门」（出口判据比门框可靠）
+    if not (self.stage_finish or self.end_loop):
+        try:
+            if _find_random_door(self):
+                if _press_f_series(None):
+                    log.info("巡逻无果但环视找到随意门 ⇒ 已进门")
+                    return
+        except Exception as exc:             # noqa: BLE001
+            log.warning("环视找随意门异常：%s: %s", type(exc).__name__, exc)
 
     # ③ 都没结果 ⇒ **结算本局并开新局**
     #   ★ 2026-11-24 18:17 对照 M7A 日志发现：它在同一类区域每次都**从新局进场**，
