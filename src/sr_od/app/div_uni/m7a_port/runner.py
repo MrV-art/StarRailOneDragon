@@ -518,10 +518,37 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
     if sprint:
         auto.press_key_down("shift")
     hit = False
+    # ★ 2026-11-25 19:4x 实机：扫场 3 方向×20 秒后，同一扇门的屏幕签名 (766,604,830) 反复出现
+    #   ⇒ 角色其实是**顶着栏杆/花坛原地走**。这里补一段"受阻检测 + 转向换路"。
+    _sweep_blocked = 0
+    _sweep_prev = _screen_sig()
+    _sweep_next_check = time.monotonic() + 1.0
     try:
         deadline = time.monotonic() + max_seconds
         while time.monotonic() < deadline:
             time.sleep(0.2)
+            if time.monotonic() >= _sweep_next_check:
+                _sweep_next_check = time.monotonic() + 1.0
+                _sweep_sig = _screen_sig()
+                _d = _sig_diff(_sweep_prev, _sweep_sig)
+                _sweep_prev = _sweep_sig
+                if _d < 1.5:
+                    _sweep_blocked += 1
+                    log.info("前进受阻（第 %d 次，画面差 %.2f）", _sweep_blocked, _d)
+                    if _sweep_blocked >= 2:
+                        log.info("连续受阻 ⇒ 松开 W 并转向约 35° 换条路")
+                        auto.press_key_up("w")
+                        if sprint:
+                            auto.press_key_up("shift")
+                        _turn_camera(0.24)
+                        time.sleep(0.3)
+                        auto.press_key_down("w")
+                        if sprint:
+                            auto.press_key_down("shift")
+                        _sweep_blocked = 0
+                        _sweep_prev = _screen_sig()
+                else:
+                    _sweep_blocked = 0
             if f_prompt():
                 # ★ 低频：先确认提示稳定（2/3 次），再按**一次**
                 if _f_prompt_stable(3, 0.25):
