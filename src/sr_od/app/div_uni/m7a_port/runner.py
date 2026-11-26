@@ -592,6 +592,7 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
         return _f_prompt()
 
     log.info("连续前进 %.0f 秒，其间轮询 F 提示（不依赖门框）", max_seconds)
+    _decide("sweep", phase="start", max_seconds=max_seconds)
     auto.press_key_down("w")
     if sprint:
         auto.press_key_down("shift")
@@ -705,6 +706,7 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
             auto.press_key_up("shift")
     if advanced():
         return True
+    _decide("sweep", phase="end", hit=bool(hit), seconds=max_seconds)
     return hit
 
 
@@ -1782,6 +1784,7 @@ def _explore_for_targets(self, max_seconds: float = 150.0, leg_seconds: float = 
         #   改用 _f_prompt()（新旧模板取或，M1 回归 13/13 验证）。
         return _f_prompt()
 
+    _decide("patrol", phase="start", max_seconds=max_seconds, leg_seconds=leg_seconds)
     legs = 0
     while time.monotonic() - started < max_seconds:
         legs += 1
@@ -1860,6 +1863,8 @@ def _explore_for_targets(self, max_seconds: float = 150.0, leg_seconds: float = 
         turn_dir = -turn_dir
         time.sleep(0.3)
     log.warning("巡逻 %.0f 秒仍未推进（%d 段）⇒ 补 15 秒连续走", max_seconds, legs)
+    _decide("patrol", phase="end", result="no_progress", legs=legs,
+            seconds=time.monotonic() - started)
     if _walk_until_f_or_stage(self, max_seconds=15.0):
         return True
     log.info("补走无果 ⇒ 长距扫场（4 方向 × 25 秒）")
