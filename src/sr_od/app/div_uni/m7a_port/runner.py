@@ -1152,6 +1152,63 @@ STATION_CONFIRM = (1158, 964)                          # 「确定」
 STATION_REROLL = (742, 964)                            # 「重抽」
 
 
+def _find_random_door_color():
+    """**颜色 + 形状**提「随意门」候选（粉/品红大色块），返回框或 None。
+
+    ★ 2026-11-26 20:3x：模板不跨光照（白天模板在夜景区 8 方向都只有 0.50~0.55 噪声级）。
+      而随意门的颜色很特别：**高饱和的粉/品红、面积大、接近矩形**。
+      按项目笔记的规矩，**颜色只用来提候选，最终仍由 F 提示标签确认**（`_is_random_door_label`），
+      所以误检的代价只是"多走过去一次"，不会乱按 F。
+    """
+    import cv2
+    import numpy as np
+
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    try:
+        auto.take_screenshot()
+        shot = auto.screenshot
+        if shot is None:
+            return None
+        frame = np.array(shot)
+        if frame.ndim != 3 or frame.shape[2] < 3:
+            return None
+        bgr = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
+    except Exception:                        # noqa: BLE001
+        return None
+
+    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+    # 粉/品红：H 145~179、饱和度/亮度都要够（夜景里的门是亮的）
+    mask = cv2.inRange(hsv, np.array([145, 90, 90]), np.array([179, 255, 255]))
+    kernel = np.ones((5, 5), np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=2)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel, iterations=1)
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    best = None
+    for c in contours:
+        x, y, w, h = cv2.boundingRect(c)
+        if w < 60 or h < 80:
+            continue
+        area = w * h
+        if area < 6000:
+            continue
+        ratio = h / float(w)
+        if not (0.6 <= ratio <= 2.4):
+            continue
+        # 填充率：门基本是实心矩形（避免把零散霓虹灯当门）
+        fill = float(cv2.contourArea(c)) / float(area)
+        if fill < 0.45:
+            continue
+        if best is None or area > best[0]:
+            best = (area, (x, y, x + w, y + h), fill)
+    if best is None:
+        return None
+    _area, (x1, y1, x2, y2), fill = best
+    log.info("颜色候选「粉色矩形」: ((%d,%d),(%d,%d)) 面积=%d 填充率=%.2f",
+             x1, y1, x2, y2, _area, fill)
+    return ((x1, y1), (x2, y2))
+
+
 def _find_random_door_visual():
     """**多尺度模板匹配**找「随意门」（远距离可认），返回 ``((x1,y1),(x2,y2))`` 或 None。
 
@@ -1199,7 +1256,8 @@ def _find_random_door_visual():
             best = (mx, loc, t.shape)
     score, loc, shape = best
     if loc is None or score < RANDOM_DOOR_SCORE:
-        return None
+        # 模板不够分（多半是换区域/换光照）⇒ 用颜色+形状兜底提候选
+        return _find_random_door_color()
     x1, y1 = int(loc[0]), int(loc[1])
     x2, y2 = x1 + int(shape[1]), y1 + int(shape[0])
     log.info("视觉找到「随意门」: 分数 %.3f @((%d,%d),(%d,%d))", score, x1, y1, x2, y2)

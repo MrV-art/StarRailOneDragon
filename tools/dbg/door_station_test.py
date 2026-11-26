@@ -84,6 +84,22 @@ def main() -> int:
         check((got_box is not None) == want, f"{name}: {got_box}")
     check(runner.RANDOM_DOOR_SCORE <= 0.7, f"阈值 {runner.RANDOM_DOOR_SCORE} 合理（不太严）")
 
+    # ---- 2.6) 颜色+形状提门候选（模板不跨光照时的兜底）----
+    print("\n[2.6] 颜色候选（只提候选，最终仍由 F 标签确认）")
+    color_cases = [
+        ("门前特写 ⇒ 有", HERE / "fixtures_ui" / "random_door_far" / "frame.png", True),
+        ("夜景无门 ⇒ 无", HERE / "fixtures_ui" / "no_random_door" / "frame.png", False),
+        ("铸造广场 ⇒ 无", HERE / "fixtures" / "4k_plaza_q0" / "frame.png", False),
+    ]
+    for name, path, want in color_cases:
+        ci = cv2.imread(str(path))
+        if ci is None:
+            check(False, f"{name}（帧读取失败）")
+            continue
+        auto._set_screenshot_for_test(ci, pos=(0, 0))
+        cb = runner._find_random_door_color()
+        check((cb is not None) == want, f"{name}: {cb}")
+
     # ---- 3) 站点选择动作序列：点卡 + 确定 ----
     print("\n[3] 站点选择动作序列（打桩）")
     clicks: list[tuple] = []
