@@ -123,6 +123,26 @@ def _read_counts(session_dir: Path | None) -> dict:
     return out
 
 
+def _recent_decisions(session_dir: Path | None, limit: int = 15) -> list[dict]:
+    """最近 N 条决策（写进失败快照，排查时不用再翻 events.jsonl）。"""
+    out: list[dict] = []
+    if not session_dir:
+        return out
+    ev = Path(session_dir) / "events.jsonl"
+    if not ev.is_file():
+        return out
+    for line in ev.read_text(encoding="utf-8").splitlines():
+        try:
+            e = json.loads(line)
+        except Exception:                    # noqa: BLE001
+            continue
+        if e.get("kind") == "decision":
+            data = dict(e.get("data") or {})
+            data["rel"] = e.get("rel")
+            out.append(data)
+    return out[-limit:]
+
+
 def _guess_fail_type(stage: str, expect: str, counts: dict) -> str:
     """根据"预期没达成"和决策统计，给这次失败归一个类型（便于按类聚合）。"""
     if counts["decisions"].get("find_door", 0):
@@ -277,13 +297,20 @@ def main() -> int:
         print(f"  预期 [{tag}]：{args.expect_within:.0f} 秒内阶段行应出现 {target!r}", flush=True)
 
         verdict, code = None, 0
+        hits = 0
         while True:
             stage_now = runner._stage_text() or ""
             if stage_now:
                 holder["stage"] = stage_now
+            # ★ 2026-11-26 22:1x 实机：OCR 会把 "(1/13)" 误读成 "2/3" / "3/3"，
+            #   单次命中可能误判"预期达成" ⇒ 要求**连续 2 次**（≥1 秒）都命中才算。
             if target in stage_now:
-                verdict, code = "EXPECT_MET", 0
-                break
+                hits += 1
+                if hits >= 2:
+                    verdict, code = "EXPECT_MET", 0
+                    break
+            else:
+                hits = 0
             if holder.get("error"):
                 verdict, code = "LOOP_ERROR", 4
                 break
@@ -316,6 +343,7 @@ def main() -> int:
             "loop_ok": holder.get("ok"),
             "loop_error": holder.get("error"),
             "counts": counts,
+            "recent_decisions": _recent_decisions(Path(sdir) if sdir else None, 15),
             "session": sdir,
             "fail_type": None if code == 0 else _guess_fail_type(
                 runner._stage_text() or "", target, counts),

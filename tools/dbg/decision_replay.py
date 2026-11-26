@@ -80,15 +80,30 @@ def load_decisions(session: Path) -> tuple[list[dict], list[dict]]:
 
 
 def _stage_changed_between(events: list[dict], t0: float, t1: float) -> bool:
-    """窗口内是否出现过状态转移（视为"有进展"）。"""
+    """窗口内**阶段号是否真的变了**（视为"有进展"）。
+
+    ★ 2026-11-26 22:1x 修正：原来只要有 state 事件就算进展，但
+      ``IN_RUN/FIGHTING ↔ IN_RUN_NO_STAGE`` 这种**状态名抖动**不是进展
+      （实机里它在"看门失败"后反复跳，把 I4 警告淹掉了）。
+      现在只认 ``data.stage`` 里出现**此前没见过的阶段串**。
+    """
+    seen_before: set[str] = set()
+    for e in events:
+        rel = e.get("rel")
+        if not isinstance(rel, (int, float)) or rel >= t0:
+            continue
+        if e.get("kind") == "state":
+            st = str((e.get("data") or {}).get("stage") or "").strip()
+            if st:
+                seen_before.add(st)
     for e in events:
         rel = e.get("rel")
         if not isinstance(rel, (int, float)) or not (t0 <= rel <= t1):
             continue
         if e.get("kind") != "state":
             continue
-        data = e.get("data") or {}
-        if data.get("name"):
+        st = str((e.get("data") or {}).get("stage") or "").strip()
+        if st and st not in seen_before:
             return True
     return False
 
