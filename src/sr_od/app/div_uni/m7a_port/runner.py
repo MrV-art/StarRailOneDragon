@@ -440,7 +440,13 @@ def _door_box(du):
     #   被尺寸规则误杀 ⇒ 干脆只留最低限度合理性，真正的安全闸交给 **F 提示**
     #   （M7A 自己就是阈值 0.01 全收，靠"看到 F 才按 F"兜底）。
     reason = None
-    if h < 30 or h > 1100 or w < 20 or w > 1300:
+    # ★ 2026-11-27 01:1x 新负例逼出来的收紧：右侧头像边缘的 72x84 小斑块被当成了门
+    #   （fixtures/20261127-011233-cov_auto2_DOOR_NOT_FOUND，框=[[1846,395,1918,479]]）。
+    #   之前刻意放宽是为了不误杀"半个在画面外"的真门（实测 57x120 那种），所以
+    #   **只拒绝"两个方向都小"的纯小斑块**：57x120 的高 ≥100 仍然放行。
+    if w < 100 and h < 100:
+        reason = "太小 %dx%d" % (w, h)
+    elif h < 30 or h > 1100 or w < 20 or w > 1300:
         reason = "尺寸异常"
     else:
         ratio = h / max(1, w)
@@ -1785,10 +1791,15 @@ def _explore_for_targets(self, max_seconds: float = 150.0, leg_seconds: float = 
         return _f_prompt()
 
     _decide("patrol", phase="start", max_seconds=max_seconds, leg_seconds=leg_seconds)
+    # 覆盖统计：每段开始时记一次画面签名，段尾比较 —— 用来区分"走了"还是"被挡住原地转"
+    _leg_sig = _screen_sig()
+    _moved_legs = 0
+    _blocked_legs = 0
     legs = 0
     while time.monotonic() - started < max_seconds:
         legs += 1
         log.info("巡逻第 %d 段（已 %.0fs / %.0fs）", legs, time.monotonic() - started, max_seconds)
+        _leg_sig = _screen_sig()
         leg_deadline = time.monotonic() + leg_seconds
         auto.press_key_down("w")
         auto.press_key_down("shift")
@@ -1858,12 +1869,20 @@ def _explore_for_targets(self, max_seconds: float = 150.0, leg_seconds: float = 
         finally:
             auto.press_key_up("w")
             auto.press_key_up("shift")
-        # 一段结束：转 90°（左右交替）
+        # 一段结束：先量这一段的实际位移，再转 90°
+        try:
+            if _sig_diff(_leg_sig, _screen_sig()) > 1.0:
+                _moved_legs += 1
+            else:
+                _blocked_legs += 1
+        except Exception:                    # noqa: BLE001
+            pass
         _turn_camera(0.62 * turn_dir)
         turn_dir = -turn_dir
         time.sleep(0.3)
     log.warning("巡逻 %.0f 秒仍未推进（%d 段）⇒ 补 15 秒连续走", max_seconds, legs)
     _decide("patrol", phase="end", result="no_progress", legs=legs,
+            moved_legs=_moved_legs, blocked_legs=_blocked_legs,
             seconds=time.monotonic() - started)
     if _walk_until_f_or_stage(self, max_seconds=15.0):
         return True

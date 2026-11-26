@@ -1,0 +1,16 @@
+{
+  "name": "20261127-011233-cov_auto2_DOOR_NOT_FOUND",
+  "source": "D:\\_GAME_miHoYo_StarRail_OneDragon\\debug\\failures\\20261127-011232-cov_auto2",
+  "note": "负例：画面里没有随意门，而 YOLO 在右侧头像边缘误检出一个 72x84 的小框（原 box=[[1846,395,1918,479]]）⇒ 期望 door_ok=False。来源：m2_live 预期超时 DOOR_NOT_FOUND（2026-11-27 01:12）",
+  "expect": {
+    "stage_ok": true,
+    "stage_contains": "战斗",
+    "door_ok": false,
+    "f_prompt": false,
+    "door_icon": false,
+    "enemy": false
+  },
+  "auto": true,
+  "reviewed": true,
+  "captured_at": "2026-11-27 01:12:34"
+}

@@ -231,6 +231,8 @@ def main() -> int:
     ap.add_argument("--expect-within", type=float, default=120.0,
                     help="预期必须在多少秒内达成（默认 120）")
     ap.add_argument("--expect-name", default="", help="这次假设的名字（写进失败归集）")
+    ap.add_argument("--entry-timeout", type=float, default=180.0,
+                    help="进局（含导航到差分宇宙）的超时秒数；超时立即中止并留证")
     args = ap.parse_args()
 
     from one_dragon.base.controller.pc_controller_base import PcControllerBase
@@ -254,12 +256,51 @@ def main() -> int:
     entry.install_entry_hook()
     print(f"  起始：界面={screen.current_screen(refresh=True)!r} 局内={screen.is_in_run()}")
     if not screen.is_in_run():
-        print("  不在局内 ⇒ 进局…")
-        if not runner.ensure_ready(ctl, enter_run=True):
-            print("  ✗ 未能进局")
-            bridge.uninstall_bridge()
-            if sess:
-                dbg.detach()
+        print(f"  不在局内 ⇒ 进局…（最多等 {args.entry_timeout:.0f}s）", flush=True)
+        # ★ 2026-11-27 01:0x 事故：游戏重开落进了**普通战斗**（万色返空 boss），
+        #   ensure_ready 一直卡着 ⇒ 预期监控根本没启动，录了 768 帧没有一条状态事件。
+        #   现在把进局放子线程 + 主线程计时，超时就中止并留证（fail_type=ENTRY_TIMEOUT）。
+        ready = {"ok": None, "done": False, "err": None}
+
+        def _enter():
+            try:
+                ready["ok"] = bool(runner.ensure_ready(ctl, enter_run=True))
+            except Exception as exc:         # noqa: BLE001
+                ready["err"] = f"{type(exc).__name__}: {exc}"
+            finally:
+                ready["done"] = True
+
+        eth = threading.Thread(target=_enter, name="m2-enter", daemon=True)
+        eth.start()
+        t_enter = time.monotonic()
+        while not ready["done"]:
+            if time.monotonic() - t_enter > args.entry_timeout:
+                print(f"  ✗ 进局超时（{args.entry_timeout:.0f}s）⇒ 中止")
+                info = _hard_release_and_detach(keeper, sess, bridge)
+                sdir = (info.get("session") or {}).get("dir")
+                payload = {
+                    "verdict": "ENTRY_TIMEOUT",
+                    "fail_type": "ENTRY_TIMEOUT",
+                    "expect": args.expect_stage,
+                    "expect_within_s": args.expect_within,
+                    "expect_name": args.expect_name or "entry",
+                    "elapsed_s": round(time.monotonic() - t_enter, 1),
+                    "screen": str(screen.current_screen(refresh=True)),
+                    "in_run": bool(screen.is_in_run()),
+                    "stage": runner._stage_text() or "",
+                    "session": sdir,
+                    "note": "进局编排卡住：多半是游戏停在普通战斗/公告/登录界面，不在差分宇宙",
+                }
+                path = _write_failure(
+                    FAIL_ROOT / f"{time.strftime('%Y%m%d-%H%M%S')}-ENTRY_TIMEOUT",
+                    payload, ctl, Path(sdir) if sdir else None)
+                print(f"  失败快照：{path}")
+                sys.stdout.flush()
+                os._exit(2)
+            time.sleep(1.0)
+        if not ready["ok"]:
+            print(f"  ✗ 未能进局（err={ready['err']!r}）")
+            _hard_release_and_detach(keeper, sess, bridge)
             return 1
     print(f"  进局：阶段={runner._stage_text()!r}")
     keeper = _start_focus_keeper(15.0)
@@ -356,6 +397,22 @@ def main() -> int:
             path = _write_failure(FAIL_ROOT / f"{time.strftime('%Y%m%d-%H%M%S')}-{tag}", payload, ctl, Path(sdir) if sdir else None)
             print(f"  ✗ 失败类型：{payload['fail_type']}")
             print(f"  失败快照：{path}")
+            # ★ 自动入档：把中止瞬间那帧存成**待审** fixture（不污染权威回归集）
+            try:
+                import fixture_from_failure
+
+                fd = Path(path).parent
+                pending = fixture_from_failure.capture(
+                    fd / "at_abort.png" if (fd / "at_abort.png").is_file()
+                    else (fd / "last_recorded.jpg"),
+                    tag=f"{tag}_{payload['fail_type']}",
+                    note=f"自动采集：{payload['verdict']} {payload['fail_type']} "
+                         f"final_stage={payload['final_stage']!r}",
+                    source=str(fd))
+                if pending is not None:
+                    payload["pending_fixture"] = str(pending)
+            except Exception as exc:             # noqa: BLE001
+                print(f"  ⚠ 自动入档失败（不影响判定）：{type(exc).__name__}: {exc}")
         else:
             print("  ✓ 预期达成（早停退出）")
         sys.stdout.flush()

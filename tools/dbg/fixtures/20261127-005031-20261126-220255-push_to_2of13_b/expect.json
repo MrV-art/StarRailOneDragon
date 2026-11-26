@@ -1,0 +1,17 @@
+{
+  "name": "20261127-005031-20261126-220255-push_to_2of13_b",
+  "source": "D:\\_GAME_miHoYo_StarRail_OneDragon\\debug\\failures\\20261126-220255-push_to_2of13_b",
+  "note": "e2e 验证：预期超时 DOOR_NOT_FOUND",
+  "expect": {
+    "stage_ok": true,
+    "door_ok": false,
+    "f_prompt": false,
+    "door_icon": false,
+    "enemy": false,
+    "stage_contains": "战斗",
+    "f_score_min": 0.345
+  },
+  "auto": true,
+  "reviewed": true,
+  "captured_at": "2026-11-27 00:50:33"
+}
