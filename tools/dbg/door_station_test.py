@@ -100,6 +100,23 @@ def main() -> int:
         cb = runner._find_random_door_color()
         check((cb is not None) == want, f"{name}: {cb}")
 
+    # ---- 2.7) 「模拟宇宙 · 事件」页识别（阶段行会消失，必须与站点选择区分）----
+    print("\n[2.7] 事件页识别")
+    ev_cases = [
+        ("事件第1页 ⇒ 是", HERE / "fixtures_ui" / "event_page" / "frame.png", True),
+        ("事件结局页 ⇒ 是", HERE / "fixtures_ui" / "event_choice" / "frame.png", True),
+        ("站点选择页 ⇒ 不是", HERE / "fixtures_ui" / "station_select_1080p" / "frame.png", False),
+        ("普通局内 ⇒ 不是", HERE / "fixtures" / "4k_plaza_q0" / "frame.png", False),
+    ]
+    for name, path, want in ev_cases:
+        ei = cv2.imread(str(path))
+        if ei is None:
+            check(False, f"{name}（帧读取失败）")
+            continue
+        auto._set_screenshot_for_test(ei, pos=(0, 0))
+        got_ev = runner._is_event_page()
+        check(got_ev == want, f"{name}: {got_ev}")
+
     # ---- 3) 站点选择动作序列：点卡 + 确定 ----
     print("\n[3] 站点选择动作序列（打桩）")
     clicks: list[tuple] = []

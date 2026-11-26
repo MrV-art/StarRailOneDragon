@@ -1138,6 +1138,81 @@ def _retreat_to_entrance(self, attempts: int = 3, walk_seconds: float = 8.0) -> 
     return False
 
 
+#: 「模拟宇宙 · 事件」页（2026-11-26 02:0x 取证）：左上角写着「差分宇宙 / 事件」
+#: 实测 (0.00,0.05,0.25,0.10) 能读出「事件」（站点选择页读作「选择下一站」，正好区分）
+EVENT_PAGE_TITLE_CROP = (0.00, 0.05, 0.25, 0.10)
+#: 事件页右下角的「▼ 继续」按钮
+EVENT_PAGE_NEXT = (1585, 719)
+#: 事件选项页的「确定」按钮
+EVENT_PAGE_CONFIRM = (1703, 689)
+#: 选项页右侧文本区（用来判断"是否出现了选项/确定"）
+EVENT_CHOICE_CROP = (0.72, 0.52, 0.26, 0.16)
+
+
+def _is_event_page() -> bool:
+    """当前是不是「模拟宇宙 · 事件」分页界面（阶段行会消失，但不是站点选择）。"""
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    try:
+        title = auto.get_single_line_text(crop=EVENT_PAGE_TITLE_CROP, max_retries=1) or ""
+    except Exception:                        # noqa: BLE001
+        return False
+    # 注意：站点选择页左上角也写「差分宇宙」⇒ 必须要求出现「事件」，且排除「选择下一站」
+    return ("事件" in title) and ("选择" not in title)
+
+
+def _event_choice_visible() -> bool:
+    """事件页里是否已出现「确定」按钮（= 到了选项/结局确认页）。"""
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    try:
+        txt = auto.get_single_line_text(crop=EVENT_CHOICE_CROP, max_retries=1) or ""
+    except Exception:                        # noqa: BLE001
+        return False
+    return "确定" in txt
+
+
+def _handle_event_ui(max_pages: int = 12) -> bool:
+    """把「模拟宇宙 · 事件」页**翻到底**：点 ▼ 翻页；遇选项/确认页点「确定」。
+
+    ★ 2026-11-26 02:0x 手动走通、20:4x 实机验证结构：
+        页1..N  ← 右下「▼」(1585,719)
+        选项页  ← 选一张 + 「确定」(1703,689)
+        结局页  ← 再点 ▼ ⇒ 关闭、阶段行恢复
+      之前主循环只等"阶段行恢复"，所以卡在事件页 90 秒被诊断成"卡住"。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    last_txt = ""
+    same = 0
+    for i in range(max_pages):
+        if _stage_text():
+            log.info("事件页已处理完（阶段行恢复），共 %d 次点击", i)
+            return True
+        # 读右侧正文：翻页无变化 ⇒ 多半停在"选项页"（▼ 点不动），这时点「确定」
+        try:
+            txt = auto.get_single_line_text(crop=EVENT_CHOICE_CROP, max_retries=1) or ""
+        except Exception:                    # noqa: BLE001
+            txt = ""
+        if txt and txt == last_txt:
+            same += 1
+        else:
+            same = 0
+            last_txt = txt
+        if same >= 2:
+            x, y = EVENT_PAGE_CONFIRM
+            log.info("事件页正文不再变化（%r）⇒ 判定为选项页，点「确定」@(%d,%d)", txt[:12], x, y)
+            auto.click_element_with_pos(((x - 3, y - 3), (x + 3, y + 3)))
+            same = 0
+            last_txt = ""
+        else:
+            x, y = EVENT_PAGE_NEXT
+            log.info("事件页翻页（第 %d 次）⇒ 点「▼」@(%d,%d)", i + 1, x, y)
+            auto.click_element_with_pos(((x - 3, y - 3), (x + 3, y + 3)))
+        time.sleep(1.4)
+    return bool(_stage_text())
+
+
 #: 站点选择界面（2026-11-26 02:0x 实机取证，1920x1080 基准）
 #: 标题区：实测 (0.25,0.16,0.50,0.12) 能稳定读出「选择一张站点卡」
 STATION_SELECT_CROP = (0.25, 0.16, 0.50, 0.12)
@@ -1915,6 +1990,16 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
                 continue
         except Exception as exc:             # noqa: BLE001
             log.warning("站点选择处理异常：%s: %s", type(exc).__name__, exc)
+
+        # ---- ①.7 事件分页界面（阶段行会消失）----
+        try:
+            if not _stage_text() and _is_event_page():
+                log.hr("检测到「模拟宇宙 · 事件」页 ⇒ 翻页处理", 2)
+                _handle_event_ui()
+                time.sleep(1.0)
+                continue
+        except Exception as exc:             # noqa: BLE001
+            log.warning("事件页处理异常：%s: %s", type(exc).__name__, exc)
 
         # ---- ② 观测 ----
         text = _stage_text()
