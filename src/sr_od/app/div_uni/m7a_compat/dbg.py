@@ -62,6 +62,42 @@ def event(kind: str, **data) -> None:
             _COUNT += 1
 
 
+def decide(gate: str, **fields) -> None:
+    """记录一次**决策**：在哪个门（gate）上、依据什么、选了什么。
+
+    ★ 2026-11-26 21:5x：复盘时最大的痛点是"日志只写结果、不写为什么"，
+      要翻几十行才能猜出它为什么没按 F。``decide`` 把这些写成一条结构化事件：
+
+          {"kind":"decision","data":{"gate":"press_f","label":"随意门","outcome":"panel"}}
+
+      ``gate`` 是决策点名字（dispatch / find_door / door_candidate / approach_door /
+      press_f / station_pick / event_page），其余字段是该决策的**证据**。
+      字段会自动规整成 JSON 可序列化（元组→列表、浮点保留 2 位、长文本截断）。
+      没挂载 sink 时是 no-op（与其他事件一致）。
+    """
+    payload = {}
+    for k, v in fields.items():
+        if isinstance(v, tuple):
+            v = [(_round_if_float(x)) for x in v]
+        elif isinstance(v, list):
+            v = [(_round_if_float(x)) for x in v]
+        elif isinstance(v, float):
+            v = _round_if_float(v)
+        elif isinstance(v, str) and len(v) > 60:
+            v = v[:60]
+        payload[k] = v
+    # ★ 2026-11-26 22:0x：这里**不能**写成 ``event("decision", gate=gate, **payload)`` ——
+    #   一旦 fields 里也有 gate（例如分类事件 ``_decide("gate", gate="event_page")``），
+    #   Python 会报 duplicate keyword argument（运行期 TypeError，直接崩主循环）。
+    #   统一做法：把决策名放进 payload，再整体展开；分类事件的细分字段用 ``which``。
+    payload["gate"] = gate
+    event("decision", **payload)
+
+
+def _round_if_float(x):
+    return round(x, 2) if isinstance(x, float) else x
+
+
 def snapshot(reason: str, **data) -> None:
     """事故快照：让录制方把"最近 N 帧 + 之后几帧"落盘（滚动帧环）。"""
     event("snapshot", reason=reason, **data)

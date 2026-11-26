@@ -34,10 +34,15 @@ import re
 import time
 from typing import Optional
 
+from sr_od.app.div_uni.m7a_compat import dbg as _dbg
 from sr_od.app.div_uni.m7a_compat import log
 from sr_od.app.div_uni.m7a_compat import one_dragon_bridge as bridge
 from sr_od.app.div_uni.m7a_port import entry
 from sr_od.app.div_uni.m7a_port.divergent_universe import DivergentUniverse
+
+#: 决策事件（dbg.decide）：没挂 session 时是 no-op，绝不影响流程。
+#: 复盘时按 kind==decision 过滤，就能看到「在哪个门、依据什么、选了什么」。
+_decide = _dbg.decide
 
 # ---------------------------------------------------------------- 模板与裁剪
 ENEMY_TEMPLATE = "./assets/images/screen/divergent_universe/enemy.png"
@@ -493,6 +498,8 @@ def _press_f_series(key0=None) -> bool:
     from sr_od.app.div_uni.m7a_compat import auto
     if key0 is None:
         key0 = _stage_key()
+    _label = _prompt_label()
+    _decide("press_f", phase="press", label=_label)
     auto.press_key("f")
     none_streak = 0
     for _ in range(7):
@@ -504,10 +511,12 @@ def _press_f_series(key0=None) -> bool:
             pos = None
         if pos is not None:
             log.info("按 F 后弹出事件面板（关闭按钮 @%r）⇒ 交互已触发，先关面板", pos)
+            _decide("press_f", phase="result", label=_label, outcome="panel")
             return True
         k = _stage_key()
         if k is not None and key0 is not None and k != key0:
             log.info("按 F 后阶段推进：%r → %r", key0, _stage_text())
+            _decide("press_f", phase="result", label=_label, outcome="stage_changed")
             return True
         if k is None:
             none_streak += 1
@@ -515,8 +524,10 @@ def _press_f_series(key0=None) -> bool:
             #   而那次误报导致后面 6 分钟空等。要求"连续 2 次消失且始终没看到面板"才算过场。
             if none_streak >= 2:
                 log.info("按 F 后阶段行持续消失且无事件面板（过场/其他界面）⇒ 视为已触发交互")
+                _decide("press_f", phase="result", label=_label, outcome="vanished")
                 return True
     log.info("按 F 后没有任何变化 ⇒ 视为未生效")
+    _decide("press_f", phase="result", label=_label, outcome="no_change")
     return False
 
 
@@ -1188,6 +1199,7 @@ def _handle_event_ui(max_pages: int = 12) -> bool:
     for i in range(max_pages):
         if _stage_text():
             log.info("事件页已处理完（阶段行恢复），共 %d 次点击", i)
+            _decide("event_page", clicks=i, done=True)
             return True
         # 读右侧正文：翻页无变化 ⇒ 多半停在"选项页"（▼ 点不动），这时点「确定」
         try:
@@ -1210,6 +1222,7 @@ def _handle_event_ui(max_pages: int = 12) -> bool:
             log.info("事件页翻页（第 %d 次）⇒ 点「▼」@(%d,%d)", i + 1, x, y)
             auto.click_element_with_pos(((x - 3, y - 3), (x + 3, y + 3)))
         time.sleep(1.4)
+    _decide("event_page", clicks=max_pages, done=bool(_stage_text()))
     return bool(_stage_text())
 
 
@@ -1374,6 +1387,7 @@ def _find_random_door(self, max_turns: int = 8, deg: float = 45.0) -> bool:
                      i + 1, max_turns)
             _turn_to_door(self, box, max_steps=3)
             if _approach_door_checked(self, box, None, max_seconds=20.0):
+                _decide("find_door", ok=True, path="visual", box=box)
                 return True
             log.info("该候选接近后没确认「随意门」⇒ 拉黑，继续环视")
             _mark_ev(box)
@@ -1382,10 +1396,12 @@ def _find_random_door(self, max_turns: int = 8, deg: float = 45.0) -> bool:
             lab = _prompt_label()
             if _is_random_door_label(lab):
                 log.info("第 %d/%d 个方向看到「%s」⇒ 按 F 进门", i + 1, max_turns, lab)
+                _decide("find_door", ok=True, path="label", label=lab)
                 return _press_f_series(None)
         _turn_camera(deg / 120.0)          # 一次约 45°
         time.sleep(0.25)
     log.info("环视 %d 个方向没找到「随意门」标签", max_turns)
+    _decide("find_door", ok=False, turns=max_turns)
     return False
 
 
@@ -1402,6 +1418,7 @@ def _pick_station(prefer: tuple[str, ...] = ("战斗", "精英", "商店")) -> b
         if not pt:
             continue
         log.info("选择站点卡：%s @%r", name, pt)
+        _decide("station_pick", card=name, point=pt)
         auto.click_element_with_pos(((pt[0] - 3, pt[1] - 3), (pt[0] + 3, pt[1] + 3)))
         time.sleep(0.9)
     x, y = STATION_CONFIRM
@@ -1432,12 +1449,15 @@ def _approach_door_checked(self, box, key0=None, max_seconds: float = 20.0) -> b
             lab = _prompt_label()
             if _is_random_door_label(lab):
                 log.info("标签确认「%s」⇒ 按 F 进门", lab)
+                _decide("approach_door", result="label_ok", label=lab)
                 return _press_f_series(key0)
             if _is_craft_device(lab):
                 log.info("标签是「%s」（台座）⇒ 不按", lab)
+                _decide("approach_door", result="craft_device", label=lab)
                 return False
             if lab and ("事件" in lab):
                 log.info("标签是事件「%s」⇒ 不按（交给事件流程）", lab)
+                _decide("approach_door", result="event", label=lab)
                 return False
             log.info("标签读不出（%r）⇒ 按一次 F 兜底", lab)
             return _press_f_series(key0)
@@ -1463,6 +1483,7 @@ def _try_door_candidates(self, max_tries: int = 4, max_seconds: float = 18.0) ->
         k = _stage_key()
         if k is not None and key0 is not None and k != key0:
             log.info("阶段已推进 ⇒ 门进对了")
+            _decide("door_candidate", round=i + 1, result="stage_changed")
             return True
         box = _door_box(self)
         if box is None:
@@ -1476,12 +1497,14 @@ def _try_door_candidates(self, max_tries: int = 4, max_seconds: float = 18.0) ->
             time.sleep(0.25)
             continue
         log.info("第 %d/%d 轮：走向门候选 %r", i + 1, max_tries, box)
+        _decide("door_candidate", round=i + 1, result="approach", box=box)
         _turn_to_door(self, box, max_steps=3)
         ok = _approach_door_checked(self, box, key0, max_seconds=max_seconds)
         if ok:
             return True
         # 没成：拉黑这扇，后退离开，避免每一轮都撞同一扇
         _mark_ev(box)
+        _decide("door_candidate", round=i + 1, result="rejected", box=box)
         _back_off_door(self, seconds=3.0)
     return False
 
@@ -1985,6 +2008,7 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
         try:
             if _is_station_select():
                 log.hr("检测到「选择下一站」界面 ⇒ 选站点卡", 2)
+                _decide("gate", which="station_select")
                 _pick_station()
                 time.sleep(2.0)
                 continue
@@ -1995,6 +2019,7 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
         try:
             if not _stage_text() and _is_event_page():
                 log.hr("检测到「模拟宇宙 · 事件」页 ⇒ 翻页处理", 2)
+                _decide("gate", which="event_page")
                 _handle_event_ui()
                 time.sleep(1.0)
                 continue
@@ -2079,10 +2104,13 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
 
         # ---- ⑦ 分发（与旧版一致）----
         if any(k in station for k in ("首领", "战斗", "精英", "转化")):
+            _decide("dispatch", station=station, handler="battle", cur=cur, total=total)
             self.process_battle_stage()
         elif any(k in station for k in ("空白", "休整", "商店", "财富")):
+            _decide("dispatch", station=station, handler="finish", cur=cur, total=total)
             self.process_battle_stage_finish()
         elif any(k in station for k in ("事件", "异常", "奖励", "铸造")):
+            _decide("dispatch", station=station, handler="event", cur=cur, total=total)
             self.process_event_stage()
         else:
             log.info("暂不支持的区域类型：%s", station)

@@ -1,33 +1,47 @@
-"""M2 实机验证：跑一局差分宇宙，观察**状态机转移**与**卡住自诊断**是否真的出现。
+"""M2 实机验证：跑一局差分宇宙，**带预期**观察状态机与决策链。
 
-这是 M2 的最后一条验收（离线测试已证明逻辑，这条要实机证明"卡住时能自报"）。
+两种模式
+--------
+1. **跑满时长**（老行为，不带 `--expect-*`）::
 
-用法（谷段跑）::
+       python tools\\dbg\\m2_live.py --minutes 12
 
-    python tools\\dbg\\m2_live.py --minutes 12
-    python tools\\dbg\\m2_live.py --minutes 12 --no-session      # 不录帧（省磁盘）
+2. **单假设验证（推荐）** —— 带预期，**达成即成功退出 / 超时立即中止并留证据**::
+
+       python tools\\dbg\\m2_live.py --expect-stage "2/13" --expect-within 90
+
+   ★ 2026-11-26 21:5x 新增（作者要求"迭代要快、别跑满 12 分钟才发现注定失败"）：
+     之前一轮 12 分钟，明明第 90 秒就看出"环视没门"，还要等扫场 100 秒跑完。
+     现在：主循环跑在后台线程，主线程每秒看一次阶段行；
+       * 预期达成 ⇒ 立刻收尾，退出码 0；
+       * 超时未达成 ⇒ **立刻中止**，把「最后帧 + 阶段 + 决策统计 + 失败类型」写进
+         ``debug/failures/<时间>-<名字>/``，退出码 2。
 
 流程
 ----
 1. 接管游戏窗口 → attach M0 session（帧库 + 事件，默认 1 fps）；
 2. 若不在差分宇宙局内则进局；
-3. 装上移植版的四个处理器（re_enter / battle_stage / stage_finish / event_stage），
-   跑 ``runner._our_loop``（状态机驱动版）；
-4. 收尾：释放按键 → 生成回放页 → 汇总本局出现的「状态转移」与「卡住诊断」。
+3. 装上移植版四个处理器，跑 ``runner._our_loop``（状态机驱动版）；
+4. 收尾（**任何路径都走**）：释放按键（复用 ``release_keys.main``）、断开桥接、收 session、
+   生成回放页、写失败快照/汇总。
 
 注意
 ----
 * 只在 DeepSeek API 谷段跑（峰段：周一至周五 09:00–12:00、14:00–18:00）；
 * 全程用 CaptureGate 单点截图（M0 保证），非并发截图；
 * 按 F 走低频单次 + 稳定确认 + 冷却（作者要求，勿改）；
-* 收尾必做：释放按键、清进程、关游戏。
+* **中止时会强杀进程**（``os._exit``）：所以必须**先**释放按键再退出，
+  否则游戏层面按键卡住（作者 2026-11-15 抓过两次）。
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+import threading
+import time
 import types
 from pathlib import Path
 
@@ -44,6 +58,8 @@ sys.path.insert(0, str(PROJECT / "src"))
 
 import dbg  # noqa: E402
 
+FAIL_ROOT = PROJECT / "debug" / "failures"
+
 
 def _start_focus_keeper(interval: float = 15.0):
     """前台保活线程：每 interval 秒确认游戏窗口是前台，不是就拉回来。
@@ -52,16 +68,13 @@ def _start_focus_keeper(interval: float = 15.0):
       而单独探针里同样的 _walk / _turn_camera 差分是 10~18 ⇒ 差别就在**前台**。
       后台 python 进程不会抢焦点，但别的窗口（终端/IDE）可能抢走游戏焦点。
     """
-    import threading
-    import time as _t
-
     import win32gui
 
-    state = {"hwnd": None, "fixes": 0}
+    state = {"hwnd": None, "fixes": 0, "stop": False}
 
     def loop():
         while not state.get("stop"):
-            _t.sleep(interval)
+            time.sleep(interval)
             try:
                 hs = []
                 win32gui.EnumWindows(
@@ -82,30 +95,122 @@ def _start_focus_keeper(interval: float = 15.0):
     return state
 
 
-def _read_stuck(session_dir: Path) -> tuple[int, int]:
-    """回读 session：统计卡住诊断与状态转移条数。"""
-    stuck = transitions = 0
-    ev = session_dir / "events.jsonl"
+def _read_counts(session_dir: Path | None) -> dict:
+    """回读 session：卡住诊断、状态转移、以及**按 gate 统计的决策条数**。"""
+    out = {"stuck": 0, "transitions": 0, "decisions": {}, "press_f_outcomes": {}}
+    if not session_dir:
+        return out
+    ev = Path(session_dir) / "events.jsonl"
     if not ev.is_file():
-        return 0, 0
+        return out
     for line in ev.read_text(encoding="utf-8").splitlines():
         try:
             e = json.loads(line)
         except Exception:                    # noqa: BLE001
             continue
-        if e.get("kind") == "detect" and (e.get("data") or {}).get("name") == "stuck":
-            stuck += 1
-        if e.get("kind") == "state":
-            transitions += 1
-    return stuck, transitions
+        kind = e.get("kind")
+        data = e.get("data") or {}
+        if kind == "detect" and data.get("name") == "stuck":
+            out["stuck"] += 1
+        elif kind == "state":
+            out["transitions"] += 1
+        elif kind == "decision":
+            gate = data.get("gate", "?")
+            out["decisions"][gate] = out["decisions"].get(gate, 0) + 1
+            if gate == "press_f" and data.get("outcome"):
+                oc = data["outcome"]
+                out["press_f_outcomes"][oc] = out["press_f_outcomes"].get(oc, 0) + 1
+    return out
+
+
+def _guess_fail_type(stage: str, expect: str, counts: dict) -> str:
+    """根据"预期没达成"和决策统计，给这次失败归一个类型（便于按类聚合）。"""
+    if counts["decisions"].get("find_door", 0):
+        return "DOOR_NOT_FOUND"          # 找了门但没找到/没进去
+    if counts["decisions"].get("gate", 0):
+        return "PANEL_GATE_STUCK"        # 卡在选择界面/事件页
+    if counts.get("stuck", 0):
+        return "STUCK_DIAGNOSED"
+    if not stage:
+        return "NO_STAGE_TEXT"
+    return "STAGE_NOT_ADVANCED"
+
+
+def _hard_release_and_detach(keeper, sess, bridge) -> dict:
+    """收尾：停保活 → 释放按键（复用 release_keys 工具）→ 断开桥接 → 收 session。"""
+    info = {}
+    try:
+        if keeper is not None:
+            keeper["stop"] = True
+    except Exception:                        # noqa: BLE001
+        pass
+    try:
+        b = bridge.current_input()
+        if b is not None:
+            b.release_all_keys("m2_live 收尾")
+    except Exception:                        # noqa: BLE001
+        pass
+    try:
+        import release_keys
+
+        rc = release_keys.main()
+        info["release_rc"] = rc
+    except Exception as exc:                 # noqa: BLE001
+        info["release_rc"] = f"ERR {type(exc).__name__}: {exc}"
+    try:
+        bridge.uninstall_bridge()
+    except Exception:                        # noqa: BLE001
+        pass
+    try:
+        info["session"] = dbg.detach() if sess else None
+    except Exception as exc:                 # noqa: BLE001
+        info["session"] = {"error": f"{type(exc).__name__}: {exc}"}
+    return info
+
+
+def _write_failure(dir_path: Path, payload: dict, ctl, session_dir: Path | None) -> str | None:
+    """写失败快照：summary.json + 最后录到的帧 + 当前实时帧。"""
+    dir_path.mkdir(parents=True, exist_ok=True)
+    last_frame = None
+    if session_dir:
+        frames = sorted((Path(session_dir) / "frames").glob("*.jpg"))
+        if frames:
+            last_frame = frames[-1]
+    if last_frame:
+        try:
+            (dir_path / "last_recorded.jpg").write_bytes(last_frame.read_bytes())
+            payload["last_frame"] = "last_recorded.jpg"
+        except Exception:                    # noqa: BLE001
+            pass
+    if ctl is not None:
+        try:
+            import cv2
+
+            rgb = ctl.get_screenshot()
+            if rgb is not None:
+                import numpy as np
+
+                bgr = cv2.cvtColor(np.asarray(rgb), cv2.COLOR_RGB2BGR)
+                cv2.imwrite(str(dir_path / "at_abort.png"), bgr)
+                payload["at_abort"] = "at_abort.png"
+        except Exception:                    # noqa: BLE001
+            pass
+    (dir_path / "summary.json").write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    return str(dir_path / "summary.json")
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="M2 实机验证（状态机 + 卡住诊断）")
+    ap = argparse.ArgumentParser(description="M2 实机验证（带预期 / 早停 / 失败快照）")
     ap.add_argument("--minutes", type=float, default=12.0, help="主循环预算（分钟）")
     ap.add_argument("--fps", type=float, default=1.0, help="录制帧率")
     ap.add_argument("--name", default="m2live", help="session 名字后缀")
     ap.add_argument("--no-session", action="store_true", help="不录帧")
+    ap.add_argument("--expect-stage", default="",
+                    help="预期阶段行包含该子串（如 2/13）；给了就进入单假设模式")
+    ap.add_argument("--expect-within", type=float, default=120.0,
+                    help="预期必须在多少秒内达成（默认 120）")
+    ap.add_argument("--expect-name", default="", help="这次假设的名字（写进失败归集）")
     args = ap.parse_args()
 
     from one_dragon.base.controller.pc_controller_base import PcControllerBase
@@ -146,32 +251,106 @@ def main() -> int:
     du.process_battle_stage_finish = types.MethodType(runner._our_stage_finish, du)
     du.process_event_stage = types.MethodType(runner._our_event_stage, du)
 
+    # ---------- 单假设模式：预期 + 早停 + 失败快照 ----------
+    if args.expect_stage:
+        stage0 = runner._stage_text() or ""
+        target = args.expect_stage
+        if target in stage0:
+            print(f"  ⚠ 起始阶段已是 {stage0!r}（含预期 {target!r}）⇒ 这条预期无意义，换个更靠后的阶段")
+            _hard_release_and_detach(keeper, sess, bridge)
+            return 3
+
+        holder = {"stage": stage0, "done": False}
+        t0 = time.monotonic()
+        tag = args.expect_name or target.replace("/", "_")
+
+        def _worker():
+            try:
+                holder["ok"] = runner._our_loop(du, max_minutes=args.minutes)
+            except Exception as exc:         # noqa: BLE001
+                holder["error"] = f"{type(exc).__name__}: {exc}"
+            finally:
+                holder["done"] = True
+
+        th = threading.Thread(target=_worker, name="m2-loop", daemon=True)
+        th.start()
+        print(f"  预期 [{tag}]：{args.expect_within:.0f} 秒内阶段行应出现 {target!r}", flush=True)
+
+        verdict, code = None, 0
+        while True:
+            stage_now = runner._stage_text() or ""
+            if stage_now:
+                holder["stage"] = stage_now
+            if target in stage_now:
+                verdict, code = "EXPECT_MET", 0
+                break
+            if holder.get("error"):
+                verdict, code = "LOOP_ERROR", 4
+                break
+            if time.monotonic() - t0 > args.expect_within:
+                verdict, code = "EXPECT_TIMEOUT", 2
+                break
+            if holder["done"] and not holder.get("ok"):
+                # 主循环自己退出了（预算到/结束），而预期没达成
+                verdict, code = "LOOP_EXITED", 2
+                break
+            # 每 10 秒报一次进度，方便边跑边看
+            el = time.monotonic() - t0
+            if int(el) % 10 == 0:
+                print(f"    [{el:5.0f}s] 阶段={stage_now!r}", flush=True)
+                time.sleep(1.0)
+            time.sleep(0.5)
+
+        elapsed = time.monotonic() - t0
+        info = _hard_release_and_detach(keeper, sess, bridge)
+        sdir = (info.get("session") or {}).get("dir")
+        counts = _read_counts(Path(sdir) if sdir else None)
+        payload = {
+            "verdict": verdict,
+            "expect": target,
+            "expect_within_s": args.expect_within,
+            "expect_name": tag,
+            "started_stage": stage0,
+            "final_stage": runner._stage_text() or "",
+            "elapsed_s": round(elapsed, 1),
+            "loop_ok": holder.get("ok"),
+            "loop_error": holder.get("error"),
+            "counts": counts,
+            "session": sdir,
+            "fail_type": None if code == 0 else _guess_fail_type(
+                runner._stage_text() or "", target, counts),
+        }
+        print(f"\n  判定：{verdict}  用时 {elapsed:.0f}s  最终阶段={payload['final_stage']!r}")
+        print(f"  决策统计：{counts['decisions']}")
+        print(f"  press_f 结果分布：{counts['press_f_outcomes']}")
+        print(f"  释放按键：{info.get('release_rc')}   session：{sdir}")
+        if code != 0:
+            path = _write_failure(FAIL_ROOT / f"{time.strftime('%Y%m%d-%H%M%S')}-{tag}", payload, ctl, Path(sdir) if sdir else None)
+            print(f"  ✗ 失败类型：{payload['fail_type']}")
+            print(f"  失败快照：{path}")
+        else:
+            print("  ✓ 预期达成（早停退出）")
+        sys.stdout.flush()
+        # 主循环线程是 daemon，直接用 os._exit 保证立刻停（按键已释放）
+        os._exit(code)
+
+    # ---------- 老模式：跑满时长 ----------
     ok = False
     try:
         ok = runner._our_loop(du, max_minutes=args.minutes)
     finally:
-        try:
-            b = bridge.current_input()
-            if b:
-                b.release_all_keys("M2 实机验证收尾")
-        except Exception:                    # noqa: BLE001
-            pass
-        bridge.uninstall_bridge()
-        try:
-            keeper["stop"] = True
-        except Exception:                    # noqa: BLE001
-            keeper = None
-        info = dbg.detach() if sess else None
+        info = _hard_release_and_detach(keeper, sess, bridge)
 
     print(f"  主循环结果：{ok!r}  最终阶段={runner._stage_text()!r}")
-    if info:
-        sdir = Path(str(info.get("dir")))
-        stuck, trans = _read_stuck(sdir)
-        print(f"  session：帧 {info.get('frames')}  事件 {info.get('events')}"
-              f"  状态转移 {trans}  **卡住诊断 {stuck}**")
-        print(f"  回放页：{info.get('replay')}")
-        print(f"  gate 统计：{info.get('gate')}")
-        if stuck == 0:
+    sdir = (info.get("session") or {}).get("dir")
+    if sdir:
+        counts = _read_counts(Path(sdir))
+        print(f"  session：帧 {(info.get('session') or {}).get('frames')}"
+              f"  事件 {(info.get('session') or {}).get('events')}"
+              f"  状态转移 {counts['transitions']}  **卡住诊断 {counts['stuck']}**")
+        print(f"  回放页：{(info.get('session') or {}).get('replay')}")
+        print(f"  决策统计：{counts['decisions']}")
+        if counts["stuck"] == 0:
             print("  提示：本局没有触发卡住诊断（可能是顺利推进，或预算内没到时限）")
     return 0
 
