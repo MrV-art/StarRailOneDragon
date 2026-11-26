@@ -590,6 +590,7 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
     _sweep_blocked = 0
     _sweep_prev = _screen_sig()
     _sweep_next_check = time.monotonic() + 1.0
+    _sweep_visual_next = time.monotonic() + 2.0
     try:
         deadline = time.monotonic() + max_seconds
         while time.monotonic() < deadline:
@@ -647,6 +648,15 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
                         _sweep_prev = _screen_sig()
                 else:
                     _sweep_blocked = 0
+                # ★ 2026-11-26 20:2x：走的过程中**每 ~2 秒**查一次视觉门。
+                #   夜景区出口常在我们"路过"的视野里，只靠 F 提示（近距离才亮）会漏。
+                if time.monotonic() >= _sweep_visual_next:
+                    _sweep_visual_next = time.monotonic() + 2.0
+                    _vbox = _find_random_door_visual()
+                    if _vbox is not None:
+                        log.info("长距扫场途中**视觉**看到随意门 ⇒ 停下返回（交给上层接近）")
+                        hit = True
+                        return True
             if f_prompt():
                 # ★ 低频：先确认提示稳定（2/3 次），再按**一次**
                 if _f_prompt_stable(3, 0.25):
@@ -834,9 +844,8 @@ def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> boo
     #   比"补走 + 长距扫场撞墙"高效得多，所以放在最前面。
     try:
         if _find_random_door(self):
-            if _press_f_series(None):
-                log.info("已按 F 进入随意门 ⇒ 交给主循环处理「选择下一站」")
-                return True
+            log.info("已进入随意门 ⇒ 交给主循环处理「选择下一站」")
+            return True
         # 环视没找到 ⇒ 逐个门候选"走过去 + 标签确认"
         if _try_door_candidates(self):
             log.info("门候选尝试成功 ⇒ 交给主循环处理「选择下一站」")
@@ -922,10 +931,8 @@ def _our_battle_stage(self):
     # ①.5 **没有敌人时先找出口**（2026-11-26 02:5x 实机：这轮没敌人 ⇒ 直接进网格巡逻，
     #      而巡逻里的"补走 + 长距扫场"会先撞墙 100 秒。出口判据应该优先。）
     if _find_random_door(self):
-        if _press_f_series(None):
-            log.info("已按 F 进入随意门 ⇒ 交给主循环处理「选择下一站」")
-            return
-        log.info("按 F 没进成 ⇒ 继续逐候选尝试")
+        log.info("已进入随意门 ⇒ 交给主循环处理「选择下一站」")
+        return
 
     # ①.6 逐个门候选试（YOLO 候选 + F 标签确认；夜景区靠这条）
     if _try_door_candidates(self):
@@ -1230,14 +1237,19 @@ def _find_random_door(self, max_turns: int = 8, deg: float = 45.0) -> bool:
     for i in range(max_turns):
         box = _find_random_door_visual()
         if box is not None:
-            log.info("第 %d/%d 个方向**视觉**命中随意门 ⇒ 转身对准", i + 1, max_turns)
+            log.info("第 %d/%d 个方向**视觉**命中随意门 ⇒ 转身走过去（F 标签为闸门）",
+                     i + 1, max_turns)
             _turn_to_door(self, box, max_steps=3)
-            return True
+            if _approach_door_checked(self, box, None, max_seconds=20.0):
+                return True
+            log.info("该候选接近后没确认「随意门」⇒ 拉黑，继续环视")
+            _mark_ev(box)
+            continue
         if _f_prompt_stable(2, 0.12):
             lab = _prompt_label()
             if _is_random_door_label(lab):
-                log.info("第 %d/%d 个方向看到「%s」⇒ 就是出口", i + 1, max_turns, lab)
-                return True
+                log.info("第 %d/%d 个方向看到「%s」⇒ 按 F 进门", i + 1, max_turns, lab)
+                return _press_f_series(None)
         _turn_camera(deg / 120.0)          # 一次约 45°
         time.sleep(0.25)
     log.info("环视 %d 个方向没找到「随意门」标签", max_turns)
@@ -1564,9 +1576,8 @@ def _our_event_stage(self) -> None:
     # ★ 2026-11-26 02:0x：出口就是粉色的「随意门」，站在门前 F 标签直接写「随意门」。
     #   比"长距扫场 + 撞墙"高效得多（扫场是撞墙才发现的最后手段）。
     if _find_random_door(self):
-        if _press_f_series(key0):
-            log.info("已按 F 进入随意门 ⇒ 交给主循环处理「选择下一站」")
-            return
+        log.info("已进入随意门 ⇒ 交给主循环处理「选择下一站」")
+        return
     if _long_sweep(self, seconds_per_dir=20.0, directions=3):
         return
     # ★ 20:1x：扫场也失败 ⇒ 走固定脱困（不依赖画面差度量）
