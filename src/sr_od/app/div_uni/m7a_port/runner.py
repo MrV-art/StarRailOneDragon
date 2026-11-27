@@ -265,6 +265,115 @@ def _strafe(key: str, seconds: float) -> None:
     time.sleep(0.3)
 
 
+#: 指路箭头（▸▸▸）的青色区间（2026-11-27 18:0x 从实机帧裁切确认）
+GUIDE_ARROW_LO = (78, 100, 130)
+GUIDE_ARROW_HI = (102, 255, 255)
+#: 判定阈值：总像素面积 ≥ 800 且至少 2 个箭头块（滤掉零散青色高光）
+GUIDE_ARROW_MIN_AREA = 800
+GUIDE_ARROW_MIN_COUNT = 2
+
+
+def _find_guide_arrow():
+    """找**指路箭头**（青色 ▸▸▸），返回 ``((x1,y1),(x2,y2))`` 或 None。
+
+    ★ 2026-11-27 18:0x：差分宇宙区域里有游戏自带的**方向标记**（青色像素风三角箭头，
+      通常 2~4 个并排）。它是免费的导航线索 —— 朝它走就是朝游戏推荐的方向走，
+      比"随机巡逻 90 秒"高效得多。颜色比门稳定（门有光照/透视变化，箭头是 UI 风格）。
+
+    实测（debug/arrows/020005_to_door_detected.png）：最大组正好套住一组 4 个箭头。
+    """
+    import cv2
+    import numpy as np
+
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    try:
+        auto.take_screenshot()
+        shot = auto.screenshot
+        if shot is None:
+            return None
+        frame = np.asarray(shot)
+        bgr = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
+    except Exception:                        # noqa: BLE001
+        return None
+
+    h, w = bgr.shape[:2]
+    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+    mask = cv2.inRange(hsv, np.array(GUIDE_ARROW_LO), np.array(GUIDE_ARROW_HI))
+    band = np.zeros_like(mask)
+    band[int(0.12 * h):int(0.80 * h), :] = 255      # 只看画面中部，避开 HUD
+    mask = cv2.bitwise_and(mask, band)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8), iterations=2)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8), iterations=1)
+    cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    blobs = []
+    for c in cnts:
+        x, y, bw, bh = cv2.boundingRect(c)
+        area = bw * bh
+        if area < 120 or area > 8000:
+            continue
+        ar = bw / max(1, bh)
+        if not (0.45 <= ar <= 2.6):
+            continue
+        if float(cv2.contourArea(c)) / max(1, area) < 0.35:
+            continue
+        blobs.append((x, y, bw, bh))
+    if not blobs:
+        return None
+    blobs.sort(key=lambda b: (b[1], b[0]))
+    groups: list[list[tuple]] = []
+    for b in blobs:
+        placed = False
+        for g in groups:
+            lx, ly, lw, lh = g[-1]
+            if abs(ly - b[1]) <= max(24, lh) and abs(b[0] - lx) <= max(120, 3 * lw):
+                g.append(b)
+                placed = True
+                break
+        if not placed:
+            groups.append([b])
+    best = None
+    for g in groups:
+        x1 = min(b[0] for b in g)
+        y1 = min(b[1] for b in g)
+        x2 = max(b[0] + b[2] for b in g)
+        y2 = max(b[1] + b[3] for b in g)
+        area = (x2 - x1) * (y2 - y1)
+        if area >= GUIDE_ARROW_MIN_AREA and len(g) >= GUIDE_ARROW_MIN_COUNT:
+            if best is None or area > best[0]:
+                best = (area, ((x1, y1), (x2, y2)))
+    return best[1] if best else None
+
+
+def _follow_guide_arrow(self, max_seconds: float = 20.0) -> bool:
+    """朝指路箭头走一段（先对准再前进，边走边重新检测）。
+
+    返回 True 表示"这轮确实跟着箭头走了"（调用方据此决定是否继续巡逻）。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    key0 = _stage_key()
+    started = time.monotonic()
+    seen = 0
+    while time.monotonic() - started < max_seconds:
+        box = _find_guide_arrow()
+        if box is None:
+            break
+        seen += 1
+        (x1, y1), (x2, y2) = box
+        _turn_to_door(self, box, max_steps=2)      # 复用"对准框中心"的转向
+        _walk(0.9, sprint=True, stop_on_enemy=True)
+        k = _stage_key()
+        if k is not None and key0 is not None and k != key0:
+            log.info("跟着指路箭头走 ⇒ 阶段推进：%r → %r", key0, _stage_text())
+            return True
+    if seen:
+        _decide("guide_arrow", seen=seen, seconds=time.monotonic() - started)
+        log.info("跟箭头走了 %d 次（%.0fs）", seen, time.monotonic() - started)
+        return seen > 0
+    return False
+
+
 #: 相对拖拽标定：**400px ≈ 10°**（2026-11-26 02:0x 实测：dx=+400 让事件框 cx 443→241）
 _REL_PX_PER_DEG = 40.0
 
@@ -1800,6 +1909,15 @@ def _explore_for_targets(self, max_seconds: float = 150.0, leg_seconds: float = 
         legs += 1
         log.info("巡逻第 %d 段（已 %.0fs / %.0fs）", legs, time.monotonic() - started, max_seconds)
         _leg_sig = _screen_sig()
+        # ★ 2026-11-27 18:1x：先看有没有**指路箭头**（▸▸▸）—— 有就朝它走，
+        #   这是"游戏自己给的推荐方向"，比随机巡逻靠谱。
+        try:
+            if _find_guide_arrow() is not None:
+                log.info("看到指路箭头 ⇒ 先跟箭头走一段")
+                if _follow_guide_arrow(self, max_seconds=12.0):
+                    return True
+        except Exception as exc:             # noqa: BLE001
+            log.debug("跟箭头失败：%s: %s", type(exc).__name__, exc)
         leg_deadline = time.monotonic() + leg_seconds
         auto.press_key_down("w")
         auto.press_key_down("shift")
