@@ -145,6 +145,52 @@ def ensure_ready(controller, *, enter_run: bool = True, retries: int = 2) -> boo
 
 
 # ---------------------------------------------------------------- re-enter
+def _reenter_via_terminal(self, timeout: float = 120.0) -> bool:
+    """**安全的重新进入**：F(差分宇宙) → 开始游戏 → 继续进度。
+
+    ★ 2026-11-28 07:5x 实机事故：轻量返回失败后走 ``navigate_to_mode_select``
+      （手机菜单 → 星际和平指南 → 差分宇宙），结果点进了旁边的**「梦境护照」**，
+      把这一局彻底带丢。而实际有效路径极简：暂离后角色就站在差分宇宙终端前，
+      **按 F** → 首页「开始游戏」 → 模式选择「继续进度」。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    def click_text(target: str, min_y: float = 0.0) -> bool:
+        pos = _find_text_pos(target, min_y=min_y)
+        if pos is None:
+            return False
+        auto.click_element_with_pos(((pos[0] - 4, pos[1] - 4), (pos[0] + 4, pos[1] + 4)))
+        log.info("  点了「%s」@%r", target, pos)
+        return True
+
+    started = time.monotonic()
+    for i in range(4):
+        if time.monotonic() - started > timeout:
+            break
+        if _stage_text():
+            log.info("已回到局内（阶段=%r）", _stage_text())
+            return True
+        lab = _prompt_label() or ""
+        if "差分宇宙" in lab:
+            log.info("  差分宇宙终端前（F 标签=%r）⇒ 按 F", lab)
+            auto.press_key("f"); time.sleep(0.2)
+            time.sleep(3.5)
+            continue
+        if click_text("开始游戏"):
+            time.sleep(3.5)
+            continue
+        if click_text("继续进度"):
+            time.sleep(6.0)
+            continue
+        if click_text("继续进度", min_y=0.55):
+            time.sleep(6.0)
+            continue
+        log.info("  终端安全路径第 %d 次没找到可操作项 ⇒ ESC 清面板", i + 1)
+        auto.press_key("esc"); time.sleep(0.3)
+        time.sleep(1.2)
+    return bool(_stage_text())
+
+
 def _our_re_enter(self, timeout: float = 120.0) -> bool:
     """替换移植代码的 ``process_re_enter``：用我们**已验证**的入口来续档。
 
@@ -177,8 +223,10 @@ def _our_re_enter(self, timeout: float = 120.0) -> bool:
 
     ok = entry.resume_to_mode_select(timeout=timeout)
     if not ok:
-        log.info("轻量返回失败，改用完整入口（不自动续档）")
-        ok = entry.navigate_to_mode_select(timeout=min(240.0, timeout), enter_run=False)
+        # ★ 2026-11-28 07:5x：原来这里走 navigate_to_mode_select（手机菜单导航），
+        #   实测会点进旁边的「梦境护照」把对局带丢。改成**终端安全路径**。
+        log.info("轻量返回失败 ⇒ 走终端安全路径（F 差分宇宙 → 开始游戏 → 继续进度）")
+        ok = _reenter_via_terminal(self, timeout=min(180.0, timeout))
     if not ok:
         # 点模式卡有时会**直接续档进局**（界面 divergent_in_run），此时也算达成目的
         if screen.is_in_run():
