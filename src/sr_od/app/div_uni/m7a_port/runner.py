@@ -1113,12 +1113,67 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
     return False
 
 
+def _exit_by_walk_and_reenter(self, tries: int = 3, walk_seconds: float = 12.0) -> bool:
+    """**照 M7A 的做法**过区：直走 + 轮询 F；走不通就"重置位置"再走。
+
+    ★ 2026-11-28 04:1x 由 1049 帧实机录像标定（debug/m7a_ref/20261128-001229-m7a-run）：
+      参考实现进门的工作方式极简 ——
+        1. ``forward_until``：**按住 W 一直走**，只要出现 F 提示就按（``check_text=0``，
+           连文字都不比对）；录像里 `[F] 随意门` 只在帧 610~612（门贴脸 1~2 m）才出现；
+        2. 走不到就 "战术退出"（``close_and_exit(to_exit=False)`` = 我们的重置位置），
+           重进后**角色会面向出口**，再直走即可 —— 录像里事件区那轮正是
+           `尝试重新进入当前关卡` → 40 秒后 `成功进入随意门`。
+
+    我们原先"3 位置 × 8 方向环视 + 90 秒巡逻"是在**赌方向**；M7A 靠重置把方向归位。
+    """
+    key0 = _stage_key()
+    for i in range(tries):
+        if self.stage_finish or self.end_loop:
+            return False
+        k = _stage_key()
+        if k is not None and key0 is not None and k != key0:
+            log.info("阶段已推进：%r", _stage_text())
+            return True
+        log.info("直走 %.0f 秒 + 轮询 F（第 %d/%d 次；M7A forward_until 等价）",
+                 walk_seconds, i + 1, tries)
+        if _walk_until_f_or_stage(self, max_seconds=walk_seconds):
+            return True
+        k = _stage_key()
+        if k is not None and key0 is not None and k != key0:
+            log.info("直走后阶段已推进：%r", _stage_text())
+            return True
+        if i + 1 >= tries:
+            break
+        log.info("直走 %.0f 秒没遇到 F ⇒ **重置位置**（M7A 战术退出；重进后角色面向出口）",
+                 walk_seconds)
+        try:
+            if _our_re_enter(self):
+                time.sleep(2.0)
+                key0 = _stage_key()
+                continue
+            log.warning("重置位置失败 ⇒ 停止这条策略")
+            break
+        except Exception as exc:             # noqa: BLE001
+            log.warning("重置位置异常：%s: %s", type(exc).__name__, exc)
+            break
+    return False
+
+
 def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> bool:
     """过区：**系统搜门**（原地转一圈 → 前压换位置 → 再转），找到就走进去。
 
     01:14 离线问诊结论（tools/m7a_oracle.py）：卡住那帧 M7A 自己也判"没门"
     （door 0.53 / YOLO door None），所以这里要的不是更聪明的判据，而是**有组织地搜索**。
     """
+
+    # ★★★ 2026-11-28 04:1x 由实机录像标定出的**最忠实的 M7A 过区方式**：直走 + F 轮询，
+    #      走不到就重置位置（重进后角色面向出口）。比任何"找门/认标签"都简单可靠，放最前。
+    try:
+        if _exit_by_walk_and_reenter(self, tries=3, walk_seconds=12.0):
+            log.info("照 M7A 方式（直走+重置位置）已过区")
+            return True
+    except Exception as exc:                 # noqa: BLE001
+        log.warning("exit_by_walk_and_reenter 异常：%s: %s", type(exc).__name__, exc)
 
     # ★★ 2026-11-27 22:5x **M7A 的正解**（3rdparty/Auto_Simulated_Universe/diver.py::portal_opening_days）：
     #   它根本不"找门"——而是 OCR 世界里「XX（区域）」的**悬浮标签**，把标签中心对准屏幕中心
