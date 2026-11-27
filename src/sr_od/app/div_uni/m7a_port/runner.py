@@ -270,7 +270,7 @@ GUIDE_ARROW_LO = (78, 100, 130)
 GUIDE_ARROW_HI = (102, 255, 255)
 #: 判定阈值：总像素面积 ≥ 800 且至少 2 个箭头块（滤掉零散青色高光）
 GUIDE_ARROW_MIN_AREA = 800
-GUIDE_ARROW_MIN_COUNT = 2
+GUIDE_ARROW_MIN_COUNT = 3
 
 
 def _find_guide_arrow():
@@ -339,7 +339,9 @@ def _find_guide_arrow():
         x2 = max(b[0] + b[2] for b in g)
         y2 = max(b[1] + b[3] for b in g)
         area = (x2 - x1) * (y2 - y1)
-        if area >= GUIDE_ARROW_MIN_AREA and len(g) >= GUIDE_ARROW_MIN_COUNT:
+        w_g, h_g = x2 - x1, y2 - y1
+        wide = (w_g / max(1, h_g)) >= 1.5          # 真箭头又宽又扁；地面高光接近方形
+        if area >= GUIDE_ARROW_MIN_AREA and len(g) >= 3 and wide:
             if best is None or area > best[0]:
                 best = (area, ((x1, y1), (x2, y2)))
     return best[1] if best else None

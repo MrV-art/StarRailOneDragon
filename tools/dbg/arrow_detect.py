@@ -93,6 +93,11 @@ def detect_arrows(bgr, min_area: int = 120, max_area: int = 8000) -> list[dict]:
         y2 = max(b["box"][3] for b in g)
         out.append({"box": ((x1, y1), (x2, y2)), "cx": (x1 + x2) // 2, "cy": (y1 + y2) // 2,
                     "area": sum(b["area"] for b in g), "count": len(g)})
+    # ★ 2026-11-27 18:0x 收紧：实测真箭头「又宽又扁、2~4 个并排」；
+    #   地面高光/UI 常是"接近方形、2 个" ⇒ 用 宽高比>=1.5 且 数量>=3 把误报压掉。
+    out = [d for d in out
+           if ((d["box"][1][0] - d["box"][0][0]) / max(1, d["box"][1][1] - d["box"][0][1])) >= 1.5
+           and d["count"] >= 3]
     out.sort(key=lambda d: -d["area"])
     return out
 
