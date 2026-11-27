@@ -303,41 +303,73 @@ def main() -> int:
             drag(-int(0.70 * 1080 * 0.9))
         print("  到位")
 
-        prev_names: list[str] = []
         gaps: list[str] = []
         empty_screens = 0
-        while len(index) < target_rows:
-            rows = rows_of(shot())
-            if not rows:
-                print("  ✗ OCR 不到行 ⇒ 停止")
-                break
-            names = [norm(r["name"]) for r in rows]
-            if prev_names:
-                ov = len(set(prev_names) & set(names))
-                print(f"  屏内 {len(rows)} 行，与上一屏重叠 {ov}{' ✓' if ov else ' ✗'}")
-                if not ov:
-                    # ★ 2026-11-27 18:2x：拖拽幅度不可控（同手势实测 1~8 行都出现过），
-                    #   0 重叠只说明这屏与前屏没交集，**不是失败**；跳过的行靠多遍扫描补。
-                    gaps.append("屏间无重叠")
-                    print("  ⚠ 无重叠（可能跳过若干行）⇒ 记录后继续；多遍扫描补漏")
+        chunk = float(args.drag_px) or 420.0        # 拖动量（像素），会被自校准修正
 
-            captured_here = 0
-            for r in rows:
-                if len(index) >= target_rows:
-                    break
+        def scroll_once(want_rows: int = 3) -> tuple[float, int]:
+            """拖一次并**用 OCR 实测位移**，同时按实测值校准 chunk。
+
+            返回 (实测位移像素, 实测滚过行数)。位移=0 说明手势太小没触发，下次放大。
+            """
+            nonlocal chunk
+            before = rows_of(shot())
+            if not before:
+                return 0.0, 0
+            first_before = before[0]
+            drag(chunk)
+            after = rows_of(shot())
+            if not after:
+                return 0.0, 0
+            key = norm(first_before["name"])
+            hit = next((r for r in after
+                        if norm(r["name"])[:3] and norm(r["name"])[:3] in key), None)
+            if hit is not None:
+                moved = first_before["y"] - hit["y"]
+            else:
+                # 首行已滚出屏幕 ⇒ 用"屏幕内容整体前移"估算：新首行原名在旧屏中的序号
+                idx = next((k for k, r in enumerate(before)
+                            if norm(r["name"]) == norm(after[0]["name"])), None)
+                moved = (idx * 96.0) if idx is not None else chunk * 0.5
+            ys = sorted(r["y"] for r in after)
+            pitch = (statistics.median([ys[k + 1] - ys[k] for k in range(len(ys) - 1)])
+                     if len(ys) >= 2 else 96.0)
+            rows_moved = int(round(moved / max(pitch, 40.0)))
+            # 自校准：目标约 want_rows 行
+            want_px = max(200.0, pitch * want_rows)
+            if moved > 10:
+                chunk = max(160.0, min(950.0, chunk * (want_px / moved)))
+            else:
+                chunk = min(950.0, chunk * 1.7)
+            print(f"     拖动 {chunk:.0f}px → 实测位移 {moved:.0f}px（{rows_moved} 行），"
+                  f"下次用 {chunk:.0f}px")
+            return moved, rows_moved
+
+        while len(index) < target_rows:
+            # ★ 每采一行都**重新 OCR 定位**：点选后列表会轻微滚动（选中项入视野），
+            #   用旧坐标继续点就会点错行 —— 这是"点了但画不变"的主因之一。
+            screen_done: set[str] = set()
+            while len(index) < target_rows:
+                rows = rows_of(shot())
+                if not rows:
+                    print("  ✗ OCR 不到行 ⇒ 停止")
+                    return 0
+                todo = [r for r in rows if norm(r["name"]) not in screen_done]
+                if not todo:
+                    break                            # 本屏采完，去滚下一屏
+                r = todo[0]
                 fx = max(0.06, min(0.26, r["cx"] / 1920.0))
                 fy = max(0.05, min(0.95, r["y"] / 1080.0))
-                ok = io.click(fx, fy)
+                io.click(fx, fy)
                 time.sleep(args.settle)
                 bgr = shot()
                 art = art_of(bgr)
+                screen_done.add(norm(r["name"]))
                 if art.size == 0:
                     continue
                 v = sig(art)
-                dup = any(float(np.dot(v, s)) >= 0.995 for s in seen_sigs)
-                if dup:
-                    if args.debug:
-                        print(f"    ＝ 已采过（{r['name']!r}）")
+                if any(float(np.dot(v, s2)) >= 0.995 for s2 in seen_sigs):
+                    print(f"    ＝ 画面已采过（行 {r['name']!r}）")
                     continue
                 ttl = title_of(bgr)
                 name = ttl or r["name"]
@@ -349,25 +381,15 @@ def main() -> int:
                 seen_sigs.append(v)
                 index.append({"file": fname, "row": r["name"], "title": ttl,
                               "y": round(r["y"], 1)})
-                captured_here += 1
-                tag_ok = "✓" if (ttl and norm(ttl)[:2] and
-                                   (norm(ttl)[:2] in norm(r["name"])
-                                    or norm(r["name"])[:2] in norm(ttl))) else "⚠"
-                print(f"    {tag_ok} {name!r} ← 行 {r['name']!r} y={r['y']:.0f}" if args.debug
-                      else f"    {tag_ok} {name!r}")
+                print(f"    ✓ {name!r}" if not args.debug
+                      else f"    ✓ {name!r} ← 行 {r['name']!r} y={r['y']:.0f}")
 
-            prev_names = names
-            # ---- 用反馈推进 3 行（保证下一屏与上一屏有重叠，便于续采）----
-            if len(rows) >= 3:
-                ys = sorted(r["y"] for r in rows)
-                pitch = statistics.median([ys[i + 1] - ys[i] for i in range(len(ys) - 1)])
-            else:
-                pitch = 96.0
-            advance_rows(3, pitch, chunk_px=args.drag_px)
-            if captured_here == 0:
+            moved, rows_moved = scroll_once(3)
+            if rows_moved <= 0:
+                gaps.append(f"拖动无效({moved:.0f}px)")
                 empty_screens += 1
                 if empty_screens >= 2:
-                    print("  ✓ 连续两屏都没新图 ⇒ 认为到底")
+                    print("  ✓ 连续两次拖不动 ⇒ 认为到底")
                     break
             else:
                 empty_screens = 0
