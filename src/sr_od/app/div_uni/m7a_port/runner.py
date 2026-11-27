@@ -273,6 +273,156 @@ GUIDE_ARROW_MIN_AREA = 800
 GUIDE_ARROW_MIN_COUNT = 3
 
 
+# ===================== M7A 的"过区"原样移植（2026-11-27 22:4x） =====================
+#: 上半屏：M7A 在 ``[0, 1920, 0, 540]`` 里 OCR 区域标签（参考 diver.py::find_portal）
+PORTAL_TOP_CROP = (0.0, 0.0, 1.0, 0.5)
+#: 屏幕中心 x 与允许偏差（M7A: bias=(box[0]+box[1])//2-950，|bias|<=50）
+PORTAL_CENTER_X = 950
+PORTAL_TOL = 50
+#: 区域类型偏好（M7A 默认值 + 首领/休整最高）
+PORTAL_PREFER = {"奖励": 3, "事件": 3, "战斗": 2, "遭遇": 2, "商店": 1, "财富": 1,
+                 "首领": 4, "休整": 4, "铸造": 2, "异常": 2, "奇遇": 2, "位面": 1}
+
+
+def _ocr_text_boxes(crop) -> list:
+    """OCR 一块区域，返回 ``[{text, box, cx}]``（box 用 4 点角，cx 取左右中点）。"""
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    try:
+        auto.take_screenshot()
+        auto.perform_ocr()
+    except Exception:                        # noqa: BLE001
+        return []
+    out = []
+    for box, (text, _conf) in (auto.ocr_result or []):
+        try:
+            tl, br = auto.calculate_text_position(box, False)
+        except Exception:                    # noqa: BLE001
+            continue
+        cx = (tl[0] + br[0]) // 2
+        cy = (tl[1] + br[1]) // 2
+        h = 0
+        try:
+            h, w = auto.screenshot.size[1], auto.screenshot.size[0]
+        except Exception:                    # noqa: BLE001
+            h, w = 1080, 1920
+        if not (crop[0] * w <= cx <= (crop[0] + crop[2]) * w
+                and crop[1] * h <= cy <= (crop[1] + crop[3]) * h):
+            continue
+        out.append({"text": (text or "").strip(), "box": (tl, br), "cx": cx, "cy": cy})
+    return out
+
+
+def _portal_type_of(text: str) -> str | None:
+    """从 OCR 文本判断区域类型（M7A 用 get_text_type + 偏好表）。"""
+    for k in PORTAL_PREFER:
+        if k in (text or ""):
+            return k
+    return None
+
+
+def _find_portal(desired: str | None = None):
+    """**M7A::find_portal 等价物**：上半屏找「XX（区域）」标签，按偏好打分选最优。
+
+    返回 ``{"score","type","box","bias"}``；找不到返回 None。
+    """
+    best = None
+    for it in _ocr_text_boxes(PORTAL_TOP_CROP):
+        t = it["text"]
+        if ("区" not in t and "域" not in t):
+            continue
+        ptype = _portal_type_of(t)
+        if ptype is None:
+            continue
+        score = PORTAL_PREFER.get(ptype, 0) + (10 if ptype == desired else 0)
+        bias = it["cx"] - PORTAL_CENTER_X
+        cand = {"score": score, "type": ptype, "box": it["box"], "bias": bias,
+                "text": t}
+        if best is None or cand["score"] > best["score"]:
+            best = cand
+    return best
+
+
+def _aim_portal(portal, max_steps: int = 10):
+    """**M7A::aim_portal 等价物**：转视角直到标签中心距屏幕中心 ≤ 50px。"""
+    for _ in range(max_steps):
+        if portal is None:
+            return None
+        bias = portal["bias"]
+        if abs(bias) <= PORTAL_TOL:
+            return portal
+        # 每 100px 偏差 ≈ 12°（我们的标定 40px/度 ⇒ 100px 位移 ≈ 2.5°… 这里按实测收敛）
+        deg = max(-60.0, min(60.0, bias / 12.0))
+        _turn_camera(deg / 120.0)
+        time.sleep(0.35)
+        nxt = _find_portal(portal.get("type"))
+        if nxt is None:
+            # 转丢了 ⇒ 回正一点再找
+            _turn_camera(-deg / 240.0)
+            time.sleep(0.3)
+            return portal
+        portal = nxt
+    return portal
+
+
+def _forward_until(self, want_texts=(), timeout: float = 8.0) -> bool:
+    """**M7A::forward_until 等价物**：按住 W 边走边轮询 F 提示。
+
+    命中 ``want_texts``（或任何可交互提示）⇒ 按 F，再 S 轻退 + F 确认进入。
+    返回 True 表示"确实触发了一次交互"。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    key0 = _stage_key()
+    started = time.monotonic()
+    auto.press_key_down("w")
+    try:
+        while time.monotonic() - started < timeout:
+            time.sleep(0.25)
+            k = _stage_key()
+            if k is None or (key0 is not None and k != key0):
+                log.info("走到区域入口 ⇒ 阶段变化（%r → %r）", key0, _stage_text())
+                return True
+            if _f_prompt_stable(2, 0.1):
+                lab = _prompt_label()
+                hit = (not want_texts) or any(w in (lab or "") for w in want_texts)
+                if hit or _is_random_door_label(lab):
+                    auto.press_key_up("w")
+                    log.info("走到入口，F 提示=%r ⇒ 按 F", lab)
+                    if _press_f_series(key0):
+                        return True
+                    auto.press_key_down("w")
+                else:
+                    # 不是我们要的（台座/事件）⇒ 不按，侧移绕开
+                    auto.press_key_up("w")
+                    _strafe_step(0.9, "d")
+                    auto.press_key_down("w")
+    finally:
+        auto.press_key_up("w")
+    return False
+
+
+def _pass_portal(self, desired: str | None = None, tries: int = 2) -> bool:
+    """**M7A::portal_opening_days 等价物**：找区域 → 对准 → 走过去 → 进门。
+
+    失败重试时做"战术退出"（M7A 的做法），我们复用 ``_our_re_enter``（= 重置位置）。
+    """
+    for i in range(tries):
+        portal = _find_portal(desired)
+        if portal is None:
+            log.info("上半屏没看到区域标签（第 %d/%d 次）", i + 1, tries)
+            _turn_camera(0.30)               # 转 36° 再看
+            time.sleep(0.3)
+            continue
+        log.info("看到区域入口：%r 类型=%s 偏差=%d", portal["text"], portal["type"], portal["bias"])
+        portal = _aim_portal(portal)
+        if portal is not None:
+            _decide("portal", type=portal["type"], bias=portal["bias"])
+        if _forward_until(self, want_texts=(portal["type"],) if portal else (), timeout=10.0):
+            return True
+    return False
+
+
 def _find_guide_arrow():
     """找**指路箭头**（青色 ▸▸▸），返回 ``((x1,y1),(x2,y2))`` 或 None。
 
@@ -969,6 +1119,16 @@ def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> boo
     01:14 离线问诊结论（tools/m7a_oracle.py）：卡住那帧 M7A 自己也判"没门"
     （door 0.53 / YOLO door None），所以这里要的不是更聪明的判据，而是**有组织地搜索**。
     """
+
+    # ★★ 2026-11-27 22:5x **M7A 的正解**（3rdparty/Auto_Simulated_Universe/diver.py::portal_opening_days）：
+    #   它根本不"找门"——而是 OCR 世界里「XX（区域）」的**悬浮标签**，把标签中心对准屏幕中心
+    #   （|bias|<=50px），再按住 W 一路走过去，途中轮询 F 提示进门。这才是第一性做法。
+    try:
+        if _pass_portal(self, desired=None, tries=2):
+            log.info("按 M7A 方式（对准区域标签走过去）已过区")
+            return True
+    except Exception as exc:                 # noqa: BLE001
+        log.warning("pass_portal 异常：%s: %s", type(exc).__name__, exc)
 
     # ★ 2026-11-26 03:0x：出口是粉色「随意门」，门前 F 标签直接写「随意门」。
     #   比"补走 + 长距扫场撞墙"高效得多，所以放在最前面。
@@ -1847,7 +2007,14 @@ def _our_event_stage(self) -> None:
             return
         _turn_camera(0.35)                     # 换个方向再试
         time.sleep(0.3)
-    log.warning("事件区 3 轮未成 ⇒ 先环视找「随意门」，再考虑长距扫场")
+    log.warning("事件区 3 轮未成 ⇒ 先按 M7A 方式对准区域标签走过去，再看随意门")
+    # ★★ 2026-11-27 22:5x 同上：M7A 的 portal_opening_days 才是正解（OCR 区域标签 → 对准 → 走过去）
+    try:
+        if _pass_portal(self, desired=None, tries=1):
+            log.info("事件区：按 M7A 方式对准区域标签走过去 ⇒ 已过区")
+            return
+    except Exception as exc:                 # noqa: BLE001
+        log.warning("事件区 pass_portal 异常：%s: %s", type(exc).__name__, exc)
     # ★ 2026-11-26 02:0x：出口就是粉色的「随意门」，站在门前 F 标签直接写「随意门」。
     #   比"长距扫场 + 撞墙"高效得多（扫场是撞墙才发现的最后手段）。
     if _find_random_door(self):
