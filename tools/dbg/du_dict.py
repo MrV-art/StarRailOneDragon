@@ -62,6 +62,29 @@ def strip_ordinal(s: str) -> str:
     return s
 
 
+#: 第二份词典：由 hsr-knowledge-base 事件索引自动提取（385 条，含全赛季）
+WEB_DICT = PROJECT / "assets" / "du" / "event_names_web.txt"
+
+
+def load_dicts(paths: list[Path]) -> list[str]:
+    """按顺序合并多份词典（先出现的优先），去重。"""
+    out, seen = [], set()
+    for p in paths:
+        for n in load_dict(p):
+            k = norm(n)
+            if k and k not in seen:
+                seen.add(k)
+                out.append(n)
+    return out
+
+
+def default_dicts() -> list[Path]:
+    ps = [DEFAULT_DICT]
+    if WEB_DICT.is_file():
+        ps.append(WEB_DICT)
+    return [p for p in ps if p.is_file()]
+
+
 def load_dict(path: Path = DEFAULT_DICT) -> list[str]:
     if not path.is_file():
         return []
@@ -103,15 +126,19 @@ def snap(text: str, names: list[str], min_ratio: float = 0.55) -> tuple[str | No
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="事件名词典吸附")
-    ap.add_argument("--dict", default=str(DEFAULT_DICT))
+    ap.add_argument("--dict", default="auto", help="auto=内置两份；也可给逗号分隔的路径")
     ap.add_argument("--snap", default="", help="吸附单个字符串")
     ap.add_argument("--check", default="", help="对 index.json 里的名字批量吸附并统计")
     ap.add_argument("--list", action="store_true", help="列出词典")
     ap.add_argument("--min-ratio", type=float, default=0.55)
     args = ap.parse_args()
 
-    names = load_dict(Path(args.dict))
-    print(f"  词典：{len(names)} 个名字（{args.dict}）")
+    if args.dict == "auto":
+        paths = default_dicts()
+    else:
+        paths = [Path(x) for x in args.dict.split(",") if x.strip()]
+    names = load_dicts(paths)
+    print(f"  词典：{len(names)} 个名字（{', '.join(p.name for p in paths)}）")
 
     if args.list:
         for i, n in enumerate(names, 1):
