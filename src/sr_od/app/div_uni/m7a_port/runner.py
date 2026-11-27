@@ -1113,6 +1113,67 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
     return False
 
 
+def _steer_until_f(self, max_seconds: float = 20.0, target=None) -> bool:
+    """**闭环转向走向目标**，一出现 F 提示就按（M7A 的 aim+bias 做法）。
+
+    ★ 2026-11-28 07:5x 实机确诊：门在角色**左侧**时，"朝正前方走"会从门边走过、
+      撞进商店柜台，全程没有 F（录像帧 000009 门就在身边、000013 已在柜台前）。
+      根因是缺少"边走边纠正朝向"的闭环。
+
+    做法（对 M7A ``aim_portal`` / ``portal_bias`` 的等价实现）：
+      1. 每 0.3 秒检测一次目标框（默认粉色门视觉/颜色检测）；
+      2. 偏差 ``bias = 框中心x - 960``；|bias| > 60 就按比例转视角（不动腿）；
+      3. |bias| 小时才走一步（0.4 秒，疾跑），然后立刻重新检测；
+      4. 期间 F 提示稳定出现 ⇒ 按 F 系列（含确认），返回 True。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    key0 = _stage_key()
+    started = time.monotonic()
+    turns = walks = 0
+    _decide("steer", phase="start", max_seconds=max_seconds)
+    while time.monotonic() - started < max_seconds:
+        k = _stage_key()
+        if k is not None and key0 is not None and k != key0:
+            log.info("转向走的过程中阶段已推进：%r", _stage_text())
+            _decide("steer", result="stage_changed", turns=turns, walks=walks)
+            return True
+        if _f_prompt_stable(2, 0.12):
+            lab = _prompt_label()
+            if _is_craft_device(lab):
+                log.info("F 提示来自「%s」（台座）⇒ 侧移离开", lab)
+                _strafe_step(1.0, "d")
+                time.sleep(0.3)
+                continue
+            log.info("闭环绕向到位：F 提示=%r ⇒ 按 F", lab)
+            if _press_f_series(key0):
+                _decide("steer", result="pressed_f", turns=turns, walks=walks)
+                return True
+            time.sleep(1.0)
+            continue
+        box = target() if target is not None else (
+            _find_random_door_visual() or _find_random_door_color())
+        if box is None:
+            # 目标暂时不可见 ⇒ 向前小步试探（可能刚走出视野/被遮挡）
+            _walk(0.45, sprint=True, stop_on_enemy=True)
+            walks += 1
+            continue
+        (x1, _y1), (x2, _y2) = box
+        cx = (x1 + x2) // 2
+        bias = cx - 960
+        if abs(bias) > 60:
+            deg = max(-28.0, min(28.0, bias / 14.0))     # 偏差 -> 转向角（比例控制）
+            _turn_camera(deg / 120.0)
+            turns += 1
+            time.sleep(0.18)
+        else:
+            _walk(0.4, sprint=True, stop_on_enemy=True)
+            walks += 1
+    _decide("steer", result="timeout", turns=turns, walks=walks)
+    log.info("闭环绕向 %.0f 秒未触发 F（转 %d 次 / 走 %d 步）", max_seconds, turns, walks)
+    return False
+
+
 def _exit_by_walk_and_reenter(self, tries: int = 3, walk_seconds: float = 12.0) -> bool:
     """**照 M7A 的做法**过区：直走 + 轮询 F；走不通就"重置位置"再走。
 
@@ -1165,6 +1226,16 @@ def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> boo
     01:14 离线问诊结论（tools/m7a_oracle.py）：卡住那帧 M7A 自己也判"没门"
     （door 0.53 / YOLO door None），所以这里要的不是更聪明的判据，而是**有组织地搜索**。
     """
+
+    # ★★★ 2026-11-28 07:5x 若**看得到门**，先闭环绕向（M7A 的 aim+bias）；
+    #      朝正前方直走在"门在侧方"时会从门边走过（实机帧 000009→000013 已证）。
+    try:
+        if _find_random_door_visual() is not None or _find_random_door_color() is not None:
+            log.info("战后看到门 ⇒ 先闭环绕向（边转边走，F 提示为闸门）")
+            if _steer_until_f(self, max_seconds=18.0):
+                return True
+    except Exception as exc:                 # noqa: BLE001
+        log.warning("战后闭环绕向异常：%s: %s", type(exc).__name__, exc)
 
     # ★★★ 2026-11-28 04:1x 由实机录像标定出的**最忠实的 M7A 过区方式**：直走 + F 轮询，
     #      走不到就重置位置（重进后角色面向出口）。比任何"找门/认标签"都简单可靠，放最前。
@@ -2079,6 +2150,10 @@ def _our_event_stage(self) -> None:
                 log.info("事件区：没看到事件框，但看到门候选（cx=%d，%dx%d，签名=%r）⇒ 尝试接近"
                          "（F 提示为闸门）", (dx1 + dx2) // 2, dx2 - dx1, dy2 - dy1, fp)
                 _note_door_try(fp)
+                # ★ 2026-11-28 07:5x：先用**闭环绕向**（边转边走，M7A aim+bias 等价），
+                #   失败才退回原来的"朝正前方冲"（后者在门位于侧方时会从门边走过）。
+                if _steer_until_f(self, max_seconds=14.0):
+                    return
                 if _walk_into_door(self, key0):
                     return
                 log.info("事件区：该门候选接近失败（多半是装饰门）⇒ **转身离开**"
