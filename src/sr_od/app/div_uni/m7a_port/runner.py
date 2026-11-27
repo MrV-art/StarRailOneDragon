@@ -1489,7 +1489,10 @@ EVENT_PAGE_TITLE_CROP = (0.00, 0.05, 0.25, 0.10)
 #: 事件页右下角的「▼ 继续」按钮
 EVENT_PAGE_NEXT = (1585, 719)
 #: 事件选项页的「确定」按钮
-EVENT_PAGE_CONFIRM = (1703, 689)
+#: ★ 2026-11-28 07:5x 实测标定（1920×1080 空间）：按钮中心 **(1703, 806)**。
+#:   旧的 (1703, 689) **y 高了 117px**，点在上方的选项文字上 ⇒ 反复"重新选中同一项"，
+#:   正文不变、连点 7 次无反应（那轮卡住的直接原因）。
+EVENT_PAGE_CONFIRM = (1703, 806)
 #: 选项页右侧文本区（用来判断"是否出现了选项/确定"）
 EVENT_CHOICE_CROP = (0.72, 0.52, 0.26, 0.16)
 
@@ -1515,6 +1518,36 @@ def _event_choice_visible() -> bool:
     except Exception:                        # noqa: BLE001
         return False
     return "确定" in txt
+
+
+def _find_text_pos(target: str, min_y: float = 0.45):
+    """OCR 找按钮文字的中心点（只在下半屏找，避开正文里的同名文字）。
+
+    ★ 2026-11-28 07:4x：事件选项页的「确定」位置会随选项文本换行而变，
+      写死坐标必然踩空（旧常量 1703,689 就在按钮右侧空白）。改为按文字点，
+      找不到才退回常量坐标。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    try:
+        auto.take_screenshot()
+        auto.perform_ocr()
+    except Exception:                        # noqa: BLE001
+        return None
+    best = None
+    for box, (text, score) in (auto.ocr_result or []):
+        if target not in (text or ""):
+            continue
+        try:
+            tl, br = auto.calculate_text_position(box, False)
+        except Exception:                    # noqa: BLE001
+            continue
+        cx, cy = (tl[0] + br[0]) // 2, (tl[1] + br[1]) // 2
+        if cy < min_y * 1080:
+            continue
+        if best is None or float(score) > best[0]:
+            best = (float(score), cx, cy)
+    return (best[1], best[2]) if best else None
 
 
 def _handle_event_ui(max_pages: int = 12) -> bool:
@@ -1546,8 +1579,14 @@ def _handle_event_ui(max_pages: int = 12) -> bool:
             same = 0
             last_txt = txt
         if same >= 2:
-            x, y = EVENT_PAGE_CONFIRM
-            log.info("事件页正文不再变化（%r）⇒ 判定为选项页，点「确定」@(%d,%d)", txt[:12], x, y)
+            pos = _find_text_pos("确定")
+            if pos:
+                x, y = pos
+                log.info("事件页正文不再变化（%r）⇒ 按文字点「确定」@(%d,%d)", txt[:12], x, y)
+            else:
+                x, y = EVENT_PAGE_CONFIRM
+                log.info("事件页正文不再变化（%r）⇒ 未找到「确定」文字，用兜底坐标 @(%d,%d)",
+                         txt[:12], x, y)
             auto.click_element_with_pos(((x - 3, y - 3), (x + 3, y + 3)))
             same = 0
             last_txt = ""
