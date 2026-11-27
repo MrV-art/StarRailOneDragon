@@ -2101,7 +2101,14 @@ def _our_event_stage(self) -> None:
             return
         _turn_camera(0.35)                     # 换个方向再试
         time.sleep(0.3)
-    log.warning("事件区 3 轮未成 ⇒ 先按 M7A 方式对准区域标签走过去，再看随意门")
+    log.warning("事件区 3 轮未成 ⇒ 先照 M7A 直走+F轮询（走不通就重置位置）")
+    try:
+        if _exit_by_walk_and_reenter(self, tries=3, walk_seconds=12.0):
+            log.info("事件区：直走+重置位置 已过区")
+            return
+    except Exception as exc:                 # noqa: BLE001
+        log.warning("事件区 exit_by_walk_and_reenter 异常：%s: %s", type(exc).__name__, exc)
+    log.warning("事件区 直走也没成 ⇒ 再按 M7A 方式对准区域标签走过去，最后看随意门")
     # ★★ 2026-11-27 22:5x 同上：M7A 的 portal_opening_days 才是正解（OCR 区域标签 → 对准 → 走过去）
     try:
         if _pass_portal(self, desired=None, tries=1):
