@@ -3377,6 +3377,61 @@ def _find_text_pos(target: str, min_y: float = 0.45):
     return (best[1], best[2]) if best else None
 
 
+def _choice_page_title() -> str:
+    """识别「选择页」标题（请选择奇物/祝福/方程/奇迹），返回标题文字或空串。"""
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    from sr_od.app.div_uni.m7a_port import choice as CH
+
+    for crop in ((0.28, 0.05, 0.44, 0.09), (0.28, 0.45, 0.44, 0.09)):
+        try:
+            txt = auto.get_single_line_text(crop=crop, max_retries=1) or ""
+        except Exception:                    # noqa: BLE001
+            txt = ""
+        for k in CH.CHOICE_TITLES:
+            if k in txt:
+                return k
+    return ""
+
+
+def _handle_choice_page() -> bool:
+    """处理**选择页**（奇物/祝福/方程/奇迹）：按作者定的优先级选卡 → 点确认 → 验消失。
+
+    优先级（2026-11-28 作者定稿）：黄标（图鉴未收集）> 绿标（暂无素材，占位）> 无标（最左）。
+    闭环：点确认后必须**看不到标题**才算成功；否则记 blocked，不静默继续。
+    """
+    from sr_od.app.div_uni.m7a_port import choice as CH
+
+    title = _choice_page_title()
+    if not title:
+        return False
+    frame = _frame_grab()
+    if frame is None:
+        return False
+    idx, info = CH.pick_card(frame)
+    log.info("选择页「%s」⇒ 选卡 %d（规则 %s，黄标=%s 星=%s）", title, idx + 1, info["rule"],
+             [it["mark"] for it in info["detail"]], [it["star"] for it in info["detail"]])
+    _decide("choice_page", title=title, card=idx + 1, rule=info["rule"],
+            marks=[it["mark"] for it in info["detail"]])
+    if info["rule"] == "yellow_mark":
+        try:
+            p = CH.save_reference(_frame_grab() or frame, tag="mark")
+            if p:
+                log.info("已存带标参考帧：%s", p)
+        except Exception:                    # noqa: BLE001
+            pass
+    cx, cy = CH.card_point(frame, idx)
+    kx, ky = CH.confirm_point(frame)
+    _click(cx, cy)
+    time.sleep(0.45)
+    _click(kx, ky)
+    time.sleep(1.4)
+    ok = not _choice_page_title()
+    _decide("choice_page_result", title=title, card=idx + 1, gone=ok)
+    log.info("选择页%s（%s）", "已关闭" if ok else "仍存在", "success" if ok else "blocked")
+    return ok
+
+
 def _handle_event_ui(max_pages: int = 12) -> bool:
     """把「模拟宇宙 · 事件」页**翻到底**：点 ▼ 翻页；遇选项/确认页点「确定」。
 
@@ -3387,6 +3442,9 @@ def _handle_event_ui(max_pages: int = 12) -> bool:
       之前主循环只等"阶段行恢复"，所以卡在事件页 90 秒被诊断成"卡住"。
     """
     from sr_od.app.div_uni.m7a_compat import auto
+
+    if _handle_choice_page():
+        return True
 
     last_txt = ""
     same = 0
@@ -3977,6 +4035,8 @@ def _our_event_stage(self) -> None:
 
     for attempt in range(1, 4):
         log.info("事件区处理 第 %d/3 轮（阶段=%r）", attempt, key0)
+        if _handle_choice_page():
+            continue
         try:
             # ★ 2026-11-28 09:4x：取 event∪door 并集（模型把粉框判成 door）；
             #   定性交给下面的 F 标签（随意门=出口，其它=事件）。
