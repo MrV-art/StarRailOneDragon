@@ -107,6 +107,45 @@ def main() -> int:
         check(any("exhausted" in str(r) for r in receipts),
               f"用尽时写 exhausted 回执（实得 {[str(x)[:40] for x in receipts]}）")
 
+        # ④.9 _walk_f_gated 的按 F 顺序必须是 M7A 原文：松 W → F → S0.2 → F
+        keys2: list[str] = []
+        fake2 = types.SimpleNamespace(
+            press_key=lambda k: keys2.append("key:" + k),
+            press_key_down=lambda k: keys2.append("down:" + k),
+            press_key_up=lambda k: keys2.append("up:" + k),
+        )
+        saved_auto2 = compat_pkg.auto
+        orig2 = (R._f_prompt, R._prompt_label, R._screen_sig, R._sig_diff,
+                 R._stage_key, R._strafe_checked)
+        try:
+            compat_pkg.auto = fake2
+            calls = {"n": 0}
+
+            def f_prompt_once():
+                calls["n"] += 1
+                return calls["n"] <= 1          # 第一次就命中 F 提示
+            R._f_prompt = f_prompt_once
+            R._prompt_label = lambda: "随意门"
+            R._screen_sig = lambda: [0] * 880
+            R._sig_diff = lambda a, b: 9.0
+            R._strafe_checked = lambda *a, **k: True
+            kk = ("4", "13", "一", "首领")
+            R._stage_key = lambda: kk
+            real_gated_2 = real_gated
+            real_gated_2(2.0, kk)
+            seq = [k for k in keys2 if k in ("key:f", "down:s", "up:s")]
+            check("key:f" in seq and "down:s" in seq, f"按了 F 与 S（实得 {seq}）")
+            if "key:f" in seq and "down:s" in seq:
+                i_f = seq.index("key:f")
+                i_s = seq.index("down:s")
+                check(i_f < i_s, "先 F 后 S（M7A 顺序：F → S0.2 → F）")
+            check(seq.count("key:f") >= 2, f"按了两次 F（实得 {seq.count('key:f')}）")
+            check("down:shift" not in keys2, "全程没有按 shift（M7A forward_until 只按 W）")
+        finally:
+            compat_pkg.auto = saved_auto2
+            (R._f_prompt, R._prompt_label, R._screen_sig, R._sig_diff,
+             R._stage_key, R._strafe_checked) = orig2
+
         # ⑤ _walk_f_gated：按键必被释放（含 blocked 提前返回）
         keys: list[str] = []
         fake_auto = types.SimpleNamespace(
@@ -125,8 +164,9 @@ def main() -> int:
             check(res == "blocked", f"画面不动 ⇒ blocked（实得 {res}）")
             check(keys.count("down:w") == keys.count("up:w"),
                   f"w 按下/抬起配对（{keys.count('down:w')}/{keys.count('up:w')}）")
-            check(keys.count("down:shift") == keys.count("up:shift"),
-                  f"shift 按下/抬起配对（{keys.count('down:shift')}/{keys.count('up:shift')}）")
+            # 新版只按 W（M7A 原文），finally 里仍会防御性 up:shift ⇒ 只要求"从没按下 shift"
+            check(keys.count("down:shift") == 0,
+                  f"从不按下 shift（实得 {keys.count('down:shift')} 次；up 防御性释放不计）")
         finally:
             compat_pkg.auto = saved_auto
             (R._f_prompt, R._screen_sig, R._sig_diff, R._stage_key) = orig_gated

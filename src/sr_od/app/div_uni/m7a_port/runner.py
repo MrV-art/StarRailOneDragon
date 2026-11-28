@@ -1086,16 +1086,190 @@ def _strafe_step(seconds: float = 1.4, direction: str = "d") -> None:
             pass
 
 
+# ===================== 目标闭环：以「阶段推进」为唯一目标（2026-11-28 19:4x）=====================
+#: 停滞多少轮后升级为"转向换方向"
+ADVANCE_TURN_AFTER = 6
+#: 停滞多少轮后升级为"战术退出重来"
+ADVANCE_RESET_AFTER = 12
+
+
+def _observe_for_advance(self) -> dict:
+    """**一次性观测**当前局面（只读，不发任何输入）。"""
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    auto.take_screenshot()
+    bgr = None
+    try:
+        import cv2
+        import numpy as np
+        bgr = cv2.cvtColor(np.asarray(auto.screenshot), cv2.COLOR_BGR2RGB)
+    except Exception:                        # noqa: BLE001
+        bgr = None
+    f_ok = False
+    label = ""
+    try:
+        f_ok = bool(_f_prompt())
+        label = (_prompt_label() or "") if f_ok else ""
+    except Exception:                        # noqa: BLE001
+        pass
+    box = None
+    width = 0
+    try:
+        box = _find_door_by_eyes(bgr=bgr)
+        width = _door_width(box)
+    except Exception:                        # noqa: BLE001
+        box, width = None, 0
+    panel = False
+    try:
+        panel = bool(_panel_prompt_present())
+    except Exception:                        # noqa: BLE001
+        pass
+    return {
+        "stage": _stage_key(),
+        "panel": panel,
+        "f": f_ok,
+        "label": label,
+        "door": box,
+        "door_w": width,
+        "bgr": bgr,
+    }
+
+
+def _choose_advance_action(obs: dict, blocked: int) -> str:
+    """**策略表**：看局面只选一个动作。优先级即"离目标最近的先做"。
+
+    优先级（也是本项目的教训顺序）：
+      1. ``dismiss``  —— 有面板先关（不然什么都做不了）
+      2. ``press_f``  —— F 标签是「随意门」⇒ 按（唯一允许按 F 的情况）
+      3. ``approach`` —— 看见门但**还不够近**（门宽 < F 提示门槛）⇒ 朝它走
+      4. ``wait_f``   —— 门已到门槛距离但提示还没出 ⇒ 站住等（别乱动）
+      5. ``walk``     —— 视野里没门 ⇒ 直走（F 闸门仍然生效）
+      6. ``jiggle``   —— 刚被挡过 ⇒ 先脱困
+    """
+    if obs.get("panel"):
+        return "dismiss"
+    if obs.get("f") and _is_random_door_label(obs.get("label") or ""):
+        return "press_f"
+    if obs.get("door") is not None:
+        if obs.get("door_w", 0) < DOOR_PROMPT_MIN_W:
+            return "jiggle" if blocked >= 2 else "approach"
+        return "wait_f"
+    return "jiggle" if blocked >= 2 else "walk"
+
+
+def _advance_stage_loop(self, max_seconds: float = 150.0, tag: str = "advance") -> bool:
+    """**目标闭环**：不断"观测→选一个动作→验证阶段是否推进"，直到过区或预算用尽。
+
+    ★ 2026-11-28 19:4x（作者指出）：之前我把"过门"写成**固定流水线**
+      （开怪 → 直走 → 找门 → 接近），一旦某一步不适用（门在侧方、布景误检、
+      角色没面朝出口）整条流水线就空转。M7A 真正的骨架是**以阶段推进为目标的循环**：
+      任务层每 4 秒读一次阶段行、按区域分派；世界层按"区域类型"选一个动作。
+      这里的 `_choose_advance_action` 就是那张策略表，"过门"只是其中一个动作。
+
+    闭环要素（对齐 skill `closed-loop-workflow`）：
+      · Observe 当轮重读（阶段/面板/F/门/宽度）
+      · Choose 只选**一个**动作
+      · Act 每个动作都有闭环原语（`_press_f_series` / `_walk_checked` / `_unstick_jiggle`）
+      · Verify **阶段键变化**才算过区（按过 F、看到门都不算）
+      · Record 每轮一条 receipt
+      · 停滞升级：6 轮转 30°、12 轮战术退出一次、两次退出失败 ⇒ 叫人
+    """
+    import time as _t
+
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    t0 = _t.monotonic()
+    k0 = _stage_key()
+    blocked = 0
+    no_progress = 0
+    resets = 0
+    rounds = 0
+    while _t.monotonic() - t0 < max_seconds:
+        rounds += 1
+        obs = _observe_for_advance(self)
+        k = obs["stage"]
+        if k0 is not None and k != k0:
+            _decide(f"{tag}_loop", phase="passed", rounds=rounds)
+            return True
+        action = _choose_advance_action(obs, blocked)
+        moved = None
+        try:
+            if action == "dismiss":
+                _dismiss_panel_verified(self, tag)
+            elif action == "press_f":
+                _press_f_series(k0)
+            elif action == "approach":
+                _turn_to_door(self, obs["door"], max_steps=1)
+                moved = _walk_checked(0.5, sprint=True)
+            elif action == "wait_f":
+                _t.sleep(0.8)                # 站住等提示（不做多余动作）
+            elif action == "walk":
+                moved = _walk_checked(0.6, sprint=True)
+            else:                            # jiggle
+                _unstick_jiggle()
+                moved = True
+        except Exception as exc:             # noqa: BLE001
+            log.warning("%s 环第 %d 轮动作 %s 异常：%s: %s", tag, rounds, action,
+                        type(exc).__name__, exc)
+            moved = None
+        blocked = blocked + 1 if moved is False else 0
+
+        k2 = _stage_key()
+        changed = k0 is not None and k2 != k0
+        _receipt({"kind": tag, "round": rounds, "stage": k,
+                  "door_w": obs["door_w"], "f": obs["f"], "label": obs["label"]},
+                 action, {"stage_after": k2, "moved": moved},
+                 "success" if changed else ("blocked" if moved is False else "clean_noop"))
+        if changed:
+            log.info("%s 环第 %d 轮 %s ⇒ 阶段推进成功（%r → %r）", tag, rounds, action, k0, k2)
+            return True
+
+        # 停滞升级（闭环第 5 条：升级规则）
+        no_progress += 1
+        if no_progress >= ADVANCE_RESET_AFTER:
+            no_progress = 0
+            resets += 1
+            if resets > 2:
+                log.warning("%s 环连续无进展且已重进 %d 次 ⇒ 升级到人", tag, resets - 1)
+                _notify_human(f"{tag} 环无进展",
+                              f"阶段={_stage_text()!r}，重进 {resets - 1} 次仍无进展")
+                return False
+            log.info("%s 环 %d 轮无进展 ⇒ 战术退出重来（第 %d 次）", tag, ADVANCE_RESET_AFTER, resets)
+            ok, detail = _reset_position_closed(timeout=60.0)
+            _receipt({"kind": tag, "phase": "reset"}, "reset_position",
+                     {"ok": ok, "detail": detail}, "success" if ok else "exhausted")
+            k0 = _stage_key()
+        elif no_progress % ADVANCE_TURN_AFTER == 0:
+            log.info("%s 环 %d 轮无进展 ⇒ 转 30° 换方向", tag, no_progress)
+            _turn_camera(30.0 / 120.0)
+    log.warning("%s 环达到时间上限 %.0f 秒仍未过区（%d 轮）", tag, max_seconds, rounds)
+    _receipt({"kind": tag, "phase": "timeout", "rounds": rounds}, "loop",
+             {"stage": _stage_text()}, "exhausted")
+    return False
+
 def _walk_f_gated(seconds: float, key0=None) -> str:
-    """按住 W(+shift) 直走 ``seconds`` 秒，期间每 0.2s 查 F 提示；返回三种结果。
+    """按住 **W（不冲刺）** 前进；见到 F 提示就**立刻**按 F，并照 M7A 补 S+F。
 
-    ★ 2026-11-28 19:xx（作者："门的位置都在前方"）：这是 M7A `forward_until` 的最核心一段 ——
-      **不认门**，就是走 + 见 F 就按；走不动就交给抖动脱困。
+    严格对位 M7A `diver.py:442~498` 的 `forward_until`：
 
-    返回：
-      ``f_pressed`` —— 出现 F 提示并按下（是否真过区由调用方用阶段键验证）
-      ``blocked``   —— 连续 ~1.6 秒画面不动（被判走不动）
-      ``timeout``   —— 走满时间都没遇到 F
+        keyDown('w')
+        while 超时:
+            get_screen()
+            if check_f(check_text=0):        # 任何 F 提示
+                keyUp('w')                   # ① 立刻松 W（不停稳、不等）
+                if check_f(text_list):       # ② 是「随意门/结束/退出」
+                    press('f')               # ③ 马上按 F
+                    press('s', 0.2)          # ④ 后退一小步（冲刺惯性会滑过门）
+                    press('f')               # ⑤ 再按一次 F
+                    sleep(1); return 1
+
+    ★ 2026-11-28 19:3x 实机踩的两个坑（都已改掉）：
+      · 我们**按了 shift 冲刺** ⇒ 0.2s 采样跨度约 2 米，直接从门边滑过去；
+        M7A 的 `forward_until` **只按 W**，速度慢、不会冲过。
+      · 我们"停稳 0.6 秒再确认提示" ⇒ 那时人已滑出交互范围、提示消失；
+        M7A 是**松键当帧就按 F**，再 S+F 兜一次。
+
+    返回 ``f_pressed`` / ``blocked`` / ``timeout``（是否真过区由调用方验阶段键）。
     """
     from sr_od.app.div_uni.m7a_compat import auto
 
@@ -1103,51 +1277,44 @@ def _walk_f_gated(seconds: float, key0=None) -> str:
     deadline = time.monotonic() + seconds
     prev_sig = _screen_sig()
     still_since = time.monotonic()
-    skipped_non_door = False      # 遇到非门交互物只侧移一次，避免原地来回蹭
-    #: 按 F 的冷却：作者明确"不要高频按 F"（容易误操作）。同一提示最多 1.5 秒按一次。
-    last_f_ts = 0.0
-    F_COOLDOWN = 1.5
     auto.press_key_down("w")
-    auto.press_key_down("shift")
     try:
         while time.monotonic() < deadline:
             time.sleep(0.2)
             if _f_prompt():
-                # ★ 2026-11-28 19:xx 作者明确：**不能见 F 就按** ——
-                #   路上有马桶/游戏机/调试台，盲按会打开面板（M7A 敢盲按是因为它另有兜底，
-                #   我们按"闭环 + 只认「随意门」标签"处理）。
-                lab = _prompt_label()
-                if not _is_random_door_label(lab):
-                    _decide("walk_f", result="skip_f", label=lab or "")
-                    log.info("F 提示标签=%r 不是随意门 ⇒ 不按（继续走，必要时侧移绕过）", lab)
-                    if not skipped_non_door:
-                        skipped_non_door = True
-                        auto.press_key_up("w")
-                        auto.press_key_up("shift")
-                        _strafe_checked("d", 0.35)      # 侧一下离开交互范围
-                        auto.press_key_down("w")
-                        auto.press_key_down("shift")
-                    continue
-                if time.monotonic() - last_f_ts < F_COOLDOWN:
-                    continue                     # 冷却中：不重复按 F
                 auto.press_key_up("w")
-                auto.press_key_up("shift")
-                log.info("直走途中出现 F 提示「%s」⇒ 按 F", lab)
-                last_f_ts = time.monotonic()
-                ok = _press_f_series(key0)
-                k1 = _stage_key()
-                if key0 is not None and k1 != key0:
+                lab = ""
+                try:
+                    lab = _prompt_label() or ""
+                except Exception:            # noqa: BLE001
+                    lab = ""
+                # ② 只对「随意门 / 结束 / 退出」这类按 F（马桶/游戏机/调试台不按）
+                if _is_random_door_label(lab) or ("结束" in lab) or ("退出" in lab) or (not lab):
+                    log.info("直走途中 F「%s」⇒ 立刻按 F + S0.2 + F（M7A 原文顺序）", lab or "(无标签)")
+                    auto.press_key("f")                       # ③ 马上按
+                    time.sleep(0.15)
+                    auto.press_key_down("s")                  # ④ 后退一小步
+                    time.sleep(0.2)
+                    auto.press_key_up("s")
+                    auto.press_key("f")                       # ⑤ 再按一次
+                    time.sleep(1.0)
+                    k1 = _stage_key()
+                    _decide("walk_f", label=lab, stage_after=k1)
+                    if key0 is not None and k1 != key0:
+                        _receipt({"kind": "walk_f", "stage_before": key0},
+                                 "press_f + s0.2 + f", {"stage_after": k1}, "success")
+                        return "f_pressed"
                     _receipt({"kind": "walk_f", "stage_before": key0},
-                             "press_f", {"stage_after": k1, "pressed_ok": ok, "label": lab},
-                             "success")
-                    return "f_pressed"
-                _receipt({"kind": "walk_f", "stage_before": key0},
-                         "press_f", {"stage_after": k1, "pressed_ok": ok, "label": lab},
-                         "blocked")
+                             "press_f + s0.2 + f", {"stage_after": k1, "label": lab}, "blocked")
+                else:
+                    # 不是门：不按，侧移一次避开
+                    log.info("F「%s」不是随意门 ⇒ 不按，侧移避开", lab)
+                    try:
+                        _strafe_checked("d", 0.4)
+                    except Exception:            # noqa: BLE001
+                        pass
                 auto.press_key_down("w")
-                auto.press_key_down("shift")
                 continue
-            # 每 ~0.4 秒做一次"是否真的在动"的轻量判断
             sig = _screen_sig()
             if sig and prev_sig and _sig_diff(prev_sig, sig) < 0.6:
                 if time.monotonic() - still_since >= 1.6:
@@ -1160,6 +1327,7 @@ def _walk_f_gated(seconds: float, key0=None) -> str:
         auto.press_key_up("w")
         auto.press_key_up("shift")
     return "timeout"
+
 
 
 def _exit_route_m7a(self, rounds: int = 4, walk_seconds: float = 12.0) -> bool:
@@ -2290,11 +2458,17 @@ def _our_battle_stage(self):
     #      M7A 全程不做门的视觉识别：按住 W 一路走，`check_f(check_text=0)` 出现任何提示就按，
     #      所以它从不关心"门在画面哪个位置"。实机 4/13 首领区正是这种情况：门就在出生点正前方
     #      5~10 米，而眼睛法在 10 米外检不到门（眼睛只有几像素）⇒ 先扫门必然白转 8 个方向。
-    # ★ 2026-11-28 19:xx（作者："门的位置都在前方"）：走 **M7A 纯路线**——
-    #   不认门，直走 + 见 F 就按 + 抖动脱困 + 转 90° 重试，最多 4 轮。
-    #   这个商店街区域有猫形吉祥物/装饰门，门视觉误检率高，不能再当主判据。
-    if _exit_route_m7a(self, rounds=4, walk_seconds=12.0):
-        log.info("战斗区：M7A 纯路线过区成功")
+    # ★ 2026-11-28 19:4x（作者指出"忽略了工作流里的闭环"）：战斗区改用**目标闭环**。
+    #   之前是固定流水线（开怪→直走→找门→接近），任一步不适用就整体空转；
+    #   现在以"阶段推进"为唯一目标，每轮观测后**只选一个动作**：
+    #   关面板 / 按 F（仅标签为随意门）/ 朝门走 / 站住等提示 / 直走 / 抖动脱困，
+    #   停滞则升级（转 30° → 战术退出 → 叫人）。
+    if _advance_stage_loop(self, max_seconds=150.0, tag="battle"):
+        log.info("战斗区：目标闭环过区成功")
+        return
+    # 兜底：目标环也用尽 ⇒ 退回 M7A 纯直走路线
+    if _exit_route_m7a(self, rounds=2, walk_seconds=10.0):
+        log.info("战斗区：兜底 M7A 路线过区成功")
         return
 
     _wf_k0 = _stage_key()
