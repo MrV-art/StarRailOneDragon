@@ -1448,7 +1448,31 @@ def _find_door_by_eyes(bgr=None, min_d: int = 16, max_d: int = 260):
             if best is None or score > best[0]:
                 best = (score, x1_, y1_, x2_, y2_, dm)
     if best is None:
-        return None
+        # ★ 2026-11-28 18:3x：实机帧 000008 里**一只眼睛被角色挡住**（人工确认门就在那儿），
+        #   两眼配对必然失败。这时退化为「单眼 + 粉色」：拿最强的那只眼睛外扩成门框。
+        if not eyes:
+            return None
+        eyes.sort(key=lambda e: -e[2])
+        _sx, _sy, _sd, _ = eyes[0]
+        _half = max(_sd * 1.7, DOOR_EYES_MIN_W * 0.6)
+        bx1 = int(max(0, _sx - _half))
+        bx2 = int(min(bgr.shape[1] - 1, _sx + _half))
+        by1 = int(max(0, _sy - _sd * 1.2))
+        by2 = int(min(bgr.shape[0] - 1, _sy + _sd * 2.4))
+        if bx2 - bx1 < DOOR_EYES_MIN_W or by2 - by1 < DOOR_EYES_MIN_W:
+            return None
+        _H1, _W1 = bgr.shape[:2]
+        if by2 > 0.86 * _H1 or bx1 < 0.03 * _W1 or bx2 > 0.97 * _W1:
+            return None
+        _c1 = bgr[by1:by2, bx1:bx2]
+        if _c1.size == 0:
+            return None
+        _h1 = cv2.cvtColor(_c1, cv2.COLOR_BGR2HSV)
+        _p = cv2.bitwise_or(cv2.inRange(_h1, (135, 70, 70), (179, 255, 255)),
+                            cv2.inRange(_h1, (0, 70, 70), (12, 255, 255)))
+        if float(cv2.countNonZero(_p)) / float(_c1.shape[0] * _c1.shape[1]) < 0.25:
+            return None
+        return ((bx1, by1), (bx2, by2))
 
     _sc, ex1, ey1, ex2, ey2, dm = best
     cx = (ex1 + ex2) / 2

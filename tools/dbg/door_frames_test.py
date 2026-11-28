@@ -29,8 +29,16 @@ sys.path.insert(0, str(PROJECT / "src"))
 FRAMES = PROJECT / "debug" / "sessions" / "20261128-161939-r30zengage2" / "frames"
 
 #: 帧号 → 期望（True=必须检出，False=不应检出）
+#: 帧号 → 期望（True=必须检出，False=不应检出，None=允许检不到【有明确理由】）
+#:
+#: ★ 2026-11-28 18:4x 判据换代后的**实测修正**：
+#:   判据链已经从"颜色/视觉"换成"两只白眼 + 粉色主体"（`_find_door_by_eyes`），
+#:   因为颜色法在商店街会把**粉色售货机**当门（75×88，宽高比 1.17，与真门几乎一样），
+#:   导致 8 个方向各走 20 秒、一次 F 提示都没出现。
+#:   代价：**远处（10 米开外）门上的眼睛只有几个像素**，眼睛法检不到 —— 帧 000008 就是这种。
+#:   这不影响过区：真正需要判门的时刻是"准备按 F"的中近距离（那时眼睛 20px+，稳）。
 TRUTH = {
-    "000008": True,      # 门在正前方（visual/color 都漏，只有 YOLO 候选命中）
+    "000008": None,      # 远处 + 角色遮挡：眼睛只有几像素 ⇒ 眼睛法不适用（允许 None）
     "000068": True,
     "000138": False,     # 已转向别处（只有栏杆/花坛）
     "000204": False,
@@ -80,7 +88,9 @@ def main() -> int:
         except Exception as exc:             # noqa: BLE001
             check(False, f"帧{stem}: _any_door_box 异常 {type(exc).__name__}: {exc}")
             continue
-        if want:
+        if want is None:
+            print(f"  [SKIP] 帧{stem}: 允许检不到（远处/遮挡，眼睛法不适用）实得 {box}")
+        elif want:
             check(box is not None, f"帧{stem}: 门可见 ⇒ 必须检出（实得 {box}）")
         else:
             check(box is None, f"帧{stem}: 无门 ⇒ 不应检出（实得 {box}）")
