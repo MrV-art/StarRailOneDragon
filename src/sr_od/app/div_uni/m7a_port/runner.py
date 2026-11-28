@@ -289,6 +289,89 @@ def _see_enemy() -> bool:
     return False
 
 
+#: 闭环动作的默认重试次数与"验一次"的间隔
+VERIFY_TRIES = 2
+VERIFY_INTERVAL = 0.45
+
+
+def _verified_action(name: str, do, verify, tries: int = VERIFY_TRIES,
+                     interval: float = VERIFY_INTERVAL) -> dict:
+    """**闭环执行**：做一次 → 验一次 → 没生效再试（最多 tries 次）。
+
+    ★ 2026-11-28 15:5x 作者要求：操作必须闭环（例：按 F 要验证它真的触发了）。
+      这是所有"发出去就算完"的动作的统一外壳。返回 ``{"ok","tries","reason"}``，
+      并写一条 ``decision[verified]`` 供回放统计。
+
+    约定：
+      * ``do(i)``   第 i 次（0 基）动作；
+      * ``verify()`` 返回 ``(ok, reason)``；
+      * 每次动作后验 3 遍（每遍间隔 interval），任一通过即算成功。
+    """
+    tries = max(1, int(tries))
+    last = ""
+    for i in range(tries):
+        try:
+            do(i)
+        except Exception as exc:             # noqa: BLE001
+            last = f"do异常:{type(exc).__name__}"
+            log.warning("[闭环] %s 执行异常：%s", name, last)
+        for _ in range(3):
+            time.sleep(interval)
+            try:
+                ok, reason = verify()
+            except Exception as exc:         # noqa: BLE001
+                ok, reason = False, f"verify异常:{type(exc).__name__}"
+            last = reason
+            if ok:
+                _decide("verified", name=name, ok=True, tries=i + 1, reason=str(reason)[:40])
+                return {"ok": True, "tries": i + 1, "reason": reason}
+        time.sleep(0.15)
+    _decide("verified", name=name, ok=False, tries=tries, reason=str(last)[:40])
+    log.warning("[闭环] %s 未生效（%d 次）：%s", name, tries, last)
+    return {"ok": False, "tries": tries, "reason": last}
+
+
+def _walk_checked(seconds: float, sprint: bool = True, min_diff: float = 0.6) -> bool:
+    """走一段并**验证真的移动了**（闭环）。被挡住返回 False，调用方可换策略。
+
+    ★ 之前 ``_walk`` 是开环的：按住 W 睡 N 秒就当走成了。顶栏/花坛把角色卡住时
+      上层完全不知道，只会一遍遍"再走一次"。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    before = _screen_sig()
+    auto.press_key_down("w")
+    if sprint:
+        auto.press_key_down("shift")
+    try:
+        time.sleep(max(0.3, seconds))
+    finally:
+        auto.press_key_up("w")
+        if sprint:
+            auto.press_key_up("shift")
+    sig = _screen_sig()
+    d = _sig_diff(before, sig) if (before and sig) else -1.0
+    ok = d >= min_diff
+    _decide("walk", seconds=round(seconds, 2), moved=ok, diff=round(d, 2))
+    if not ok:
+        log.info("走了 %.1f 秒画面几乎没变（差 %.2f）⇒ 判定被挡", seconds, d)
+    return ok
+
+
+def _click_verified(name: str, pos, verify, tries: int = VERIFY_TRIES) -> bool:
+    """点一个区域并**验证界面有响应**（闭环）。
+
+    用法举例（事件选项页的「确定」）::
+
+        _click_verified("event_confirm", ((x-4, y-4), (x+4, y+4)),
+                        lambda: (txt_after != txt_before, "正文变化"))
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    return _verified_action(name, lambda _i: auto.click_element_with_pos(pos),
+                            verify, tries=tries)["ok"]
+
+
 def _walk(seconds: float, sprint: bool = True, stop_on_enemy: bool = True) -> bool:
     """按住 W 前进；看到敌人名牌就提前返回 True。按键一定在 finally 释放。"""
     from sr_od.app.div_uni.m7a_compat import auto
@@ -1309,6 +1392,7 @@ def _steer_until_f(self, max_seconds: float = 20.0, target=None) -> bool:
     key0 = _stage_key()
     started = time.monotonic()
     turns = walks = 0
+    blocked = 0        # 连续被挡次数（闭环走动判定）
     _decide("steer", phase="start", max_seconds=max_seconds)
     while time.monotonic() - started < max_seconds:
         k = _stage_key()
@@ -1332,7 +1416,16 @@ def _steer_until_f(self, max_seconds: float = 20.0, target=None) -> bool:
         box = target() if target is not None else _any_door_box(self)
         if box is None:
             # 目标暂时不可见 ⇒ 向前小步试探（可能刚走出视野/被遮挡）
-            _walk(0.45, sprint=True, stop_on_enemy=True)
+            if not _walk_checked(0.45, sprint=True):
+                blocked += 1
+                # ★ 2026-11-28 15:5x：连续走不动 ⇒ 别硬顶，先转一点换个方向（闭环纠偏）
+                if blocked >= 2:
+                    log.info("连续 %d 次走动无效（被挡）⇒ 转向换方向", blocked)
+                    _turn_camera(0.12)
+                    blocked = 0
+                    turns += 1
+            else:
+                blocked = 0
             walks += 1
             continue
         (x1, _y1), (x2, _y2) = box
@@ -2087,6 +2180,31 @@ def _handle_event_ui(max_pages: int = 12) -> bool:
             last_txt = txt
         if same >= 2:
             pos = _find_text_pos("确定")
+            # ★ 2026-11-28 15:5x：闭环点击 —— 点完验证"右侧正文变化 / 阶段行恢复"，
+            #   否则重试一次（实机曾连点 7 次无效，因为坐标偏了 117px）。
+            try:
+                _txt_before = txt
+                if pos:
+                    def _verify_confirm(_t=_txt_before):
+                        now = ""
+                        try:
+                            now = (auto.get_single_line_text(crop=EVENT_CHOICE_CROP, max_retries=1) or "").strip()
+                        except Exception:    # noqa: BLE001
+                            pass
+                        if _stage_text():
+                            return True, "阶段行已恢复"
+                        if now and now != _t:
+                            return True, "正文变化"
+                        return False, "无变化"
+                    _ok = _click_verified("event_confirm", ((pos[0] - 4, pos[1] - 4), (pos[0] + 4, pos[1] + 4)),
+                                          _verify_confirm)
+                    if _ok:
+                        same = 0
+                        last_txt = ""
+                        time.sleep(0.6)
+                        continue
+            except Exception as exc:         # noqa: BLE001
+                log.warning("闭环点击「确定」异常：%s: %s", type(exc).__name__, exc)
             if pos:
                 x, y = pos
                 log.info("事件页正文不再变化（%r）⇒ 按文字点「确定」@(%d,%d)", txt[:12], x, y)
@@ -2303,9 +2421,18 @@ def _pick_station(prefer: tuple[str, ...] = ("战斗", "精英", "商店")) -> b
         time.sleep(0.9)
     x, y = STATION_CONFIRM
     log.info("点「确定」@(%d,%d)", x, y)
-    auto.click_element_with_pos(((x - 3, y - 3), (x + 3, y + 3)))
-    time.sleep(1.5)
-    return True
+
+    # ★ 2026-11-28 15:4x：闭环 —— 点完验证「选择一张站点卡」标题消失；
+    #   没消失就再点一次（实机踩过"点了没反应、后面全乱"的坑）。
+    def _verify_station():
+        if _is_station_select():
+            return False, "仍在站点选择页"
+        return True, "已离开站点选择页"
+
+    ok = _click_verified("station_confirm", ((x - 3, y - 3), (x + 3, y + 3)), _verify_station, tries=2)
+    if ok:
+        time.sleep(0.8)
+    return ok
 
 
 def _approach_door_checked(self, box, key0=None, max_seconds: float = 20.0) -> bool:
