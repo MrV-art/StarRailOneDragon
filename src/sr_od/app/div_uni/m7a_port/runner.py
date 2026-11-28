@@ -989,22 +989,51 @@ def _approach_and_attack(self, max_steps: int = 10) -> bool:
     return False
 
 
-def _wait_battle_end(self, max_seconds: float = 420.0) -> None:
-    """等这场战斗结束（阶段图标重新出现）。战斗中游戏自动打，这里只处理弹窗。"""
+def _wait_battle_end(self, max_seconds: float = 420.0) -> bool:
+    """等这场战斗结束。返回 True = **真的打完了**；False = 还有怪没打/超时。
+
+    ★★ 2026-11-28 22:4x 修（r45 实测：首领区 0 秒就报"战斗结束"⇒ 假成功）：
+      旧判据只有『阶段图标重新出现』—— 这个图标在**非战斗时也常常可见**（容忍度 0.9 且
+      只在窄条里匹配），于是刚进战斗就判"结束"。
+
+      新判据=**M7A 的两层叠加**（`simul.py:234` 注释「self.battle：最后一次处于战斗状态
+      的时间，0 表示处于非战斗状态」）：
+        ① **至少打过 MIN_BATTLE_SECONDS**：防止"刚开怪就判完"；
+        ② 阶段图标出现 **且** 画面里没有敌人名牌（`_see_enemy()` 为假）；
+        ③ 若阶段图标已出现**但仍有敌人名牌** ⇒ 作者规则「所有怪必打」：朝名牌方向边走边打，
+           继续等，不返回 True。
+    """
     from sr_od.app.div_uni.m7a_compat import auto
 
+    MIN_BATTLE_SECONDS = 8.0        # 一场战斗不可能 8 秒内结束（实测最短也在 15s 以上）
     started = time.monotonic()
     while time.monotonic() - started < max_seconds:
         if self.end_loop or self.stage_finish:
-            return
-        if auto.find_element(STAGE_TEMPLATE, "image", 0.9, crop=STAGE_CROP) is not None:
-            log.info("战斗结束（阶段图标已恢复，用时 %.0fs）", time.monotonic() - started)
-            return
+            return True
+        elapsed = time.monotonic() - started
+        stage_back = auto.find_element(STAGE_TEMPLATE, "image", 0.9, crop=STAGE_CROP) is not None
+        if stage_back and elapsed >= MIN_BATTLE_SECONDS:
+            # 阶段图标回来了，但先确认"还有没有怪"（作者规则：所有怪必打）
+            try:
+                still_enemy = bool(_see_enemy())
+            except Exception:                # noqa: BLE001
+                still_enemy = False
+            if not still_enemy:
+                log.info("战斗结束（阶段图标已恢复、无敌人名牌，用时 %.0fs）", elapsed)
+                return True
+            log.info("阶段图标已恢复但仍看到敌人名牌（%.0fs）⇒ 继续打，不打完不走", elapsed)
+            try:
+                _walk(1.5, sprint=False, stop_on_enemy=False)
+            except Exception:                # noqa: BLE001
+                pass
+            time.sleep(0.5)
+            continue
         if self.check_click_close() or self.check_title() or self.check_auto_battle():
             time.sleep(1.5)
             continue
         time.sleep(2.0)
-    log.warning("等待战斗结束超时 %.0fs", max_seconds)
+    log.warning("等待战斗结束超时 %.0fs（可能还有怪没打完）", max_seconds)
+    return False
 
 
 # ---------------------------------------------------------------- 阶段文本
@@ -2943,8 +2972,12 @@ def _our_battle_stage(self):
     #   原来的 enemy.png 顶部名牌判据保留在后面做兜底。
     try:
         if _battle_engage_by_z(self):
-            _wait_battle_end(self)
+            _done = _wait_battle_end(self)
             _dismiss_panels(self, max_seconds=25.0)
+            if not _done:
+                log.info("战斗未确认打完 ⇒ 继续清怪，不走向门")
+                time.sleep(1.0)
+                continue
             log.info("战斗结束 ⇒ 走向随意门")
             if _ours_advance_after_battle(self, before):
                 return
@@ -2956,8 +2989,12 @@ def _our_battle_stage(self):
     if _see_enemy() or _scan_enemy_by_turning():
         log.info("看到敌人名牌 ⇒ 朝该方向边走边打")
         if _approach_and_attack(self, max_steps=10):
-            _wait_battle_end(self)
+            _done = _wait_battle_end(self)
             _dismiss_panels(self, max_seconds=25.0)   # 选祝福等模态界面先处理掉
+            if not _done:
+                log.info("战斗未确认打完 ⇒ 继续清怪，不走向门")
+                time.sleep(1.0)
+                continue
             log.info("战斗结束 ⇒ 走向随意门")
             if _ours_advance_after_battle(self, before):
                 return
@@ -4283,8 +4320,11 @@ def _explore_for_targets(self, max_seconds: float = 150.0, leg_seconds: float = 
                     auto.press_key_up("shift")
                     log.info("巡逻中看到敌人名牌 ⇒ 边走边打")
                     if _approach_and_attack(self):
-                        _wait_battle_end(self)
+                        _done2 = _wait_battle_end(self)
                         _dismiss_panels(self, max_seconds=25.0)   # 选祝福等
+                        if not _done2:
+                            log.info("巡逻：战斗未确认打完 ⇒ 继续清怪")
+                            continue
                         if advanced():
                             return True
                     auto.press_key_down("w")
