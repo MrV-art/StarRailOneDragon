@@ -1141,6 +1141,22 @@ def _observe_for_advance(self) -> dict:
     }
 
 
+def _should_press_f(label: str) -> bool:
+    """**该不该按 F** 的唯一判据（按标签白名单，不按颜色/形状/距离）。
+
+    ★ 2026-11-28 20:2x 实机（作者手动验证）：
+      · 「随意门」——进门；
+      · **「事件」——必须按**，否则事件区永远进不去（原来只放行随意门，是这个 bug）；
+      · 「战利品 / 药箱」——奖励交互；
+      · 「结束 / 退出」——结算/离场；
+      · 其它（造物调试台、马桶、游戏机…）**一律不按**，只侧移避开。
+    """
+    lab = label or ""
+    if _is_random_door_label(lab):
+        return True
+    return any(k in lab for k in ("事件", "战利品", "药箱", "结束", "退出"))
+
+
 def _choose_advance_action(obs: dict, blocked: int, no_door: int = 0) -> str:
     """**策略表**：看局面只选一个动作。优先级即"离目标最近的先做"。
 
@@ -1154,7 +1170,7 @@ def _choose_advance_action(obs: dict, blocked: int, no_door: int = 0) -> str:
     """
     if obs.get("panel"):
         return "dismiss"
-    if obs.get("f") and _is_random_door_label(obs.get("label") or ""):
+    if obs.get("f") and _should_press_f(obs.get("label") or ""):
         return "press_f"
     if obs.get("door") is not None:
         # ★★ 2026-11-28 20:0x（作者当场纠正）：**F 提示只在"贴到门"时出现**，不是按门宽。
@@ -1219,9 +1235,21 @@ def _advance_stage_loop(self, max_seconds: float = 150.0, tag: str = "advance") 
             elif action == "press_f":
                 _press_f_series(k0)
             elif action == "approach":
-                # 朝门中心修正朝向，然后**贴着走**（不冲刺，避免一步跨过门的交互点）
+                # 朝门中心修正朝向，然后**贴着走**（不冲刺，避免一步跨过交互点）
                 _turn_to_door(self, obs["door"], max_steps=1)
+                _w_before = obs.get("door_w", 0)
                 moved = _walk_checked(0.5, sprint=False)
+                # ★ 2026-11-28 20:2x：拿"门宽是否变大"当**正在靠近**的验证（不靠计时/不靠感觉）。
+                #   宽度不变且没动 ⇒ 计数，交给 jiggle；宽度变大 ⇒ 清零。
+                try:
+                    _w_after = _door_width(_find_door_by_eyes())
+                except Exception:            # noqa: BLE001
+                    _w_after = _w_before
+                if _w_after > _w_before + 3:
+                    no_progress = 0
+                    log.info("接近中：门宽 %d -> %d px", _w_before, _w_after)
+                elif moved is False:
+                    blocked += 1
             elif action == "wait_f":
                 # 理论上不再产生（策略表已删）；保留兜底：轻微前顶一下而不是干等
                 moved = _walk_checked(0.3, sprint=False)
@@ -1314,7 +1342,7 @@ def _walk_f_gated(seconds: float, key0=None) -> str:
                 except Exception:            # noqa: BLE001
                     lab = ""
                 # ② 只对「随意门 / 结束 / 退出」这类按 F（马桶/游戏机/调试台不按）
-                if _is_random_door_label(lab) or ("结束" in lab) or ("退出" in lab) or (not lab):
+                if _should_press_f(lab) or (not lab):
                     log.info("直走途中 F「%s」⇒ 立刻按 F + S0.2 + F（M7A 原文顺序）", lab or "(无标签)")
                     auto.press_key("f")                       # ③ 马上按
                     time.sleep(0.15)
