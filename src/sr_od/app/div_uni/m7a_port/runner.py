@@ -3153,6 +3153,50 @@ def _our_stage_finish(self) -> None:
         self.current_stage = ""
 
 
+#: 区域类型的全部合法取值（= M7A 《get_text_type》里那张表）
+AREA_TYPES = ("事件", "奖励", "遭遇", "异常", "铸造", "商店", "奇遇", "首领",
+              "战斗", "精英", "转化", "财富", "休整", "空白", "位面")
+
+
+def _is_known_area(station: str) -> bool:
+    """区域名是否属于已知类型（含关键词即算，同 M7A 的 get_text_type）。"""
+    return any(k in (station or "") for k in AREA_TYPES)
+
+
+def _area_type_robust() -> str:
+    """读区域类型；**读不准就转 20° 再读一次**，然后转回来。
+
+    ★ 2026-11-28 16:4x 补的 M7A 行为（`diver.py: get_now_area` 的 deep=0 分支）：
+
+        res = self.get_text_type(area_text, [...])
+        if (res == '位面' or res is None) and deep == 0:
+            self.mouse_move(20)      # 转一下再读
+            读第二次
+            self.mouse_move(-20)     # 转回去
+
+    为什么有效：那行字是**3D 世界里的贴图**，视角偏一点可能被遮挡/模糊；
+    转 20° 换一个视线角度再 OCR，成功率明显提高。转回去是为了不打乱朝向。
+    """
+    k = _stage_key()
+    if k is not None and _is_known_area(k[3]):
+        return k[3]
+
+    log.info("区域类型读不准（阶段=%r）⇒ 转 20° 复读（M7A get_now_area deep=0）",
+             None if k is None else k[3])
+    _decide("area_reread", phase="turn", deg=20)
+    _turn_camera(20.0 / 120.0)               # 120° ≈ 1.0 的标定 ⇒ 20° ≈ 0.167
+    time.sleep(0.35)
+    k2 = _stage_key()
+    _turn_camera(-20.0 / 120.0)              # 转回原朝向
+    time.sleep(0.2)
+    if k2 is not None and _is_known_area(k2[3]):
+        _decide("area_reread", phase="result", ok=True, area=k2[3])
+        return k2[3]
+    _decide("area_reread", phase="result", ok=False,
+            area=None if k2 is None else k2[3])
+    return k[3] if k is not None else ""
+
+
 def _our_loop(self, max_minutes: float = 120.0) -> bool:
     """自研主循环：OCR 阶段行分发 + **显式状态机**（M2）。
 
@@ -3365,8 +3409,29 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
             _decide("dispatch", station=station, handler="event", cur=cur, total=total)
             self.process_event_stage()
         else:
-            log.info("暂不支持的区域类型：%s", station)
-            time.sleep(3.0)
+            # ★ 区域名读不准（OCR 抖动/被遮）⇒ 转 20° 复读一次再分发（M7A 的做法）
+            st2 = _area_type_robust()
+            if st2 and st2 != station and _is_known_area(st2):
+                log.info("区域复读成功：%r → %r ⇒ 按新值分发", station, st2)
+                station = st2
+                if any(k in station for k in ("首领", "战斗", "精英", "转化")):
+                    _decide("dispatch", station=station, handler="battle_reread",
+                            cur=cur, total=total)
+                    self.process_battle_stage()
+                elif any(k in station for k in ("空白", "休整", "商店", "财富")):
+                    _decide("dispatch", station=station, handler="finish_reread",
+                            cur=cur, total=total)
+                    self.process_battle_stage_finish()
+                elif any(k in station for k in ("事件", "异常", "奖励", "铸造")):
+                    _decide("dispatch", station=station, handler="event_reread",
+                            cur=cur, total=total)
+                    self.process_event_stage()
+                else:
+                    log.info("复读后仍是不支持的类型：%s", station)
+                    time.sleep(3.0)
+            else:
+                log.info("暂不支持的区域类型：%s（复读也没改善）", station)
+                time.sleep(3.0)
 
         if getattr(self, "process_stage", False):
             log.info("本区域处理完成（process_stage=True）⇒ 走随意门")
