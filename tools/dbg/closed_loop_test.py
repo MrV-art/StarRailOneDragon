@@ -88,9 +88,13 @@ def main() -> int:
           f"do 抛异常被吞且仍走完验证（do={calls4['do']}, ok={res4['ok']}）")
 
     # ⑤ _walk_checked：画面不变 ⇒ False
+    #    ★ 2026-11-28 16:1x：_walk_checked 现在会**再叠一层相位相关**判据（见 frame_shift_test.py）。
+    #      本用例专测"整屏指纹差"这条老路径，所以把相位通道显式关掉（_frame_grab → None）。
     orig_sig = R._screen_sig
+    orig_grab = R._frame_grab
     orig_pd = R.auto_press_down if hasattr(R, "auto_press_down") else None
     try:
+        R._frame_grab = lambda: None
         R._screen_sig = lambda: [0] * 880
         # 桩：按键调用不真的发（_walk_checked 用 auto.press_key_down，这里替换 auto）
         class _FakeAuto:
@@ -117,6 +121,7 @@ def main() -> int:
             mod.auto = saved_auto
     finally:
         R._screen_sig = orig_sig
+        R._frame_grab = orig_grab
 
     print("\n" + "=" * 70)
     if FAILS:

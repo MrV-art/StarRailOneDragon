@@ -331,7 +331,99 @@ def _verified_action(name: str, do, verify, tries: int = VERIFY_TRIES,
     return {"ok": False, "tries": tries, "reason": last}
 
 
+#: 位移估计（相位相关）采样参数：缩到 1/4 再算，只取画面中段避开 HUD
+SHIFT_SCALE = 0.25
+SHIFT_BAND = (0.04, 0.96, 0.18, 0.84)     # x1, x2, y1, y2（比例）
+#: 判定"确实移动了"的双门槛
+SHIFT_MIN_PX = 1.2
+#: _walk_checked 的"走动前一帧"（相位相关基准）
+_walk_prev_bgr = None
+SHIFT_MIN_RESP = 0.15
+
+
+def _frame_grab():
+    """抓一帧 BGR（供位移估计用；失败返回 None）。"""
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    import cv2
+    import numpy as np
+
+    try:
+        auto.take_screenshot()
+        img = auto.screenshot
+        if img is None:
+            return None
+        arr = np.asarray(img)
+        if arr.ndim == 3 and arr.shape[2] == 4:
+            arr = arr[:, :, :3]
+        return cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
+    except Exception:                        # noqa: BLE001
+        return None
+
+
+def _frame_shift(bgr_a, bgr_b):
+    """用**相位相关**估计两帧平移量（光学鼠标原理）。返回 (dx, dy, response)。
+
+    ★ 2026-11-28 16:0x 作者建议：侧移这种"看不出有没有动"的动作，用鼠标光学检测那套闭环。
+      实现要点：
+        · phaseCorrelate 求整体刚体平移 —— 正好匹配"角色走动/侧移导致场景平移"；
+        · 汉宁窗抑制边界硬切；
+        · 只取中段（避开顶部 HUD 与最下方地面强反光）；
+        · 先缩到 1/4 再算，速度够、精度回到原尺度（结果除以 SHIFT_SCALE）。
+    """
+    import cv2
+    import numpy as np
+
+    if bgr_a is None or bgr_b is None or bgr_a.shape != bgr_b.shape:
+        return 0.0, 0.0, 0.0
+    h, w = bgr_a.shape[:2]
+    x1, x2 = int(SHIFT_BAND[0] * w), int(SHIFT_BAND[1] * w)
+    y1, y2 = int(SHIFT_BAND[2] * h), int(SHIFT_BAND[3] * h)
+    ga = cv2.cvtColor(bgr_a[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
+    gb = cv2.cvtColor(bgr_b[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
+    size = (max(64, int(ga.shape[1] * SHIFT_SCALE)), max(64, int(ga.shape[0] * SHIFT_SCALE)))
+    ga = cv2.resize(ga, size, interpolation=cv2.INTER_AREA).astype(np.float32)
+    gb = cv2.resize(gb, size, interpolation=cv2.INTER_AREA).astype(np.float32)
+    win = cv2.createHanningWindow((ga.shape[1], ga.shape[0]), cv2.CV_32F)
+    try:
+        (sx, sy), resp = cv2.phaseCorrelate(ga, gb, win)
+    except Exception:                        # noqa: BLE001
+        return 0.0, 0.0, 0.0
+    return sx / SHIFT_SCALE, sy / SHIFT_SCALE, float(resp)
+
+
+def _moved(bgr_a, bgr_b) -> bool:
+    """两帧之间是否**确实发生了移动**（位移与置信度双门槛）。"""
+    dx, dy, resp = _frame_shift(bgr_a, bgr_b)
+    return (dx * dx + dy * dy) ** 0.5 >= SHIFT_MIN_PX and resp >= SHIFT_MIN_RESP
+
+
+def _strafe_checked(direction: str = "d", seconds: float = 0.8, grab=None) -> bool:
+    """**侧移闭环**：侧移一段 → 相位相关验证画面是否真的平移了。
+
+    返回 True = 确实移动；False = 没动（被挡/卡住）。
+    """
+    grab = grab or _frame_grab
+    before = grab()
+    if before is None:
+        _strafe_step(seconds, direction)      # 抓不到帧就退回开环，至少动作要做
+        return True
+    _strafe_step(seconds, direction)
+    time.sleep(0.12)
+    after = grab()
+    dx, dy, resp = _frame_shift(before, after)
+    moved = (dx * dx + dy * dy) ** 0.5 >= SHIFT_MIN_PX and resp >= SHIFT_MIN_RESP
+    _decide("strafe", direction=direction, seconds=seconds, moved=moved,
+            dx=round(dx, 1), dy=round(dy, 1), resp=round(resp, 2))
+    if not moved:
+        log.info("侧移 %s %.1fs 后画面几乎没平移（dx=%.1f dy=%.1f resp=%.2f）⇒ 判被挡",
+                 direction, seconds, dx, dy, resp)
+    return moved
+
+
 def _walk_checked(seconds: float, sprint: bool = True, min_diff: float = 0.6) -> bool:
+    global _walk_prev_bgr
+    _walk_prev_bgr = _frame_grab()          # 走动前留一帧（相位相关基准）
     """走一段并**验证真的移动了**（闭环）。被挡住返回 False，调用方可换策略。
 
     ★ 之前 ``_walk`` 是开环的：按住 W 睡 N 秒就当走成了。顶栏/花坛把角色卡住时
@@ -351,6 +443,17 @@ def _walk_checked(seconds: float, sprint: bool = True, min_diff: float = 0.6) ->
             auto.press_key_up("shift")
     sig = _screen_sig()
     d = _sig_diff(before, sig) if (before and sig) else -1.0
+    # ★ 2026-11-28 16:0x（作者建议）：再叠一层**相位相关**判断 —— 只有画面确实平移了
+    #   才算走动。整屏灰度指纹差会被光照/角色动画骗（实测出现过 diff=19 却原地不动）。
+    try:
+        _fb = _frame_grab()
+        if _walk_prev_bgr is not None and _fb is not None:
+            if _moved(_walk_prev_bgr, _fb):
+                d = max(d, 1.0)
+            else:
+                d = min(d, 0.4)
+    except Exception:                        # noqa: BLE001
+        pass
     ok = d >= min_diff
     _decide("walk", seconds=round(seconds, 2), moved=ok, diff=round(d, 2))
     if not ok:
@@ -1030,7 +1133,8 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
                             auto.press_key_up("w")
                             if sprint:
                                 auto.press_key_up("shift")
-                            _strafe_step(1.4, "d")
+                            if not _strafe_checked("d", 1.4):
+                                log.info("右侧滑行无效（画面没平移）⇒ 下一轮改左侧")
                             auto.press_key_down("w")
                             if sprint:
                                 auto.press_key_down("shift")
@@ -1039,7 +1143,8 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
                             auto.press_key_up("w")
                             if sprint:
                                 auto.press_key_up("shift")
-                            _strafe_step(1.4, "a")
+                            if not _strafe_checked("a", 1.4):
+                                log.info("左侧滑行也无效（画面没平移）⇒ 交给转向")
                             auto.press_key_down("w")
                             if sprint:
                                 auto.press_key_down("shift")
@@ -1404,7 +1509,8 @@ def _steer_until_f(self, max_seconds: float = 20.0, target=None) -> bool:
             lab = _prompt_label()
             if _is_craft_device(lab):
                 log.info("F 提示来自「%s」（台座）⇒ 侧移离开", lab)
-                _strafe_step(1.0, "d")
+                if not _strafe_checked("d", 1.0):
+                    _strafe_checked("a", 1.0)     # 右侧被挡就试左侧
                 time.sleep(0.3)
                 continue
             log.info("闭环绕向到位：F 提示=%r ⇒ 按 F", lab)
