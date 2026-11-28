@@ -3789,6 +3789,22 @@ def _door_box_plausible(box) -> bool:
     return y2 >= int(0.40 * 1080)
 
 
+
+def _door_sig(box):
+    """门的**位置签名**（同一扇门去重/记忆用）。
+
+    ★ 2026-11-28 23:2x：之前 `_door_sig` 只存在于某个函数体内部（`inspect` 查
+      `getattr(runner, "_door_sig")` 为 None ⇒ 模块级不存在），于是 `exit_candidates`
+      调用它时抛 `NameError`，log 里反复出现 `exit_candidates 异常: name '_door_sig' is not defined`。
+      这里补一个**模块级**实现（坐标按 100px 量化，够用来判"是不是同一扇门"）。
+    """
+    if not box:
+        return None
+    (x1, y1), (x2, y2) = box
+    return (int(round((x1 + x2) / 2 / 100.0) * 100),
+            int(round((y1 + y2) / 2 / 100.0) * 100))
+
+
 def _door_width(box) -> int:
     """门框像素宽度（拿不到返回 0）——用于对照录像标定的 F 提示门槛。"""
     if not box:
