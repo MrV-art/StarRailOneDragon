@@ -2902,7 +2902,16 @@ def _battle_engage_by_z(self, max_seconds: float = 30.0) -> bool:
             time.sleep(1.5)                  # ★ 再贴近（不区分是否看到 Z，M7A 也这样）
             auto.press_key_up("w")
             auto.press_key_up("shift")
-            log.info("开怪：Z=%s ⇒ 平 A 两次（第 %d 轮）", saw_z, round_i + 1)
+            # ★ 2026-11-28 23:3x（作者：所有怪必打；r46 实测 Z=False 空按 9 次、一分钟没伤到怪）：
+            #   **没看到 Z 就不许盲目平A** —— 先确认"敌人在视野里"(_see_enemy) 或 Z 命中，
+            #   两者都没有就说明根本没走到怪跟前（被挡/走错方向），这一轮直接跳过，
+            #   由上层"朝名牌走"重新定位。绝不把"空点两下"当成开怪。
+            if not saw_z and not _see_enemy():
+                log.info("开怪第 %d 轮：既无 Z 也无敌人名牌 ⇒ 不空按，回头找怪", round_i + 1)
+                _decide("engage", z=saw_z, round=round_i + 1, skip="no_target")
+                time.sleep(0.5)
+                continue
+            log.info("开怪：Z=%s 名牌=%s ⇒ 平 A 两次（第 %d 轮）", saw_z, _see_enemy(), round_i + 1)
             _decide("engage", z=saw_z, round=round_i + 1)
             # 左键平 A（先把光标挪到画面中部，避免点到 UI）
             for _ in range(5):
