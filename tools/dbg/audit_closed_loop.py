@@ -30,7 +30,8 @@ PROJECT = HERE.parents[1]
 TARGET = PROJECT / "src" / "sr_od" / "app" / "div_uni" / "m7a_port" / "runner.py"
 
 #: 允许的终态取值（见 skill 的"终态必须命名"）
-ALLOWED_RESULTS = {"ok", "true", "false", "blocked", "exhausted", "stagnated",
+#: ★ 2026-11-28 18:1x：补 `success`（canonical 终态名，之前漏了，导致把正确命名报成未命名）。
+ALLOWED_RESULTS = {"success", "ok", "true", "false", "blocked", "exhausted", "stagnated",
                    "clean_noop", "error", "fail", "timeout", "no_change", "vanished",
                    "panel", "stage_changed", "label_ok", "craft_device", "event",
                    "rejected", "approach", "start", "turn", "retry", "result", "ok_"}
@@ -56,6 +57,8 @@ VERIFY_PATTERNS = [
     r"_press_f_series\(",
     r'_decide\("press_f"',
     r"_f_prompt\(",
+    r"_click_verified\(",
+    r"_verified_action\(",
     r"_f_prompt_stable\(",
     r"_stage_key\(",
     r"_stage_text\(",
@@ -73,7 +76,10 @@ def split_functions(src: str) -> list[tuple[str, int, str]]:
     lines = src.splitlines()
     heads: list[tuple[str, int]] = []
     for i, ln in enumerate(lines):
-        m = re.match(r"^(?:    )?def (\w+)\(", ln)
+        # ★ 2026-11-28 18:1x：只把**顶格 def**当作函数边界。
+        #   第一版允许 4 空格缩进，结果模块级函数里的嵌套函数（如 _pick_station 里的
+        #   `def _verify_station()`）被当成新函数，把父函数体截断 ⇒ 误报"无验证"。
+        m = re.match(r"^def (\w+)\(", ln)
         if m:
             heads.append((m.group(1), i))
     out = []
@@ -96,19 +102,33 @@ def main() -> int:
     rows: list[tuple[str, str, str]] = []   # (状态, 检查项, 证据)
 
     # ① 每个动作都绑定后置条件
+    # ★ 2026-11-28 18:0x：第一版把**底层原语**和**自带验证**的函数也算成"无验证"，
+    #   属于误报（_walk/_strafe/_click_reset_button 由调用方闭环；
+    #   _approach_and_attack/_dismiss_event_panel/_pick_station 自带判据验证）。
+    PRIMITIVES = {"_walk", "_strafe", "_strafe_step", "_click_reset_button", "_walk_checked"}
+    SELF_VERIFY = ("STAGE_TEMPLATE", "_event_close_pos(", "_is_station_select(",
+                   "_f_prompt(", "_stage_key(", "_screen_kind(", "_panel_prompt_present(",
+                   "_receipt(")
     naked: list[str] = []
+    primitives: list[str] = []
     for name, lineno, body in funcs:
         has_action = any(re.search(p, body) for p in ACTION_PATTERNS)
         if not has_action:
             continue
-        has_verify = any(re.search(p, body) for p in VERIFY_PATTERNS)
+        if name in PRIMITIVES:
+            primitives.append(f"{name}@{lineno}")
+            continue
+        has_verify = (any(re.search(p, body) for p in VERIFY_PATTERNS)
+                      or any(tok in body for tok in SELF_VERIFY))
         if not has_verify:
             naked.append(f"{name}@{lineno}")
     if naked:
         rows.append(("⚠️", "① 动作绑定后置条件",
-                     f"{len(naked)} 个动作函数无验证证据：{', '.join(naked[:8])}"))
+                     f"{len(naked)} 个动作函数无验证证据：{', '.join(naked[:8])}"
+                     f"（另有 {len(primitives)} 个底层原语由调用方闭环）"))
     else:
-        rows.append(("✅", "① 动作绑定后置条件", "所有含动作的函数都有验证调用"))
+        rows.append(("✅", "① 动作绑定后置条件",
+                     f"所有高层动作都有验证（底层原语 {len(primitives)} 个由调用方闭环）"))
 
     # ② 不用固定 sleep 推进（≥1s 的睡眠逐个列出，人工确认是否"猜界面"）
     long_sleeps = [(i + 1, ln.strip())

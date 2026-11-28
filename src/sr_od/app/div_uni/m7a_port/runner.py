@@ -1531,7 +1531,7 @@ def _steer_until_f(self, max_seconds: float = 20.0, target=None) -> bool:
                 continue
             log.info("闭环绕向到位：F 提示=%r ⇒ 按 F", lab)
             if _press_f_series(key0):
-                _decide("steer", result="pressed_f", turns=turns, walks=walks)
+                _decide("steer", result="success", via="pressed_f", turns=turns, walks=walks)
                 return True
             time.sleep(1.0)
             continue
@@ -2787,7 +2787,7 @@ def _try_door_candidates(self, max_tries: int = 4, max_seconds: float = 18.0) ->
     return False
 
 
-def _back_off_door(self, seconds: float = 4.0) -> None:
+def _back_off_door(self, seconds: float = 4.0) -> bool:
     """进不去的门（多半是装饰门）：**转身 180° 再走开几秒**。
 
     ★ 2026-11-25 19:5x 实机（debug/r2c_last.png）：角色贴着 ZZZ 装饰门一直顶门 ——
@@ -2797,7 +2797,15 @@ def _back_off_door(self, seconds: float = 4.0) -> None:
     log.info("转身离开 %r（约 180° + 走 %.0f 秒）", "装饰门", seconds)
     _turn_camera(1.45)
     time.sleep(0.3)
-    _walk(seconds, sprint=True, stop_on_enemy=False)
+    # ★ 2026-11-28 18:0x（审计 ① 项）：原来"走完就算走开了"，没有任何验证。
+    #   实测存在"转身后仍贴门、几秒后又被扫场对准同一扇门"的情形 ⇒ 必须验"真的动了"。
+    moved = _walk_checked(seconds, sprint=True)
+    _receipt({"kind": "back_off_door", "seconds": seconds},
+             "turn 180° + walk", {"moved": moved},
+             "success" if moved else "blocked")
+    if not moved:
+        log.info("后退离开没走动（画面没平移）⇒ 可能仍贴着门，交给调用方换策略")
+    return moved
 
 
 def _approach_target(self, box_fn, max_seconds: float = 20.0, key0=None) -> bool:
@@ -3198,7 +3206,7 @@ def _explore_for_targets(self, max_seconds: float = 150.0, leg_seconds: float = 
         turn_dir = -turn_dir
         time.sleep(0.3)
     log.warning("巡逻 %.0f 秒仍未推进（%d 段）⇒ 补 15 秒连续走", max_seconds, legs)
-    _decide("patrol", phase="end", result="no_progress", legs=legs,
+    _decide("patrol", phase="end", result="stagnated", legs=legs,
             moved_legs=_moved_legs, blocked_legs=_blocked_legs,
             seconds=time.monotonic() - started)
     if _walk_until_f_or_stage(self, max_seconds=15.0):
