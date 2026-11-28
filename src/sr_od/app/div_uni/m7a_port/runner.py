@@ -2179,9 +2179,20 @@ def _our_battle_stage(self):
     #      M7A 全程不做门的视觉识别：按住 W 一路走，`check_f(check_text=0)` 出现任何提示就按，
     #      所以它从不关心"门在画面哪个位置"。实机 4/13 首领区正是这种情况：门就在出生点正前方
     #      5~10 米，而眼睛法在 10 米外检不到门（眼睛只有几像素）⇒ 先扫门必然白转 8 个方向。
+    _wf_k0 = _stage_key()
     if _walk_until_f_or_stage(self, max_seconds=10.0):
-        log.info("直走 + 见 F 就按 ⇒ 已过区（M7A forward_until 路线）")
-        return
+        # ★ 2026-11-28 18:5x 实机**假成功**：这个函数返回 True 只表示"看到了门 / 出现了 F 提示"，
+        #   并不是过区（日志写着"已过区"，阶段仍是 4/13）。闭环纪律：必须用**阶段键变化**验证。
+        _wf_k1 = _stage_key()
+        _really_passed = (_wf_k0 is not None and _wf_k1 != _wf_k0)
+        _receipt({"kind": "walk_forward", "stage_before": _wf_k0},
+                 "walk 10s + poll F", {"stage_after": _wf_k1},
+                 "success" if _really_passed else "blocked")
+        if _really_passed:
+            log.info("直走 + 见 F 就按 ⇒ 阶段已变化（%r → %r），确认过区", _wf_k0, _wf_k1)
+            return
+        log.info("直走时看到了门 / 出现 F 提示，但阶段未变（%r）⇒ 不算过区，转入接近门流程",
+                 _wf_k1)
 
     # ①.5 **没有敌人时先找出口**（2026-11-26 02:5x 实机：这轮没敌人 ⇒ 直接进网格巡逻，
     #      而巡逻里的"补走 + 长距扫场"会先撞墙 100 秒。出口判据应该优先。）
