@@ -145,7 +145,11 @@ def main() -> int:
         R._press_f_series = lambda key0=None: True
         ok2 = R._advance_stage_loop(_D(), max_seconds=60.0, tag="t2")
         check(ok2 is False, f"一直无进展 ⇒ False（实得 {ok2}）")
-        check(turns and abs(turns[0] - 0.25) < 1e-6, f"停滞先转 30°（0.25，实得 {turns[:2]}）")
+        # 现在 scan 会转 20°(0.167)，所以只断言"停滞升级一定出现 30°(0.25)"，不要求它排第一
+        check(any(abs(x - 0.25) < 1e-6 for x in turns),
+              f"停滞升级转 30°（0.25 出现在 {sorted(set(turns))}）")
+        check(any(abs(x - 0.167) < 1e-3 for x in turns),
+              f"找门扫视转 20°（0.167 出现在 {sorted(set(turns))}）")
         check(resets["n"] >= 1, f"停滞升级触发战术退出（实得 {resets['n']} 次）")
         check("notify" in actions, f"重进多次仍无进展 ⇒ 叫人（actions 含 notify: {'notify' in actions}）")
         check(len(receipts) >= 6, f"每轮都有 receipt（实得 {len(receipts)} 条）")
