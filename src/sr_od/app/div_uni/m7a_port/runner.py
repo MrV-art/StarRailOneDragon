@@ -356,7 +356,10 @@ def _frame_grab():
         arr = np.asarray(img)
         if arr.ndim == 3 and arr.shape[2] == 4:
             arr = arr[:, :, :3]
-        return cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
+        # ★ 2026-11-28 17:1x 实测：`auto.screenshot` 已是 **BGR** 顺序
+        #   （与 OneDragon 的 RGB 截图对比：直接相减差 27.0，交换 R/B 后差 1.38）。
+        #   之前这里多转一次 RGB2BGR ⇒ 红蓝互换、存图发灰（作者当场发现）。
+        return arr
     except Exception:                        # noqa: BLE001
         return None
 
@@ -1376,12 +1379,12 @@ def _any_door_box(self):
         cands = _interact_candidates(self) or []
     except Exception:                        # noqa: BLE001
         cands = []
-    if cands:
-        best = max(cands, key=lambda b: (b[1][0] - b[0][0]) * (b[1][1] - b[0][1]))
-        w = best[1][0] - best[0][0]
-        h = best[1][1] - best[0][1]
-        if w >= 40 and h >= 60:              # 尺寸合理（排除图标/文字）
-            return best
+    # ★ 2026-11-28 17:1x 实机：`_any_door_box` 把**画面顶部的粉色招牌**当成了门
+    #   （(596,5)-(682,105)、(1099,21)-(1204,156)，宽 86~105px）⇒ 朝招牌转向、走进绿篱，
+    #   误判成"被挡"。门是**站在地面上**的竖长方形，必须过几何关。
+    plaus = [b for b in cands if _door_box_plausible(b)]
+    if plaus:
+        return max(plaus, key=lambda b: (b[1][0] - b[0][0]) * (b[1][1] - b[0][1]))
     try:
         return _door_box(self)
     except Exception:                        # noqa: BLE001
@@ -2625,6 +2628,28 @@ def _pick_station(prefer: tuple[str, ...] = ("战斗", "精英", "商店")) -> b
 #:     只有门宽 ≥ 250px 还没有提示，才说明"门不对/被挡"。
 DOOR_PROMPT_MIN_W = 200
 DOOR_PROMPT_SURE_W = 250
+
+
+def _door_box_plausible(box) -> bool:
+    """门候选的**几何合理性**（按录像+实机帧标定）。
+
+    * 宽度 >= 60px：门近了才有意义，太小的都是远处杂色块；
+    * 高宽比 h/w >= 1.15：随意门是**竖长方形**；
+    * 底边 y2 >= 0.40H：门**立在地面上**，不会整块贴在画面顶部
+      （顶部那些粉色块是海报/招牌，实测 y2≈105px=0.10H）。
+    """
+    if not box:
+        return False
+    try:
+        (x1, y1), (x2, y2) = box[0], box[1]
+    except Exception:                        # noqa: BLE001
+        return False
+    w, h = int(x2 - x1), int(y2 - y1)
+    if w < 60 or h <= 0:
+        return False
+    if h / max(1, w) < 1.15:
+        return False
+    return y2 >= int(0.40 * 1080)
 
 
 def _door_width(box) -> int:

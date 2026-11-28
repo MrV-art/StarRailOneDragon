@@ -85,6 +85,14 @@ def main() -> int:
         else:
             check(box is None, f"帧{stem}: 无门 ⇒ 不应检出（实得 {box}）")
 
+    # ③ 几何判据：顶部粉色招牌必须被拒（2026-11-28 实机踩过）
+    check(R._door_box_plausible(((948, 306), (1072, 482))) is True,
+          "真门 (948,306)-(1072,482) 通过几何判据")
+    check(R._door_box_plausible(((596, 5), (682, 105))) is False,
+          "顶部招牌 (596,5)-(682,105) 被几何判据拒绝")
+    check(R._door_box_plausible(((1256, 156), (1295, 639))) is False,
+          "横向细长条被拒绝（高宽比不足）")
+
     print("\n" + "=" * 70)
     if FAILS:
         print(f"结果：FAIL（{len(FAILS)} 项）")
