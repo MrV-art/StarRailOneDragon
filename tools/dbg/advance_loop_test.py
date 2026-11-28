@@ -60,7 +60,9 @@ def main() -> int:
         ({"panel": False, "f": True, "label": "造物调试台", "door": box_far, "door_w": 60}, 0, "approach"),
         ({"panel": False, "f": False, "label": "", "door": box_far, "door_w": 60}, 0, "approach"),
         ({"panel": False, "f": False, "label": "", "door": box_far, "door_w": 60}, 2, "jiggle"),
-        ({"panel": False, "f": False, "label": "", "door": box_near, "door_w": 300}, 0, "wait_f"),
+        # ★ 2026-11-28 20:0x：F 只在贴到门时出现 ⇒ 门再宽也要继续 approach，绝不停下等
+        ({"panel": False, "f": False, "label": "", "door": box_near, "door_w": 300}, 0, "approach"),
+        ({"panel": False, "f": False, "label": "", "door": box_near, "door_w": 900}, 0, "approach"),
         # ★ 2026-11-28 19:4x：看不到门时改为"转20°扫视 / 小幅直走"交替（作者："还是得找门啊"）
         ({"panel": False, "f": False, "label": "", "door": None, "door_w": 0}, 0, "walk", 1),
         ({"panel": False, "f": False, "label": "", "door": None, "door_w": 0}, 0, "scan", 0),

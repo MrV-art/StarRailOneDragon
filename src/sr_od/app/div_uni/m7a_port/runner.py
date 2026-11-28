@@ -1157,9 +1157,11 @@ def _choose_advance_action(obs: dict, blocked: int, no_door: int = 0) -> str:
     if obs.get("f") and _is_random_door_label(obs.get("label") or ""):
         return "press_f"
     if obs.get("door") is not None:
-        if obs.get("door_w", 0) < DOOR_PROMPT_MIN_W:
-            return "jiggle" if blocked >= 2 else "approach"
-        return "wait_f"
+        # ★★ 2026-11-28 20:0x（作者当场纠正）：**F 提示只在"贴到门"时出现**，不是按门宽。
+        #   旧逻辑"门宽 ≥DOOR_PROMPT_MIN_W 就停下等 F" ⇒ 机器人永远停在门前两三米，
+        #   等一个不会出现的提示 —— 这就是今天所有"到门口没 F"的真凶。
+        #   正确：看到门就一直贴上去；贴住（走不动）才抖动换角度。
+        return "jiggle" if blocked >= 2 else "approach"
     if blocked >= 2:
         return "jiggle"
     # ★ 2026-11-28 19:4x（作者："初始角度确实是偏的"⇒"还是得找门啊"）：
@@ -1217,10 +1219,12 @@ def _advance_stage_loop(self, max_seconds: float = 150.0, tag: str = "advance") 
             elif action == "press_f":
                 _press_f_series(k0)
             elif action == "approach":
+                # 朝门中心修正朝向，然后**贴着走**（不冲刺，避免一步跨过门的交互点）
                 _turn_to_door(self, obs["door"], max_steps=1)
-                moved = _walk_checked(0.5, sprint=True)
+                moved = _walk_checked(0.5, sprint=False)
             elif action == "wait_f":
-                _t.sleep(0.8)                # 站住等提示（不做多余动作）
+                # 理论上不再产生（策略表已删）；保留兜底：轻微前顶一下而不是干等
+                moved = _walk_checked(0.3, sprint=False)
             elif action == "walk":
                 moved = _walk_checked(0.6, sprint=False)   # 不冲刺：避免从门边滑过
             elif action == "scan":
@@ -1724,8 +1728,17 @@ def _find_door_by_eyes(bgr=None, min_d: int = 16, max_d: int = 260):
         if patch.size == 0 or float(patch[:, :, 2].min()) > 110:
             continue                           # 中心不够黑 ⇒ 不是瞳孔
         eyes.append((ox / scale, oy / scale, d, a))
-    if len(eyes) < 2:
+    # ★ 2026-11-28 19:5x 4K 实机帧：左上角 HUD 图标也能凑出"圆度>0.45 的白圆"，
+    #   配对出垃圾框（粉色占比 0.63% 被拒），还挡住了真正的单眼兜底。
+    #   随意门只出现在画面中段的可行走区域 ⇒ 先把 HUD 一带的眼睛全剔除。
+    _H0, _W0 = bgr.shape[:2]
+    eyes = [e for e in eyes
+            if 0.12 * _H0 <= e[1] <= 0.86 * _H0 and 0.05 * _W0 <= e[0] <= 0.88 * _W0]
+    if not eyes:
         return None
+    # 注意：这里**不能**因为"只剩 1 只眼"就返回 None —— 眼睛被角色/道具挡住时，
+    # 单眼 + 粉色主体仍然是可靠的判据（见下面的单眼兜底分支）。
+
 
     best = None
     for i in range(len(eyes)):
@@ -1754,11 +1767,11 @@ def _find_door_by_eyes(bgr=None, min_d: int = 16, max_d: int = 260):
             return None
         eyes.sort(key=lambda e: -e[2])
         _sx, _sy, _sd, _ = eyes[0]
-        _half = max(_sd * 1.7, DOOR_EYES_MIN_W * 0.6)
+        _half = max(_sd * 2.3, DOOR_EYES_MIN_W * 0.7)
         bx1 = int(max(0, _sx - _half))
         bx2 = int(min(bgr.shape[1] - 1, _sx + _half))
-        by1 = int(max(0, _sy - _sd * 1.2))
-        by2 = int(min(bgr.shape[0] - 1, _sy + _sd * 2.4))
+        by1 = int(max(0, _sy - _sd * 2.4))
+        by2 = int(min(bgr.shape[0] - 1, _sy + _sd * 4.2))
         if bx2 - bx1 < DOOR_EYES_MIN_W or by2 - by1 < DOOR_EYES_MIN_W:
             return None
         _H1, _W1 = bgr.shape[:2]
@@ -1777,11 +1790,13 @@ def _find_door_by_eyes(bgr=None, min_d: int = 16, max_d: int = 260):
     _sc, ex1, ey1, ex2, ey2, dm = best
     cx = (ex1 + ex2) / 2
     cy = (ey1 + ey2) / 2
-    half_w = max(dm * 1.6, abs(ex2 - ex1) * 0.5 + dm * 1.0)
+    # ★ 4K 实测门几何：门宽 ≈ 4.6×眼径、门高 ≈ 6.7×眼径，眼睛在门的上 1/3 处。
+    #   原来按 3.2×dm 宽 / 3.3×dm 高外扩 ⇒ 框太小、粉色占比被天空/地面稀释而误拒。
+    half_w = max(dm * 2.3, abs(ex2 - ex1) * 0.5 + dm * 1.2)
     x1 = int(max(0, cx - half_w))
     x2 = int(min(bgr.shape[1] - 1, cx + half_w))
-    y1 = int(max(0, ey1 - dm * 1.1))
-    y2 = int(min(bgr.shape[0] - 1, ey2 + dm * 2.2))
+    y1 = int(max(0, ey1 - dm * 2.4))
+    y2 = int(min(bgr.shape[0] - 1, ey2 + dm * 4.2))
     if x2 - x1 < DOOR_EYES_MIN_W or y2 - y1 < DOOR_EYES_MIN_W:
         return None
     # ★ 2026-11-28 18:1x 负样本实测：12 个"没有门"的视角里误检 2 次，都在**屏幕边缘/底部 HUD**
