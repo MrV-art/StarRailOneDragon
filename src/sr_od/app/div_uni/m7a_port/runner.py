@@ -2617,6 +2617,59 @@ def _pick_station(prefer: tuple[str, ...] = ("战斗", "精英", "商店")) -> b
     return ok
 
 
+#: ★ 2026-11-28 17:0x **录像标定**（`debug/m7a_ref/20261128-001229-m7a-run`）：
+#:    M7A 那一轮进门时，F 提示（「[F] → 随意门」）出现的门宽门槛落在 153~262 px 之间。
+#:     帧588 门229px F=False ｜ 帧608 门153px **F=False** ｜ 帧610 门262px **F=True**
+#:     帧612 门630px F=True（贴脸）｜ 帧614 已进门（白屏）
+#:   ⇒ **门宽 < 200px 时本来就不会有提示**，别在这一段浪费"按F/判定失败"；
+#:     只有门宽 ≥ 250px 还没有提示，才说明"门不对/被挡"。
+DOOR_PROMPT_MIN_W = 200
+DOOR_PROMPT_SURE_W = 250
+
+
+def _door_width(box) -> int:
+    """门框像素宽度（拿不到返回 0）——用于对照录像标定的 F 提示门槛。"""
+    if not box:
+        return 0
+    try:
+        return int(box[1][0] - box[0][0])
+    except Exception:                        # noqa: BLE001
+        return 0
+
+
+def _unstick_jiggle(tries: int = 3) -> bool:
+    """卡住时的**脱困抖动**（照抄 M7A `forward_until` 的 d→w→a）。
+
+    M7A 原码：
+
+        else:                       # 走到 F 提示附近却动不了
+            press('d', 0.2); keyDown('w'); 0.5s; keyUp('w'); press('a', 0.2)
+
+    用途：贴着花坛/栏杆/墙角时，直走被挡；侧一下再往前顶、再侧回来，就能蹭过去。
+    每次抖动后用**相位相关**确认画面真的平移了（`_walk_checked` 内部判），
+    确认动过就返回 True。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    for i in range(max(1, tries)):
+        before = _frame_grab()
+        auto.press_key_down("d")
+        time.sleep(0.2)
+        auto.press_key_up("d")
+        moved = _walk_checked(0.5, sprint=False)      # 往前顶
+        auto.press_key_down("a")
+        time.sleep(0.2)
+        auto.press_key_up("a")
+        after = _frame_grab()
+        if moved or (before is not None and after is not None and _moved(before, after)):
+            _decide("unstick", phase="ok", attempt=i + 1)
+            log.info("脱困抖动第 %d 次生效（d0.2→w0.5→a0.2）", i + 1)
+            return True
+        _decide("unstick", phase="retry", attempt=i + 1)
+    log.info("脱困抖动 %d 次仍没动", tries)
+    return False
+
+
 def _approach_door_checked(self, box, key0=None, max_seconds: float = 20.0) -> bool:
     """走向门候选，**按 F 之前先读标签确认是「随意门」**。
 
@@ -2650,10 +2703,17 @@ def _approach_door_checked(self, box, key0=None, max_seconds: float = 20.0) -> b
                 return False
             log.info("标签读不出（%r）⇒ 按一次 F 兜底", lab)
             return _press_f_series(key0)
-        b = _door_box(self) or box
+        # ★ 用**统一判据**（含 YOLO 候选）—— 原来只试 `_door_box`，它常返回 None，
+        #   于是既不转向也不纠偏，只能顶着花坛盲走 20 秒。
+        b = _any_door_box(self) or box
         if b is not None:
             _turn_to_door(self, b, max_steps=1)
-        _walk(0.5, sprint=True, stop_on_enemy=False)
+        if not _walk_checked(0.5, sprint=True):
+            # 走不动 ⇒ 先按 M7A 的 d→w→a 抖动脱困；抖动也无效再判"门不对"
+            if not _unstick_jiggle():
+                _decide("approach_door", result="blocked", width=_door_width(b))
+                log.info("接近门候选被挡且抖动脱困失败 ⇒ 放弃")
+                return False
         if advanced():
             log.info("走向门候选途中阶段已推进")
             return True
