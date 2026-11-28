@@ -31,7 +31,16 @@ sys.path.insert(0, str(PROJECT / "src"))
 
 POS_DIR = PROJECT / "debug" / "m7a_ref" / "20261128-001229-m7a-run" / "frames"
 POS_FRAMES = (596, 604, 608, 610)
-NEG_DIR = PROJECT / "debug" / "sessions" / "20261128-174216-r33vetofix" / "frames"
+#: ★ 2026-11-28 20:6x 教训：**负样本必须人工核对过**。
+#:   原来拿 r33 那轮的 12 帧当"无门负样本"，结果其中 3 帧的"误检"其实是**真门**
+#:   （粉门 + 两只白眼 + 黑瞳，裁图一看就明白）。也就是说当时的"0/12 误检"是假成绩。
+#:   现在改用 r30 那轮**人工确认过没有门**的帧（见 door_frames_test 的标注）。
+NEG_ITEMS = [
+    ("20261128-161939-r30zengage2", "000138"),
+    ("20261128-161939-r30zengage2", "000204"),
+    ("20261128-161939-r30zengage2", "000340"),
+]
+SESS_ROOT = PROJECT / "debug" / "sessions"
 
 FAILS: list[str] = []
 
@@ -69,20 +78,21 @@ def main() -> int:
             check(box[0][0] > 0.03 * w and box[1][0] < 0.97 * w, f"帧{n} 框不贴左右边缘")
     check(ok >= 3, f"正样本至少 3/4 命中（实得 {ok}/4）")
 
-    # ② 负样本：没有门的视角一个都不许给
-    if not NEG_DIR.is_dir():
-        print(f"  ⚠ 缺负样本目录 {NEG_DIR.name}，跳过 ②")
-    else:
-        files = sorted(NEG_DIR.glob("*.jpg"))
-        step = max(1, len(files) // 12)
-        sample = files[::step][:12]
-        bad = []
-        for f in sample:
-            bgr = cv2.imdecode(np.frombuffer(f.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
-            box = R._find_door_by_eyes(bgr=bgr)
-            if box:
-                bad.append((f.stem, box))
-        check(not bad, f"负样本 {len(sample)} 帧零误检（实得 {len(bad)} 次：{bad[:2]}）")
+    # ② 负样本：**人工确认过没有门**的帧，一个都不许给出框
+    bad = []
+    tested = 0
+    for sess, stem in NEG_ITEMS:
+        f = SESS_ROOT / sess / "frames" / f"{stem}.jpg"
+        if not f.is_file():
+            print(f"  ⚠ 缺负样本 {sess}/{stem}.jpg")
+            continue
+        bgr = cv2.imdecode(np.frombuffer(f.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+        box = R._find_door_by_eyes(bgr=bgr)
+        tested += 1
+        if box:
+            bad.append((stem, box))
+    check(tested > 0, f"负样本存在（{tested} 帧）")
+    check(not bad, f"负样本 {tested} 帧零误检（实得 {len(bad)} 次：{bad[:2]}）")
 
     print("\n" + "=" * 70)
     if FAILS:

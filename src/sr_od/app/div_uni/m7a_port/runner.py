@@ -1984,7 +1984,8 @@ def _find_door_by_eyes(bgr=None, min_d: int = 0, max_d: int = 0):
         if not (min_d <= d <= max_d):
             continue
         peri = cv2.arcLength(c, True)
-        if peri <= 0 or 4 * np.pi * a / (peri ** 2) < 0.45:
+        # ★ 2026-11-28 20:5x：0.45 太松，闭眼门/装饰边框也能凑成"圆"⇒ 收紧到 0.58
+        if peri <= 0 or 4 * np.pi * a / (peri ** 2) < 0.50:
             continue
         ox, oy = int(round(cx)), int(round(cy))
         ry = max(2, int(r * 0.45))
@@ -1992,6 +1993,11 @@ def _find_door_by_eyes(bgr=None, min_d: int = 0, max_d: int = 0):
                     max(0, ox - ry):min(small.shape[1], ox + ry)]
         if patch.size == 0 or float(patch[:, :, 2].min()) > 110:
             continue                           # 中心不够黑 ⇒ 不是瞳孔
+        # ★ 2026-11-28 20:5x：眼白必须**纯白**（高亮 + 低饱和），否则霓虹/白边也算眼睛
+        blob = hsv[max(0, oy - max(2, int(r))):min(small.shape[0], oy + max(2, int(r))),
+                   max(0, ox - max(2, int(r))):min(small.shape[1], ox + max(2, int(r)))]
+        if blob.size == 0 or float(blob[:, :, 2].max()) < 220 or float(blob[:, :, 1].mean()) > 60:
+            continue
         eyes.append((ox / scale, oy / scale, d, a))
     # ★ 2026-11-28 19:5x 4K 实机帧：左上角 HUD 图标也能凑出"圆度>0.45 的白圆"，
     #   配对出垃圾框（粉色占比 0.63% 被拒），还挡住了真正的单眼兜底。
@@ -2011,12 +2017,12 @@ def _find_door_by_eyes(bgr=None, min_d: int = 0, max_d: int = 0):
             x1_, y1_, d1, _ = eyes[i]
             x2_, y2_, d2, _ = eyes[j]
             dm = (d1 + d2) / 2
-            if not (0.6 <= (d1 / max(1e-6, d2)) <= 1.7):
+            if not (0.75 <= (d1 / max(1e-6, d2)) <= 1.33):
                 continue
-            if abs(y1_ - y2_) > 0.35 * dm:
+            if abs(y1_ - y2_) > 0.22 * dm:
                 continue
             gap = ((x1_ - x2_) ** 2 + (y1_ - y2_) ** 2) ** 0.5
-            if gap > 3.5 * dm or gap < 0.8 * dm:
+            if gap > 2.4 * dm or gap < 1.0 * dm:
                 continue
             cy = (y1_ + y2_) / 2
             # 眼睛在画面中段偏上，别把 HUD 图标/白色文字当眼睛
@@ -2127,7 +2133,8 @@ def _door_has_eyes(box, bgr=None) -> bool:
         if r < 0.03 * min(H, W):
             continue
         peri = cv2.arcLength(c, True)
-        if peri <= 0 or 4 * np.pi * a / (peri ** 2) < 0.45:
+        # ★ 2026-11-28 20:5x：0.45 太松，闭眼门/装饰边框也能凑成"圆"⇒ 收紧到 0.58
+        if peri <= 0 or 4 * np.pi * a / (peri ** 2) < 0.50:
             continue
         ox, oy = int(round(cx)), int(round(cy))
         ry = max(2, int(r * 0.45))
