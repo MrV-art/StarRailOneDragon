@@ -347,6 +347,25 @@ def build() -> int:
     else:
         print("  ⚠ 找不到 ASU actions/，跳过数据复制")
 
+    # 复制 ASU 的 imgs/ 模板（check/check_f 要用：f.jpg、mask_f1.jpg、event.jpg…）
+    imgs_src = ASU / "imgs"
+    imgs_dst = DST.parents[5] / "assets" / "m7a" / "asud" / "imgs"
+    if imgs_src.is_dir():
+        n = 0
+        total = 0
+        for f in imgs_src.rglob("*"):
+            if not f.is_file():
+                continue
+            rel = f.relative_to(imgs_src)
+            dst = imgs_dst / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(f.read_bytes())
+            n += 1
+            total += f.stat().st_size
+        print(f"  复制模板: imgs/ → {imgs_dst}（{n} 个文件，{total / 1048576:.1f} MB）")
+    else:
+        print("  ⚠ 找不到 ASU imgs/，跳过模板复制")
+
     for src_rel, dst_name in (("utils/diver/utils.py", "utils.py"),
                               ("utils/diver/ocr.py", "ocr.py"),
                               ("diver.py", "diver.py")):
@@ -368,6 +387,21 @@ def build() -> int:
             anchor = "from .config import config"
             assert text.count(anchor) == 1, f"{dst_name}: config import 锚点 {text.count(anchor)}"
             text = text.replace(anchor, "from . import _io\n" + anchor, 1)
+
+        # ③.5 format_path：ASU 的模板路径是相对 "imgs/xxx.jpg"，改成绝对
+        if dst_name == "utils.py":
+            old_fp = "    def format_path(self, path):\n        return f\"imgs/{path}.jpg\""
+            new_fp = (
+                "    def format_path(self, path):\n"
+                "        # 原码返回相对路径（按 CWD 解析）；这里指向 assets/m7a/asud/imgs/\n"
+                "        return str(_data.DATA_ROOT / \"imgs\" / f\"{path}.jpg\")"
+            )
+            assert text.count(old_fp) == 1, f"format_path 锚点 {text.count(old_fp)}"
+            text = text.replace(old_fp, new_fp, 1)
+            if "from . import _data" not in text:
+                text = text.replace("from . import _io",
+                                    "from . import _io\nfrom . import _data", 1)
+            print("     utils.py: format_path 已改为绝对资产根（并补 import _data）")
 
         # ④ 数据路径：read_csv / load_actions 的相对路径 → 绝对数据根
         if dst_name == "diver.py":

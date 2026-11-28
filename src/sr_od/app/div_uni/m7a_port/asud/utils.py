@@ -19,6 +19,7 @@ from math import sin, cos
 import traceback
 
 from . import _io
+from . import _data
 from .config import config
 from .args import args
 from .log import log
@@ -370,7 +371,8 @@ class UniverseUtils:
         ]
 
     def format_path(self, path):
-        return f"imgs/{path}.jpg"
+        # 原码返回相对路径（按 CWD 解析）；这里指向 assets/m7a/asud/imgs/
+        return str(_data.DATA_ROOT / "imgs" / f"{path}.jpg")
 
     # 判断截图中匹配中心点附近是否存在匹配模板
     # path：匹配模板的路径，x,y：匹配中心点，mask：如果存在，则以mask大小为基准裁剪截图，threshold：匹配阈值
