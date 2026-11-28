@@ -1864,6 +1864,116 @@ def _pink_door_box(bgr=None):
     return ((x, y), (x + bw, y + bh))
 
 
+#: 4K 眼球模板（作者 2026-11-28 21:0x：「不同距离多拍几张门」⇒ 用模板代替脆弱的圆度判据）
+EYE_TPL_4K = "./assets/m7a/images/du_4k/eye_4k.png"   # 与本文件其它模板一致：相对项目根
+#: 门框 / 眼球直径 的实测比例（取自 06_top_4k：门 409x545，眼球 71.9px）
+DOOR_W_PER_EYE = 5.69
+DOOR_H_PER_EYE = 7.58
+#: 眼球中心在门框内的相对高度（眼睛在上部）
+EYE_Y_IN_DOOR = 0.30
+#: 眼球模板里"眼睛圆"占模板边长的比例（模板 108px 里眼睛 ~72px）
+EYE_CIRCLE_IN_TPL = 0.667
+
+_eye_tpl_cache = {}
+
+
+def _load_eye_tpl(scale: float):
+    """按尺度取眼球模板（灰度）。scale=1.0 即 4K 原生尺寸。"""
+    import cv2
+
+    key = round(scale, 3)
+    if key in _eye_tpl_cache:
+        return _eye_tpl_cache[key]
+    tpl = cv2.imread(EYE_TPL_4K, cv2.IMREAD_GRAYSCALE)
+    if tpl is None:
+        return None
+    if abs(scale - 1.0) > 1e-6:
+        tpl = cv2.resize(tpl, None, fx=scale, fy=scale,
+                         interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
+    _eye_tpl_cache[key] = tpl
+    return tpl
+
+
+def _find_eyes_by_template(bgr=None, thresh: float = 0.56):
+    """用**4K 眼球模板**找眼睛，返回 ``(box, eye_d, score)``。
+
+    ★ 为什么换模板法：4K 下"白块 + 圆度 ≥0.5"会被门框/金色描边/点阵装饰粘连破坏
+      （实测被拒轮廓 d=53 圆度 0.22、d=89 圆度 0.38），而模板匹配对粘连不敏感。
+    做法：多尺度（0.25~1.0）× TM_CCOEFF_NORMED → 取峰（带 NMS）→ 两只水平成对 → 按实测比例外扩成门框。
+    """
+    import cv2
+    import numpy as np
+
+    if bgr is None:
+        bgr = _frame_grab()
+    if bgr is None:
+        return None, 0.0, 0.0
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    # 统一到 4K 尺度上做匹配（模板是按 4K 切的）
+    scale = bgr.shape[1] / 3840.0
+    if abs(scale - 1.0) > 1e-3:
+        gray = cv2.resize(gray, (3840, int(round(bgr.shape[0] / scale))),
+                          interpolation=cv2.INTER_LINEAR if scale > 1 else cv2.INTER_AREA)
+
+    peaks = []
+    for sc in (0.25, 0.30, 0.36, 0.42, 0.48, 0.55, 0.62, 0.72, 0.85, 1.0):
+        tpl = _load_eye_tpl(sc)
+        if tpl is None or tpl.shape[0] >= gray.shape[0] or tpl.shape[1] >= gray.shape[1]:
+            continue
+        res = cv2.matchTemplate(gray, tpl, cv2.TM_CCOEFF_NORMED)
+        ys, xs = np.where(res >= thresh)
+        for y, x in zip(ys[::3], xs[::3]):
+            peaks.append((float(res[y, x]), int(x + tpl.shape[1] // 2),
+                          int(y + tpl.shape[0] // 2), tpl.shape[1]))
+    if not peaks:
+        return None, 0.0, 0.0
+    peaks.sort(key=lambda t: -t[0])
+
+    kept = []
+    for sc, cx, cy, tw in peaks:
+        if any(abs(cx - k[1]) < tw * 0.5 and abs(cy - k[2]) < tw * 0.5 for k in kept):
+            continue
+        kept.append((sc, cx, cy, tw))
+        if len(kept) >= 60:
+            break
+
+    best = None
+    for i in range(len(kept)):
+        for j in range(i + 1, len(kept)):
+            s1, x1, y1, t1 = kept[i]
+            s2, x2, y2, t2 = kept[j]
+            d1, d2 = float(t1), float(t2)
+            dm = (d1 + d2) / 2
+            if not (0.75 <= d1 / max(1e-6, d2) <= 1.33):
+                continue
+            if abs(y1 - y2) > 0.3 * dm:
+                continue
+            gap = abs(x1 - x2)
+            if not (1.0 * dm <= gap <= 2.6 * dm):
+                continue
+            score = (s1 + s2) / 2
+            if best is None or score > best[0]:
+                best = (score, (x1 + x2) / 2.0, (y1 + y2) / 2.0, dm)
+    if best is None:
+        return None, 0.0, 0.0
+
+    score, mx, my, ed = best
+    ed = ed * EYE_CIRCLE_IN_TPL          # 模板边长 → 眼睛直径（实测 108 → 72）
+    bw = DOOR_W_PER_EYE * ed
+    bh = DOOR_H_PER_EYE * ed
+    bx1 = int(max(0, mx - bw / 2))
+    bx2 = int(min(gray.shape[1] - 1, mx + bw / 2))
+    by1 = int(max(0, my - EYE_Y_IN_DOOR * bh))
+    by2 = int(min(gray.shape[0] - 1, by1 + bh))
+    # 还原到原帧坐标
+    if abs(scale - 1.0) > 1e-3:
+        f = 1.0 / scale
+        bx1, bx2 = int(bx1 * f), int(bx2 * f)
+        by1, by2 = int(by1 * f), int(by2 * f)
+        ed = ed * f
+    return ((bx1, by1), (bx2, by2)), ed, score
+
+
 def _door_lock_state(bgr=None, box=None):
     """判断随意门是**睁眼（可交互）**还是**闭眼（未解锁）**，返回 ``(state, box)``。
 
