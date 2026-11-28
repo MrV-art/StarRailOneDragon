@@ -1,0 +1,57 @@
+{"t": 1795825688.674, "rel": 0.0, "kind": "note", "frame": null, "data": {"text": "session 开始：20261128-082808-r27unify", "note": "M2 实机验证", "rel": 0.047}}
+{"t": 1795825688.809, "rel": 0.14, "kind": "frame", "frame": 0, "data": {"file": "frames/000000.jpg"}}
+{"t": 1795825689.914, "rel": 1.234, "kind": "frame", "frame": 1, "data": {"file": "frames/000001.jpg"}}
+{"t": 1795825690.965, "rel": 2.297, "kind": "frame", "frame": 2, "data": {"file": "frames/000002.jpg"}}
+{"t": 1795825691.98, "rel": 3.312, "kind": "frame", "frame": 3, "data": {"file": "frames/000003.jpg"}}
+{"t": 1795825692.124, "rel": 3.453, "kind": "state", "frame": 3, "data": {"name": "IN_RUN/HUNTING_DOOR", "frm": "UNKNOWN/IDLE", "stage": "(3/13)第一位面-奖励", "why": "区域=奖励", "rel": 3.5}}
+{"t": 1795825692.125, "rel": 3.453, "kind": "decision", "frame": 3, "data": {"station": "奖励", "handler": "event", "cur": "3", "total": "13", "gate": "dispatch", "rel": 3.5}}
+{"t": 1795825692.67, "rel": 4.0, "kind": "decision", "frame": 3, "data": {"phase": "start", "max_seconds": 14.0, "gate": "steer", "rel": 4.047}}
+{"t": 1795825693.019, "rel": 4.343, "kind": "frame", "frame": 4, "data": {"file": "frames/000004.jpg"}}
+{"t": 1795825693.973, "rel": 5.297, "kind": "frame", "frame": 5, "data": {"file": "frames/000005.jpg"}}
+{"t": 1795825694.997, "rel": 6.328, "kind": "frame", "frame": 6, "data": {"file": "frames/000006.jpg"}}
+{"t": 1795825695.979, "rel": 7.312, "kind": "frame", "frame": 7, "data": {"file": "frames/000007.jpg"}}
+{"t": 1795825696.995, "rel": 8.328, "kind": "frame", "frame": 8, "data": {"file": "frames/000008.jpg"}}
+{"t": 1795825697.999, "rel": 9.328, "kind": "frame", "frame": 9, "data": {"file": "frames/000009.jpg"}}
+{"t": 1795825699.05, "rel": 10.375, "kind": "frame", "frame": 10, "data": {"file": "frames/000010.jpg"}}
+{"t": 1795825699.976, "rel": 11.297, "kind": "frame", "frame": 11, "data": {"file": "frames/000011.jpg"}}
+{"t": 1795825700.984, "rel": 12.312, "kind": "frame", "frame": 12, "data": {"file": "frames/000012.jpg"}}
+{"t": 1795825702.014, "rel": 13.343, "kind": "frame", "frame": 13, "data": {"file": "frames/000013.jpg"}}
+{"t": 1795825703.053, "rel": 14.375, "kind": "frame", "frame": 14, "data": {"file": "frames/000014.jpg"}}
+{"t": 1795825703.249, "rel": 14.578, "kind": "decision", "frame": 14, "data": {"phase": "press", "label": "随意门", "gate": "press_f", "rel": 14.625}}
+{"t": 1795825704.022, "rel": 15.343, "kind": "frame", "frame": 15, "data": {"file": "frames/000015.jpg"}}
+{"t": 1795825704.827, "rel": 16.156, "kind": "decision", "frame": 15, "data": {"phase": "result", "label": "随意门", "outcome": "vanished", "gate": "press_f", "rel": 16.203}}
+{"t": 1795825704.827, "rel": 16.156, "kind": "decision", "frame": 15, "data": {"result": "pressed_f", "turns": 2, "walks": 2, "gate": "steer", "rel": 16.203}}
+{"t": 1795825705.003, "rel": 16.328, "kind": "frame", "frame": 16, "data": {"file": "frames/000016.jpg"}}
+{"t": 1795825706.084, "rel": 17.406, "kind": "frame", "frame": 17, "data": {"file": "frames/000017.jpg"}}
+{"t": 1795825707.218, "rel": 18.547, "kind": "frame", "frame": 18, "data": {"file": "frames/000018.jpg"}}
+{"t": 1795825708.056, "rel": 19.39, "kind": "frame", "frame": 19, "data": {"file": "frames/000019.jpg"}}
+{"t": 1795825709.227, "rel": 20.547, "kind": "frame", "frame": 20, "data": {"file": "frames/000020.jpg"}}
+{"t": 1795825710.306, "rel": 21.64, "kind": "frame", "frame": 21, "data": {"file": "frames/000021.jpg"}}
+{"t": 1795825711.359, "rel": 22.687, "kind": "frame", "frame": 22, "data": {"file": "frames/000022.jpg"}}
+{"t": 1795825712.243, "rel": 23.562, "kind": "frame", "frame": 23, "data": {"file": "frames/000023.jpg"}}
+{"t": 1795825712.283, "rel": 23.609, "kind": "state", "frame": 23, "data": {"name": "UNKNOWN/IDLE", "frm": "IN_RUN/HUNTING_DOOR", "stage": "", "why": "等待阶段行", "rel": 23.656}}
+{"t": 1795825713.18, "rel": 24.5, "kind": "frame", "frame": 24, "data": {"file": "frames/000024.jpg"}}
+{"t": 1795825714.191, "rel": 25.515, "kind": "frame", "frame": 25, "data": {"file": "frames/000025.jpg"}}
+{"t": 1795825715.263, "rel": 26.593, "kind": "frame", "frame": 26, "data": {"file": "frames/000026.jpg"}}
+{"t": 1795825716.431, "rel": 27.765, "kind": "frame", "frame": 27, "data": {"file": "frames/000027.jpg"}}
+{"t": 1795825716.739, "rel": 28.062, "kind": "state", "frame": 27, "data": {"name": "IN_RUN_NO_STAGE/PANEL", "frm": "UNKNOWN/IDLE", "stage": "", "why": "处理面板：点击空白处关闭", "rel": 28.109}}
+{"t": 1795825717.244, "rel": 28.578, "kind": "frame", "frame": 28, "data": {"file": "frames/000028.jpg"}}
+{"t": 1795825718.384, "rel": 29.718, "kind": "frame", "frame": 29, "data": {"file": "frames/000029.jpg"}}
+{"t": 1795825719.242, "rel": 30.562, "kind": "frame", "frame": 30, "data": {"file": "frames/000030.jpg"}}
+{"t": 1795825720.347, "rel": 31.672, "kind": "frame", "frame": 31, "data": {"file": "frames/000031.jpg"}}
+{"t": 1795825721.345, "rel": 32.672, "kind": "frame", "frame": 32, "data": {"file": "frames/000032.jpg"}}
+{"t": 1795825722.349, "rel": 33.672, "kind": "frame", "frame": 33, "data": {"file": "frames/000033.jpg"}}
+{"t": 1795825723.323, "rel": 34.656, "kind": "frame", "frame": 34, "data": {"file": "frames/000034.jpg"}}
+{"t": 1795825724.675, "rel": 36.0, "kind": "frame", "frame": 35, "data": {"file": "frames/000035.jpg"}}
+{"t": 1795825725.499, "rel": 36.828, "kind": "frame", "frame": 36, "data": {"file": "frames/000036.jpg"}}
+{"t": 1795825726.442, "rel": 37.765, "kind": "frame", "frame": 37, "data": {"file": "frames/000037.jpg"}}
+{"t": 1795825727.611, "rel": 38.937, "kind": "frame", "frame": 38, "data": {"file": "frames/000038.jpg"}}
+{"t": 1795825728.497, "rel": 39.828, "kind": "frame", "frame": 39, "data": {"file": "frames/000039.jpg"}}
+{"t": 1795825729.538, "rel": 40.859, "kind": "frame", "frame": 40, "data": {"file": "frames/000040.jpg"}}
+{"t": 1795825730.53, "rel": 41.859, "kind": "frame", "frame": 41, "data": {"file": "frames/000041.jpg"}}
+{"t": 1795825731.511, "rel": 42.843, "kind": "frame", "frame": 42, "data": {"file": "frames/000042.jpg"}}
+{"t": 1795825732.498, "rel": 43.828, "kind": "frame", "frame": 43, "data": {"file": "frames/000043.jpg"}}
+{"t": 1795825733.502, "rel": 44.828, "kind": "frame", "frame": 44, "data": {"file": "frames/000044.jpg"}}
+{"t": 1795825734.671, "rel": 46.0, "kind": "frame", "frame": 45, "data": {"file": "frames/000045.jpg"}}
+{"t": 1795825734.863, "rel": 46.187, "kind": "state", "frame": 45, "data": {"name": "IN_RUN/PANEL", "frm": "IN_RUN_NO_STAGE/PANEL", "stage": "(4/13)第一位面-首领", "why": "处理面板：标题界面", "rel": 46.234}}
+{"t": 1795825735.557, "rel": 46.89, "kind": "frame", "frame": 46, "data": {"file": "frames/000046.jpg"}}
