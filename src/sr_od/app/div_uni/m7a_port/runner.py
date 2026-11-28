@@ -2977,7 +2977,7 @@ def _our_battle_stage(self):
             if not _done:
                 log.info("战斗未确认打完 ⇒ 继续清怪，不走向门")
                 time.sleep(1.0)
-                continue
+                return
             log.info("战斗结束 ⇒ 走向随意门")
             if _ours_advance_after_battle(self, before):
                 return
@@ -2994,7 +2994,7 @@ def _our_battle_stage(self):
             if not _done:
                 log.info("战斗未确认打完 ⇒ 继续清怪，不走向门")
                 time.sleep(1.0)
-                continue
+                return
             log.info("战斗结束 ⇒ 走向随意门")
             if _ours_advance_after_battle(self, before):
                 return
@@ -4827,7 +4827,7 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
                 _decide("gate", which="event_page")
                 _handle_event_ui()
                 time.sleep(1.0)
-                continue
+                return
         except Exception as exc:             # noqa: BLE001
             log.warning("事件页处理异常：%s: %s", type(exc).__name__, exc)
 
