@@ -1822,6 +1822,9 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
 #: ★ 2026-11-28 20:4x：这是 **1080p 标定值**，在原生 4K 上要 ×2 ⇒ 一律过 S()
 DOOR_EYES_MIN_W_1080 = 50
 
+#: 眼球模板法开关（2026-11-28 21:x 起为 **主判据**）
+EYE_TEMPLATE_ENABLE = True
+
 
 def _pink_door_box(bgr=None):
     """用**粉色本体**定位门（闭眼时眼睛判据不成立，只能靠颜色找门体）。
@@ -1894,84 +1897,96 @@ def _load_eye_tpl(scale: float):
     return tpl
 
 
-def _find_eyes_by_template(bgr=None, thresh: float = 0.56):
-    """用**4K 眼球模板**找眼睛，返回 ``(box, eye_d, score)``。
+def _find_eyes_by_template(bgr=None):
+    """用**4K 眼球模板**找随意门（主判据，2026-11-28 21:x 起）。
 
-    ★ 为什么换模板法：4K 下"白块 + 圆度 ≥0.5"会被门框/金色描边/点阵装饰粘连破坏
-      （实测被拒轮廓 d=53 圆度 0.22、d=89 圆度 0.38），而模板匹配对粘连不敏感。
-    做法：多尺度（0.25~1.0）× TM_CCOEFF_NORMED → 取峰（带 NMS）→ 两只水平成对 → 按实测比例外扩成门框。
+    为什么换模板法
+    --------------
+    作者的原话：「那你在不同距离多拍几张🚪的照片不就行了」。
+    几何法（白块圆度 + 配对）在 4K 上会把**眼睛和门框/金色描边/点阵装饰连成一片**，
+    圆度必然掉到 0.3 以下 ⇒ 永远检不到；而模板法只看"眼球这个图案"，
+    不受粘连影响，也不怕缩放（多尺度）。
+
+    实现
+    ----
+    * 模板：``assets/m7a/images/du_4k/eye_4k.png``（108×108，从 06_top 帧切）；
+    * 尺度：基准 0.30~1.0 × （帧宽 / 3840）—— **帧相对**，1080 归一化帧也走同一套；
+    * 配对：两点水平成对（y 差 ≤ 0.30d、间距 1.0~2.6d），取**平均分最高**的一对；
+    * 外扩：门宽 = 5.69×眼径、门高 = 7.58×眼径、眼睛在门上部 30%（全部实测标定）；
+    * 闸门：门宽 ≤ 60% 帧宽（挡掉"整扇门/墙被当成眼球"的误检）。
+
+    返回 ``(box, eye_diameter, score)``；box 为 ``((x1, y1), (x2, y2))``。
     """
     import cv2
     import numpy as np
+    from pathlib import Path
 
     if bgr is None:
-        bgr = _frame_grab()
+        try:
+            bgr = _frame_grab()
+        except Exception:                    # noqa: BLE001
+            bgr = None
     if bgr is None:
         return None, 0.0, 0.0
+
+    tpl_path = Path(__file__).resolve().parents[5] / "assets" / "m7a" / "images" / "du_4k" / "eye_4k.png"
+    tpl = cv2.imread(str(tpl_path), cv2.IMREAD_GRAYSCALE)
+    if tpl is None:
+        return None, 0.0, 0.0
+
     gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-    # 统一到 4K 尺度上做匹配（模板是按 4K 切的）
-    scale = bgr.shape[1] / 3840.0
-    if abs(scale - 1.0) > 1e-3:
-        gray = cv2.resize(gray, (3840, int(round(bgr.shape[0] / scale))),
-                          interpolation=cv2.INTER_LINEAR if scale > 1 else cv2.INTER_AREA)
+    fh, fw = gray.shape[:2]
+    frame_rel = fw / 3840.0                  # 4K = 1.0，1920 归一化 = 0.5
 
-    peaks = []
-    for sc in (0.25, 0.30, 0.36, 0.42, 0.48, 0.55, 0.62, 0.72, 0.85, 1.0):
-        tpl = _load_eye_tpl(sc)
-        if tpl is None or tpl.shape[0] >= gray.shape[0] or tpl.shape[1] >= gray.shape[1]:
+    best = (0.0, None, 0.0)                  # (score, box, eye_d)
+    for base in (0.30, 0.36, 0.42, 0.48, 0.55, 0.62, 0.72, 0.85, 1.0):
+        k = base * frame_rel
+        side = int(round(tpl.shape[1] * k))
+        if side < 12 or side >= min(fh, fw):
             continue
-        res = cv2.matchTemplate(gray, tpl, cv2.TM_CCOEFF_NORMED)
-        ys, xs = np.where(res >= thresh)
-        for y, x in zip(ys[::3], xs[::3]):
-            peaks.append((float(res[y, x]), int(x + tpl.shape[1] // 2),
-                          int(y + tpl.shape[0] // 2), tpl.shape[1]))
-    if not peaks:
+        tt = cv2.resize(tpl, (side, side), interpolation=cv2.INTER_AREA)
+        res = cv2.matchTemplate(gray, tt, cv2.TM_CCOEFF_NORMED)
+        peaks = []
+        work = res.copy()
+        for _ in range(6):
+            _, mx, _, loc = cv2.minMaxLoc(work)
+            if mx < 0.65:
+                break
+            peaks.append((mx, loc[0] + side / 2.0, loc[1] + side / 2.0))
+            x0 = max(0, loc[0] - side // 2)
+            y0 = max(0, loc[1] - side // 2)
+            work[y0:y0 + side, x0:x0 + side] = -1.0
+        peaks.sort(key=lambda t: -t[0])
+        for i in range(len(peaks)):
+            for j in range(i + 1, len(peaks)):
+                s1, x1, y1 = peaks[i]
+                s2, x2, y2 = peaks[j]
+                sc = (s1 + s2) / 2.0
+                if sc < 0.65 or sc <= best[0]:
+                    continue
+                ed = side * EYE_CIRCLE_IN_TPL
+                if not (0.008 * fw <= ed <= 0.09 * fw):
+                    continue
+                if abs(y1 - y2) > 0.30 * ed:
+                    continue
+                gap = ((x1 - x2) ** 2 + (y1 - y2) ** 2) ** 0.5
+                if not (1.0 * ed <= gap <= 2.6 * ed):
+                    continue
+                bw = DOOR_W_PER_EYE * ed
+                bh = DOOR_H_PER_EYE * ed
+                if bw > 0.60 * fw:
+                    continue
+                mx_, my_ = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+                x1b = int(max(0, mx_ - bw / 2.0))
+                x2b = int(min(fw - 1, mx_ + bw / 2.0))
+                y1b = int(max(0, my_ - EYE_Y_IN_DOOR * bh))
+                y2b = int(min(fh - 1, y1b + bh))
+                if x2b - x1b < 12 or y2b - y1b < 12:
+                    continue
+                best = (sc, ((x1b, y1b), (x2b, y2b)), ed)
+    if best[1] is None:
         return None, 0.0, 0.0
-    peaks.sort(key=lambda t: -t[0])
-
-    kept = []
-    for sc, cx, cy, tw in peaks:
-        if any(abs(cx - k[1]) < tw * 0.5 and abs(cy - k[2]) < tw * 0.5 for k in kept):
-            continue
-        kept.append((sc, cx, cy, tw))
-        if len(kept) >= 60:
-            break
-
-    best = None
-    for i in range(len(kept)):
-        for j in range(i + 1, len(kept)):
-            s1, x1, y1, t1 = kept[i]
-            s2, x2, y2, t2 = kept[j]
-            d1, d2 = float(t1), float(t2)
-            dm = (d1 + d2) / 2
-            if not (0.75 <= d1 / max(1e-6, d2) <= 1.33):
-                continue
-            if abs(y1 - y2) > 0.3 * dm:
-                continue
-            gap = abs(x1 - x2)
-            if not (1.0 * dm <= gap <= 2.6 * dm):
-                continue
-            score = (s1 + s2) / 2
-            if best is None or score > best[0]:
-                best = (score, (x1 + x2) / 2.0, (y1 + y2) / 2.0, dm)
-    if best is None:
-        return None, 0.0, 0.0
-
-    score, mx, my, ed = best
-    ed = ed * EYE_CIRCLE_IN_TPL          # 模板边长 → 眼睛直径（实测 108 → 72）
-    bw = DOOR_W_PER_EYE * ed
-    bh = DOOR_H_PER_EYE * ed
-    bx1 = int(max(0, mx - bw / 2))
-    bx2 = int(min(gray.shape[1] - 1, mx + bw / 2))
-    by1 = int(max(0, my - EYE_Y_IN_DOOR * bh))
-    by2 = int(min(gray.shape[0] - 1, by1 + bh))
-    # 还原到原帧坐标
-    if abs(scale - 1.0) > 1e-3:
-        f = 1.0 / scale
-        bx1, bx2 = int(bx1 * f), int(bx2 * f)
-        by1, by2 = int(by1 * f), int(by2 * f)
-        ed = ed * f
-    return ((bx1, by1), (bx2, by2)), ed, score
+    return best[1], best[2], best[0]
 
 
 def _door_lock_state(bgr=None, box=None):
@@ -2063,6 +2078,22 @@ def _find_door_by_eyes(bgr=None, min_d: int = 0, max_d: int = 0):
     """
     import cv2
     import numpy as np
+
+    if bgr is None:
+        try:
+            bgr = _frame_grab()
+        except Exception:                    # noqa: BLE001
+            bgr = None
+    # ★ 2026-11-28 21:x：**模板法优先**（作者："多拍几张不就行了"）。
+    #   实测 4K 6/6 全命中、框宽与门宽一致；几何法在 4K 上会把眼睛和门框连成一片而失效，
+    #   所以先试模板，失败才落到下面的几何判据（保留以兼容 1080p 与异常画面）。
+    if EYE_TEMPLATE_ENABLE and bgr is not None:
+        try:
+            _tb, _td, _ts = _find_eyes_by_template(bgr=bgr)
+            if _tb is not None:
+                return _tb
+        except Exception:                    # noqa: BLE001
+            pass
 
     # 1080p 标定的眼睛直径范围 [16, 260] ⇒ 按**这一帧**的尺度换算
     if not min_d:
