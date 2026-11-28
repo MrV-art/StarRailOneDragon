@@ -1103,23 +1103,47 @@ def _walk_f_gated(seconds: float, key0=None) -> str:
     deadline = time.monotonic() + seconds
     prev_sig = _screen_sig()
     still_since = time.monotonic()
+    skipped_non_door = False      # 遇到非门交互物只侧移一次，避免原地来回蹭
+    #: 按 F 的冷却：作者明确"不要高频按 F"（容易误操作）。同一提示最多 1.5 秒按一次。
+    last_f_ts = 0.0
+    F_COOLDOWN = 1.5
     auto.press_key_down("w")
     auto.press_key_down("shift")
     try:
         while time.monotonic() < deadline:
             time.sleep(0.2)
             if _f_prompt():
+                # ★ 2026-11-28 19:xx 作者明确：**不能见 F 就按** ——
+                #   路上有马桶/游戏机/调试台，盲按会打开面板（M7A 敢盲按是因为它另有兜底，
+                #   我们按"闭环 + 只认「随意门」标签"处理）。
+                lab = _prompt_label()
+                if not _is_random_door_label(lab):
+                    _decide("walk_f", result="skip_f", label=lab or "")
+                    log.info("F 提示标签=%r 不是随意门 ⇒ 不按（继续走，必要时侧移绕过）", lab)
+                    if not skipped_non_door:
+                        skipped_non_door = True
+                        auto.press_key_up("w")
+                        auto.press_key_up("shift")
+                        _strafe_checked("d", 0.35)      # 侧一下离开交互范围
+                        auto.press_key_down("w")
+                        auto.press_key_down("shift")
+                    continue
+                if time.monotonic() - last_f_ts < F_COOLDOWN:
+                    continue                     # 冷却中：不重复按 F
                 auto.press_key_up("w")
                 auto.press_key_up("shift")
-                log.info("直走途中出现 F 提示 ⇒ 按 F（M7A check_f 路线）")
+                log.info("直走途中出现 F 提示「%s」⇒ 按 F", lab)
+                last_f_ts = time.monotonic()
                 ok = _press_f_series(key0)
                 k1 = _stage_key()
-                if k0 is not None and k1 != k0:
-                    _receipt({"kind": "walk_f", "stage_before": k0},
-                             "press_f", {"stage_after": k1, "pressed_ok": ok}, "success")
+                if key0 is not None and k1 != key0:
+                    _receipt({"kind": "walk_f", "stage_before": key0},
+                             "press_f", {"stage_after": k1, "pressed_ok": ok, "label": lab},
+                             "success")
                     return "f_pressed"
-                _receipt({"kind": "walk_f", "stage_before": k0},
-                         "press_f", {"stage_after": k1, "pressed_ok": ok}, "blocked")
+                _receipt({"kind": "walk_f", "stage_before": key0},
+                         "press_f", {"stage_after": k1, "pressed_ok": ok, "label": lab},
+                         "blocked")
                 auto.press_key_down("w")
                 auto.press_key_down("shift")
                 continue

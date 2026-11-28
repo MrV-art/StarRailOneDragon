@@ -130,6 +130,35 @@ def main() -> int:
         finally:
             compat_pkg.auto = saved_auto
             (R._f_prompt, R._screen_sig, R._sig_diff, R._stage_key) = orig_gated
+
+        # ⑥ **标签闸门**：F 提示存在但标签是"马桶/游戏机/调试台" ⇒ 绝不按 F
+        pressed = {"n": 0}
+        keys.clear()
+        saved2 = compat_pkg.auto
+        orig2 = (R._f_prompt, R._prompt_label, R._press_f_series,
+                 R._strafe_checked, R._screen_sig, R._sig_diff, R._stage_key)
+        try:
+            compat_pkg.auto = fake_auto
+            R._f_prompt = lambda: True
+            R._prompt_label = lambda: "马桶"
+            R._press_f_series = lambda key0=None: (pressed.__setitem__("n", pressed["n"] + 1) or True)
+            R._strafe_checked = lambda d="d", sec=0.35: True
+            R._screen_sig = lambda: [0] * 880
+            R._sig_diff = lambda a, b: 1.0
+            R._stage_key = lambda: ("4", "13", "一", "首领")
+            res6 = real_gated(0.8, ("4", "13", "一", "首领"))
+            check(pressed["n"] == 0, f"标签是马桶 ⇒ 一次都不按 F（实得按了 {pressed['n']} 次）")
+            check(res6 in ("timeout", "blocked"), f"标签不对不算 f_pressed（实得 {res6}）")
+
+            # ⑦ 标签是「随意门」⇒ 必须按
+            pressed["n"] = 0
+            R._prompt_label = lambda: "随意门"
+            res7 = real_gated(0.8, ("4", "13", "一", "首领"))
+            check(pressed["n"] >= 1, f"标签是随意门 ⇒ 会按 F（实得 {pressed['n']} 次）")
+        finally:
+            compat_pkg.auto = saved2
+            (R._f_prompt, R._prompt_label, R._press_f_series,
+             R._strafe_checked, R._screen_sig, R._sig_diff, R._stage_key) = orig2
     finally:
         (R._stage_key, R._walk_f_gated, R._unstick_jiggle,
          R._turn_camera, R.time.sleep, R._receipt) = orig
