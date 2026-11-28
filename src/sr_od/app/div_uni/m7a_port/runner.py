@@ -1899,6 +1899,8 @@ def _battle_engage_by_z(self, max_seconds: float = 30.0) -> bool:
     finally:
         auto.press_key_up("w")
         auto.press_key_up("shift")
+    _receipt({"kind": "engage", "stage": stage0}, "walk 3s + 1.5s + click x2",
+             {"stage_after": _stage_text()}, "blocked")
     return False
 
 
@@ -2743,6 +2745,8 @@ def _approach_door_checked(self, box, key0=None, max_seconds: float = 20.0) -> b
             log.info("走向门候选途中阶段已推进")
             return True
     log.info("接近门候选 %.0f 秒未成功", max_seconds)
+    _receipt({"kind": "approach_door", "box": box, "width": _door_width(box)},
+             f"walk {max_seconds:.0f}s", {"advanced": advanced()}, "blocked")
     return advanced()
 
 
@@ -3282,6 +3286,79 @@ def _area_type_robust() -> str:
     return k[3] if k is not None else ""
 
 
+#: ⑦ 结构化回执（每轮闭环一行）
+_receipt = _dbg.receipt
+
+# ===================== ⑤b 升级到人（卡住时通知，而不是闷头重试）=====================
+#: dsh-blocked-notify 的纯文本发信器（复用 打开自动化.py 的 DPAPI 凭据）
+NOTIFY_MAIL_SCRIPT = r"D:\_TOOL_DSH\workbench\plugins\dsh-blocked-notify\send-text-mail.py"
+#: 两次通知的最小间隔（防邮件风暴）
+NOTIFY_MIN_INTERVAL = 600.0
+_notify_last = 0.0
+
+
+def _notify_human(subject: str, detail: str, *, force: bool = False) -> bool:
+    """**升级到人**：卡住且自动恢复也无效时，发一封纯文本邮件并留现场标记。
+
+    ★ 2026-11-28 17:4x（按 skill 清单 ⑤b 补）：作者大部分时间不在电脑前，
+      原来卡住只会 `machine.escalate` 自动重置 + 写日志 —— 没人知道。
+      这里做成"best effort，绝不抛出"：发不出去也要留下标记文件让别人能看到。
+
+    行为：
+      1. 写标记 ``debug/blocked/<时间>.json``（含原因/阶段/最近决策），**先保全现场**；
+      2. 调用 ``send-text-mail.py`` 发纯文本邮件（10 分钟内不重复发，除非 force）；
+      3. 记一条 decision（gate=notify_human），失败也只是 no-op。
+    """
+    global _notify_last
+
+    import json as _json
+    import subprocess
+    import sys as _sys
+    from pathlib import Path            # ★ 局部导入：runner 顶部没有全局 Path（实测 NameError）
+
+    ok = False
+    try:
+        out_dir = Path("debug") / "blocked"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        marker = out_dir / f"{stamp}.json"
+        try:
+            _stage_now = _stage_text()
+        except Exception:                    # noqa: BLE001
+            _stage_now = ""                  # 读不到阶段行也不能拖垮"留现场标记"
+        marker.write_text(_json.dumps({
+            "time": stamp, "subject": subject, "detail": detail,
+            "stage": _stage_now,
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        if not force and (time.monotonic() - _notify_last) < NOTIFY_MIN_INTERVAL:
+            log.info("通知冷却中（距上次 %.0fs < %.0fs）⇒ 只留标记 %s",
+                     time.monotonic() - _notify_last, NOTIFY_MIN_INTERVAL, marker.name)
+        elif not Path(NOTIFY_MAIL_SCRIPT).is_file():
+            log.warning("通知脚本不存在：%s ⇒ 只留标记", NOTIFY_MAIL_SCRIPT)
+        else:
+            body = out_dir / f"{stamp}.txt"
+            body.write_text(f"{detail}\n\n标记：{marker}\n", encoding="utf-8")
+            proc = subprocess.run(
+                [_sys.executable, NOTIFY_MAIL_SCRIPT,
+                 "--subject", f"[差分宇宙] {subject}", "--body-file", str(body)],
+                capture_output=True, text=True, timeout=90,
+            )
+            ok = "MAIL_OK" in (proc.stdout or "")
+            log.info("通知人：%s（%s）", "已发送" if ok else "未发出",
+                     (proc.stdout or proc.stderr or "").strip()[:80])
+            if ok:
+                _notify_last = time.monotonic()
+    except Exception as exc:                 # noqa: BLE001
+        log.warning("通知人失败（不影响主流程）：%s: %s", type(exc).__name__, exc)
+    finally:
+        try:
+            _decide("notify_human", subject=subject, ok=ok, forced=force)
+        except Exception:                    # noqa: BLE001
+            pass
+    return ok
+
+
 # ===================== 闭环重置位置（作者 2026-11-28 17:1x 要求）=====================
 #: 各界面判据的裁剪区（都用**小裁剪 + 单行 OCR**，比全屏 OCR 快 3~5 倍）
 RESET_CROP_STAGE = (0.00, 0.00, 0.30, 0.07)    # 阶段行「（4/13）第一位面-首领」
@@ -3410,6 +3487,10 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
                 # 已经暂离+继续过一次，且回到局内 ⇒ 成功
                 _decide("reset_position", result="ok", elapsed=round(_t.monotonic() - t0, 1),
                         acts=acts, trail=history[-6:])
+                _receipt({"kind": "reset", "from": history[0] if history else None},
+                         "esc/leave/f/start/resume",
+                         {"stage": _ocr_line(RESET_CROP_STAGE), "elapsed": round(_t.monotonic() - t0, 1)},
+                         "success", acts=acts)
                 log.info("重置完成：%.1fs（ESC %d / 暂离 %d / F %d / 开始 %d / 继续 %d）",
                          _t.monotonic() - t0, acts["esc"], acts["leave"], acts["f"],
                          acts["start"], acts["resume"])
@@ -3467,7 +3548,11 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
 
     detail = f"timeout {timeout:.0f}s，最后界面={last_kind}，动作={acts}，轨迹={history[-8:]}"
     _decide("reset_position", result="fail", detail=detail, acts=acts, trail=history[-8:])
+    _receipt({"kind": "reset", "from": history[0] if history else None},
+             "esc/leave/f/start/resume", {"detail": detail}, "exhausted", acts=acts)
     log.warning("重置未完成：%s", detail)
+    # ⑤b：自动恢复不了 ⇒ 叫人（冷却 10 分钟，避免邮件风暴）
+    _notify_human("重置位置失败", detail)
     return False, detail
 
 
@@ -3643,6 +3728,13 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
                 log.warning("重进失败：%s: %s", type(exc).__name__, exc)
             finally:
                 log.info("重置位置结果：%r（无论成败都重新计时）", re_ok)
+                _receipt({"kind": "auto_reset", "stage": _stage_text()},
+                         "process_re_enter", {"re_ok": re_ok},
+                         "success" if re_ok else "exhausted")
+                if not re_ok:
+                    # ⑤b：连自动重置都不生效 ⇒ 升级到人（否则就是整夜空转）
+                    _notify_human("卡住且自动重置无效",
+                                  f"阶段={_stage_text()!r}，已连续卡住超 60 秒且重置未生效")
                 self.current_stage = ""
                 last_key = None
                 machine.restart_clock()

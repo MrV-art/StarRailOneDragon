@@ -106,3 +106,37 @@ def snapshot(reason: str, **data) -> None:
 def stats() -> dict:
     """统计（供 selftest/诊断）：事件数与会话时长。"""
     return {"events": _COUNT, "elapsed": round(elapsed(), 3), "attached": _SINK is not None}
+
+def receipt(observe, action, verify, result, **extra) -> None:
+    """记录一次**闭环回执**：「这一轮看到了什么、做了什么、怎么验的、结论是什么」。
+
+    ★ 2026-11-28 17:4x（按 skill `closed-loop-workflow` 的 ⑦ 项补）：
+      decision 记的是"某个判据选了什么"，但复盘时更需要"**这一轮**的完整闭环"：
+      观测值 → 动作 → 验证信号 → 命名终态。有了它，出问题能直接定位"哪一轮、哪一步、验没验"。
+
+    字段约定：
+      observe : 观测到的关键值（阶段行 / 界面类型 / 门框宽 / 位移等），dict
+      action  : 做了什么（"press_f" / "walk 0.45s" / "click 继续进度"），str
+      verify  : 用什么信号验证、验到了什么，dict
+      result  : **命名终态**之一（success/clean_noop/blocked/exhausted/stagnated/error）
+    """
+    def _norm(v, depth: int = 0):
+        """递归规整：元组→列表、浮点→2 位、长字符串→截断、嵌套 dict 也处理。
+
+        ★ 2026-11-28 17:5x：第一版只规整了 extra，带 300 字符的 observe 直接写爆回执。
+        """
+        if depth > 4:
+            return "…"
+        if isinstance(v, dict):
+            return {str(k): _norm(x, depth + 1) for k, x in list(v.items())[:24]}
+        if isinstance(v, (list, tuple)):
+            return [_norm(x, depth + 1) for x in list(v)[:24]]
+        if isinstance(v, float):
+            return _round_if_float(v)
+        if isinstance(v, str) and len(v) > 120:
+            return v[:120]
+        return v
+
+    payload = {k: _norm(v) for k, v in extra.items()}
+    event("receipt", observe=_norm(observe), action=_norm(action),
+          verify=_norm(verify), result=_norm(result), **payload)
