@@ -54,6 +54,15 @@ def main() -> int:
     check(z.is_file(), f"Z 模板存在（{z.relative_to(PROJECT)}）")
     check(mask.is_file(), f"mask_z 存在（{mask.relative_to(PROJECT)}）")
 
+    # ①.5 模板路径必须能被 compat 解析到真实文件（2026-11-28 实机踩过"双拼路径"）
+    from sr_od.app.div_uni.m7a_compat import paths as compat_paths
+
+    rel = R.Z_TEMPLATE
+    check(rel.startswith("./assets/"), f"Z_TEMPLATE 走 compat 约定（实得 {rel}）")
+    check("/m7a/" not in rel, "Z_TEMPLATE 里不再重复写 m7a（否则拼成 assets/m7a/m7a/…）")
+    resolved = compat_paths.M7A_ASSETS_ROOT / rel[len("./assets/"):]
+    check(resolved.is_file(), f"解析后真实存在：{resolved}")
+
     # ② 坐标必须落在底部（M7A 看底部，我们曾错看顶部）
     cx, cy = R.Z_CENTER
     check(cy > 0.9, f"Z 匹配中心 y={cy} 落在画面底部（>0.9）")
@@ -108,6 +117,15 @@ def main() -> int:
               f"归位总次数被上限 {R.MAX_ORIENTATION_RELOAD} 截断（实得 {calls['n']}）")
     finally:
         R._our_re_enter, R._stage_text = orig
+
+    # ⑥ 开怪成功判据（2026-11-28 实机误报：阶段行 None→'' 被当成"进战"）
+    import inspect
+
+    src = inspect.getsource(R._battle_engage_by_z)
+    check("if key0 is not None and (k is None or k != key0):" in src,
+          "开怪判据要求『之前看得到阶段行』才算变化")
+    check("if k is None or (key0 is not None and k != key0):" not in src,
+          "旧的误报判据（k is None 即成功）已移除")
 
     print("\n" + "=" * 70)
     if FAILS:

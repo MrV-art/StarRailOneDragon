@@ -1761,7 +1761,9 @@ Z_CENTER = (0.5771, 0.9546)
 Z_WINDOW = (310 / 1920, 40 / 1080)
 #: ASU 原码阈值 0.96
 Z_THRESHOLD = 0.96
-Z_TEMPLATE = "./assets/m7a/asud/imgs/divergent/z.jpg"
+#: ★ 2026-11-28 16:1x 实机踩坑：compat 把 `./assets/<其它>/X` 映射成 `<repo>/assets/m7a/<其它>/X`，
+#:   这里不能再多写一层 m7a（会拼成 assets/m7a/m7a/asud/… 读不到模板）。
+Z_TEMPLATE = "./assets/asud/imgs/divergent/z.jpg"
 
 
 def _check_divergent_z() -> bool:
@@ -1871,7 +1873,10 @@ def _battle_engage_by_z(self, max_seconds: float = 30.0) -> bool:
                 _left_click()
                 time.sleep(0.5)
                 k = _stage_key()
-                if k is None or (key0 is not None and k != key0):
+                # ★ 2026-11-28 16:1x 实机误报：进战瞬间阶段行从 None 变 ''，原来 `k is None` 就判成功
+                #   （日志 '阶段行变化（None → \'\'）'）⇒ 平A没打中也以为开怪了。
+                #   正确语义：**之前必须看得到阶段行**，之后『消失』或『内容变了』才算进战。
+                if key0 is not None and (k is None or k != key0):
                     log.info("开怪成功：阶段行变化（%r → %r）", key0, _stage_text())
                     return True
             time.sleep(0.8)
