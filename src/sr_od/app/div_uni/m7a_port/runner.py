@@ -331,6 +331,111 @@ def _verified_action(name: str, do, verify, tries: int = VERIFY_TRIES,
     return {"ok": False, "tries": tries, "reason": last}
 
 
+# ===================== 4K 原生存取（作者 2026-11-28 20:3x：以后全部按 4K）=====================
+#: 实测的"原生 / 归一化"比例（由窗口宽 ÷ OneDragon standard_width 得出，不写死）
+NATIVE_SCALE = 0.0
+#: 最近一次原生截图的尺寸
+NATIVE_SIZE = (0, 0)
+
+
+def _find_game_hwnd():
+    """找**真正的游戏窗口**。
+
+    ★ 2026-11-28 20:4x 实测：`FindWindow(None, "崩坏：星穹铁道")` 返回的是句柄 83233350，
+      但它的 `GetClientRect` = (0,0,0,0)（僵尸窗口）；真实窗口是 46597140，客户区 3840×2160。
+      ⇒ 必须枚举所有同标题窗口，取**客户区面积最大**的那个。
+    """
+    try:
+        import ctypes
+
+        import win32gui
+
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        best = (0, 0)
+        found = []
+
+        def _cb(h, _):
+            if not win32gui.IsWindowVisible(h):
+                return True
+            if "星穹铁道" not in win32gui.GetWindowText(h):
+                return True
+            l, t, r, b = win32gui.GetClientRect(h)
+            area = max(0, r - l) * max(0, b - t)
+            if area > 0:
+                found.append((area, h))
+            return True
+
+        win32gui.EnumWindows(_cb, None)
+        if found:
+            best = max(found)
+        return best[1]
+    except Exception:                        # noqa: BLE001
+        return 0
+
+
+def _native_scale() -> float:
+    """返回 **原生像素 / 1920 归一化像素** 的比例（4K 窗口 ⇒ 2.0）。
+
+    ★ 为什么需要它：OneDragon 的 `PcControllerBase` 把画面归一化到 1920×1080 再交给我们，
+      于是"远处门上的眼睛只有 4~5 px"⇒ 检不到（归一化把细节压掉一半）。
+      作者决定**以后一律用 4K 原生坐标**；所有 1080p 标定的像素常量都要 × 该比例。
+    """
+    global NATIVE_SCALE
+    if NATIVE_SCALE > 0:
+        return NATIVE_SCALE
+    try:
+        import win32gui
+
+        h = _find_game_hwnd()
+        if h:
+            left, top, right, bottom = win32gui.GetClientRect(h)
+            w = right - left
+            NATIVE_SCALE = (w / 1920.0) if w > 0 else 1.0
+            return NATIVE_SCALE
+    except Exception:                        # noqa: BLE001
+        pass
+    NATIVE_SCALE = 1.0
+    return NATIVE_SCALE
+
+
+def S(px: float) -> int:
+    """把 **1080p 标定的像素值** 换算到**原生像素**（4K 下 ×2）。"""
+    return int(round(px * _native_scale()))
+
+
+def _capture_native():
+    """抓**原生分辨率**的一帧（BGR）。4K 窗口 ⇒ 3840×2160，不做归一化。
+
+    失败时返回 ``None``，调用方应退回 `_frame_grab()`（归一化路径）。
+    """
+    global NATIVE_SIZE
+    try:
+        import ctypes
+
+        import cv2
+        import numpy as np
+        import win32gui
+        from mss import mss
+
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        h = _find_game_hwnd()
+        if not h:
+            return None
+        l, t, r, b = win32gui.GetClientRect(h)
+        w, hh = r - l, b - t
+        if w <= 0 or hh <= 0:
+            return None
+        # 客户区在屏幕上的原点（含标题栏偏移）
+        ox, oy = win32gui.ClientToScreen(h, (0, 0))
+        with mss() as sct:
+            grab = np.asarray(sct.grab({"left": ox, "top": oy, "width": w, "height": hh}))
+        bgr = cv2.cvtColor(grab, cv2.COLOR_BGRA2BGR)
+        NATIVE_SIZE = (bgr.shape[1], bgr.shape[0])
+        return bgr
+    except Exception:                        # noqa: BLE001
+        return None
+
+
 #: 位移估计（相位相关）采样参数：缩到 1/4 再算，只取画面中段避开 HUD
 SHIFT_SCALE = 0.25
 SHIFT_BAND = (0.04, 0.96, 0.18, 0.84)     # x1, x2, y1, y2（比例）
@@ -1699,10 +1804,11 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
 
 
 # ===================== 随意门的「两只白眼」校验（2026-11-28 17:5x 实机）=====================
-DOOR_EYES_MIN_W = 50
+#: ★ 2026-11-28 20:4x：这是 **1080p 标定值**，在原生 4K 上要 ×2 ⇒ 一律过 S()
+DOOR_EYES_MIN_W_1080 = 50
 
 
-def _find_door_by_eyes(bgr=None, min_d: int = 16, max_d: int = 260):
+def _find_door_by_eyes(bgr=None, min_d: int = 0, max_d: int = 0):
     """**直接用「两只白眼」在整帧里找随意门**，返回门框 ``((x1,y1),(x2,y2))`` 或 None。
 
     为什么改成"从眼睛找门"
@@ -1722,6 +1828,11 @@ def _find_door_by_eyes(bgr=None, min_d: int = 16, max_d: int = 260):
     import cv2
     import numpy as np
 
+    # 1080p 标定的眼睛直径范围 [16, 260] ⇒ 原生像素要 ×scale
+    if not min_d:
+        min_d = S(16)
+    if not max_d:
+        max_d = S(260)
     if bgr is None:
         try:
             bgr = _frame_grab()
@@ -1795,12 +1906,12 @@ def _find_door_by_eyes(bgr=None, min_d: int = 16, max_d: int = 260):
             return None
         eyes.sort(key=lambda e: -e[2])
         _sx, _sy, _sd, _ = eyes[0]
-        _half = max(_sd * 2.3, DOOR_EYES_MIN_W * 0.7)
+        _half = max(_sd * 2.3, S(DOOR_EYES_MIN_W_1080) * 0.7)
         bx1 = int(max(0, _sx - _half))
         bx2 = int(min(bgr.shape[1] - 1, _sx + _half))
         by1 = int(max(0, _sy - _sd * 2.4))
         by2 = int(min(bgr.shape[0] - 1, _sy + _sd * 4.2))
-        if bx2 - bx1 < DOOR_EYES_MIN_W or by2 - by1 < DOOR_EYES_MIN_W:
+        if bx2 - bx1 < S(DOOR_EYES_MIN_W_1080) or by2 - by1 < S(DOOR_EYES_MIN_W_1080):
             return None
         _H1, _W1 = bgr.shape[:2]
         if by2 > 0.86 * _H1 or bx1 < 0.03 * _W1 or bx2 > 0.97 * _W1:
@@ -1825,7 +1936,7 @@ def _find_door_by_eyes(bgr=None, min_d: int = 16, max_d: int = 260):
     x2 = int(min(bgr.shape[1] - 1, cx + half_w))
     y1 = int(max(0, ey1 - dm * 2.4))
     y2 = int(min(bgr.shape[0] - 1, ey2 + dm * 4.2))
-    if x2 - x1 < DOOR_EYES_MIN_W or y2 - y1 < DOOR_EYES_MIN_W:
+    if x2 - x1 < S(DOOR_EYES_MIN_W_1080) or y2 - y1 < S(DOOR_EYES_MIN_W_1080):
         return None
     # ★ 2026-11-28 18:1x 负样本实测：12 个"没有门"的视角里误检 2 次，都在**屏幕边缘/底部 HUD**
     #   （(226,790)-(291,857) 是左下角图标，(1799,218)-(1860,286) 是右侧灯笼）。
@@ -1871,7 +1982,7 @@ def _door_has_eyes(box, bgr=None) -> bool:
     h_img, w_img = bgr.shape[:2]
     x1, y1 = max(0, int(box[0][0])), max(0, int(box[0][1]))
     x2, y2 = min(w_img, int(box[1][0])), min(h_img, int(box[1][1]))
-    if x2 - x1 < DOOR_EYES_MIN_W or y2 - y1 < DOOR_EYES_MIN_W:
+    if x2 - x1 < S(DOOR_EYES_MIN_W_1080) or y2 - y1 < S(DOOR_EYES_MIN_W_1080):
         return False
     crop = bgr[y1:y2, x1:x2]
     if crop.size == 0:
@@ -1954,7 +2065,7 @@ def _any_door_box(self):
 
 # ===================== M7A 的「世界文字块」检测（diver 事件区核心） =====================
 #: 只处理画面顶部这么多行（M7A utils.py:1637 —— `self.screen[:497]`）
-TEXT_BLOCK_ROWS = 497
+TEXT_BLOCK_ROWS_1080 = 497
 #: 事件文字中心的期望 x（M7A 用 950 = 1920/2）
 TEXT_CENTER_X = 950
 #: 对齐容差（M7A align_event: |950-event_text| < 50 就算对上）
