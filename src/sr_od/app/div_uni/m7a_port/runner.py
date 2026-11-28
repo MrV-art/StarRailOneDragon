@@ -1222,6 +1222,58 @@ def _steer_until_f(self, max_seconds: float = 20.0, target=None) -> bool:
     return False
 
 
+def _try_exit_candidates(self, max_candidates: int = 6, per_try: float = 8.0) -> bool:
+    """**逐扇排除候选门**：靠近 → 等 F → 无 F 就记"假门"并换下一扇。
+
+    ★ 2026-11-28 08:2x 实机：3/13 奖励区正前方那扇粉门，闭环绕向 14 秒 + 直走 10 秒
+      都没有 F ⇒ 是**装饰门**（DU 区域里确实有）。M7A 在别处能进，说明真门是另一扇。
+
+    做法：
+      1. 取当前视野里的门候选（视觉/颜色），若同一扇（签名相同）已试过就转 60°；
+      2. 未试过的 ⇒ 闭环绕向靠近（``_steer_until_f``），出 F 即成功；
+      3. 不成 ⇒ 登记签名冷却（``_note_door_try``）+ 转 90° 换扇；
+      4. 试满 ``max_candidates`` 扇都没成 ⇒ 返回 False（交给"重置位置重来"）。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    key0 = _stage_key()
+    tried: list[tuple] = []
+    for i in range(max_candidates):
+        k = _stage_key()
+        if k is not None and key0 is not None and k != key0:
+            log.info("排除候选门过程中阶段已推进：%r", _stage_text())
+            return True
+        box = _find_random_door_visual() or _find_random_door_color()
+        if box is None:
+            log.info("候选门第 %d/%d 次：视野内没有门 ⇒ 转 60° 继续找", i + 1, max_candidates)
+            _turn_camera(0.4)
+            time.sleep(0.3)
+            continue
+        sig = _door_sig(box)
+        if any(abs(sig[0] - t[0]) <= 40 and abs(sig[1] - t[1]) <= 40 for t in tried):
+            log.info("候选门第 %d/%d 次：还是刚才那扇（签名=%r）⇒ 转 90° 换方向",
+                     i + 1, max_candidates, sig)
+            _turn_camera(0.6)
+            time.sleep(0.3)
+            continue
+        tried.append(sig)
+        (x1, _y1), (x2, _y2) = box
+        log.info("候选门第 %d/%d 扇：cx=%d 宽 %d 签名=%r ⇒ 闭环绕向靠近（等 F）",
+                 i + 1, max_candidates, (x1 + x2) // 2, x2 - x1, sig)
+        _note_door_try(sig)
+        if _steer_until_f(self, max_seconds=per_try):
+            return True
+        k = _stage_key()
+        if k is not None and key0 is not None and k != key0:
+            log.info("靠近候选门后阶段已推进：%r", _stage_text())
+            return True
+        log.info("该门 %.0f 秒内没出 F ⇒ 判为装饰门，登记冷却并换扇", per_try)
+        _back_off_door(self)
+    log.info("已排除 %d 扇候选门都没出 F", len(tried))
+    _decide("exit_candidates", tried=len(tried), ok=False)
+    return False
+
+
 def _exit_by_walk_and_reenter(self, tries: int = 3, walk_seconds: float = 12.0) -> bool:
     """**照 M7A 的做法**过区：直走 + 轮询 F；走不通就"重置位置"再走。
 
@@ -1274,6 +1326,14 @@ def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> boo
     01:14 离线问诊结论（tools/m7a_oracle.py）：卡住那帧 M7A 自己也判"没门"
     （door 0.53 / YOLO door None），所以这里要的不是更聪明的判据，而是**有组织地搜索**。
     """
+
+    # ★★★ 2026-11-28 08:2x 先**逐扇排除候选门**（装饰门不出 F；真门 3 米内必出 F）
+    try:
+        if _try_exit_candidates(self, max_candidates=5, per_try=7.0):
+            log.info("逐扇排除候选门 ⇒ 已过区")
+            return True
+    except Exception as exc:                 # noqa: BLE001
+        log.warning("exit_candidates 异常：%s: %s", type(exc).__name__, exc)
 
     # ★★★ 2026-11-28 07:5x 若**看得到门**，先闭环绕向（M7A 的 aim+bias）；
     #      朝正前方直走在"门在侧方"时会从门边走过（实机帧 000009→000013 已证）。
@@ -2224,7 +2284,14 @@ def _our_event_stage(self) -> None:
             return
         _turn_camera(0.35)                     # 换个方向再试
         time.sleep(0.3)
-    log.warning("事件区 3 轮未成 ⇒ 先照 M7A 直走+F轮询（走不通就重置位置）")
+    log.warning("事件区 3 轮未成 ⇒ 先逐扇排除候选门（装饰门不出 F），再直走/重置")
+    try:
+        if _try_exit_candidates(self, max_candidates=5, per_try=7.0):
+            log.info("事件区：逐扇排除候选门 ⇒ 已过区")
+            return
+    except Exception as exc:                 # noqa: BLE001
+        log.warning("事件区 exit_candidates 异常：%s: %s", type(exc).__name__, exc)
+    log.warning("事件区 逐扇排除也没成 ⇒ 再照 M7A 直走+F轮询（走不通就重置位置）")
     try:
         if _exit_by_walk_and_reenter(self, tries=3, walk_seconds=12.0):
             log.info("事件区：直走+重置位置 已过区")
