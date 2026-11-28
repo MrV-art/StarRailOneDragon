@@ -956,14 +956,23 @@ def _turn_camera(dx_ratio: float = 0.14, duration: float = 0.35) -> None:
     deg = float(dx_ratio) * 120.0
     _rel_drag(int(deg * _REL_PX_PER_DEG))
 
-def _scan_enemy_by_turning(max_steps: int = 18, dx_ratio: float = 0.14) -> bool:
-    """原地转一圈找敌人名牌；找到返回 True（镜头已对准敌人方向）。"""
+def _scan_enemy_by_turning(max_steps: int = 4, dx_ratio: float = 0.14) -> bool:
+    """小范围找敌人名牌（**左右各 40°**，不是转一圈）。
+
+    ★ 2026-11-28 23:4x（作者口径 + M7A 一致）：
+      「怪物一般就是 2 个或 3 个排列在前方，只要打中其中一个就会触发连续战斗」。
+      M7A 的 `_battle_engage_by_z` 就是**一路向前**（keyDown w+shift → 见 Z → 再贴 1.5s → 平A两下），
+      **从不转身找怪**。
+      我们原来转 18 步（≈360°）会在房间里乱转身，反而把"怪在前方"这个前提破坏掉
+      （r48 实测：转身 10 步≈200° 才看到名牌，然后一路被挡）。
+      ⇒ 只允许 ±2 步（≈±40°）微调，转不到就说明怪不在附近，交给上层"向前走"。
+    """
     if _see_enemy():
         return True
     for i in range(max_steps):
-        _turn_camera(dx_ratio)
+        _turn_camera(dx_ratio if i % 2 == 0 else -dx_ratio * 2)
         if _see_enemy():
-            log.info("转身 %d 步后看到敌人名牌（约 %d°）", i + 1, (i + 1) * 20)
+            log.info("小范围转身 %d 步后看到敌人名牌", i + 1)
             return True
     return False
 
@@ -2869,7 +2878,7 @@ def _orientation_reload(self) -> bool:
         return False
 
 
-def _battle_engage_by_z(self, max_seconds: float = 30.0) -> bool:
+def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
     """照 M7A 开怪：直走找「Z」→ 再贴近 1.5 秒 → 左键平 A 两下。
 
     对位源码（diver.py:1118~1147）：
@@ -2888,7 +2897,7 @@ def _battle_engage_by_z(self, max_seconds: float = 30.0) -> bool:
     started = time.monotonic()
     saw_z = False
     try:
-        for round_i in range(3):
+        for round_i in range(6):
             if time.monotonic() - started > max_seconds:
                 break
             auto.press_key_down("w")
@@ -2899,7 +2908,7 @@ def _battle_engage_by_z(self, max_seconds: float = 30.0) -> bool:
                     saw_z = True
                     break
                 time.sleep(0.1)
-            time.sleep(1.5)                  # ★ 再贴近（不区分是否看到 Z，M7A 也这样）
+            time.sleep(2.0)                  # ★ 再贴近（怪在前方 2~3 只成排，M7A 用 1.5，这里给 2.0）
             auto.press_key_up("w")
             auto.press_key_up("shift")
             # ★ 2026-11-28 23:3x（作者：所有怪必打；r46 实测 Z=False 空按 9 次、一分钟没伤到怪）：
