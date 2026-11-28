@@ -1967,8 +1967,15 @@ def _find_door_by_eyes(bgr=None, min_d: int = 0, max_d: int = 0):
     if bgr is None:
         return None
 
-    scale = 0.5
-    small = cv2.resize(bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    # ★ 2026-11-28 20:6x：原来是**硬编码 0.5** —— 4K 帧刚好缩到 1920（对），
+    #   但 1080 帧会被再缩一半 ⇒ 远处门上的小眼睛（8~12px）直接消失。
+    #   改成按帧宽自适应：目标窄边 1920；1080 帧 scale=1.0 不做缩放。
+    # ★ 2026-11-28 20:7x 实测：4K 帧缩到 1920 后，43px 的眼睛被 INTER_AREA 糊成 21px，
+    #   圆度掉到 <0.5 ⇒ 直接检不到（同一帧在 4K 全分辨率上圆度 0.89、稳定命中）。
+    #   所以**不在识别前缩放**：4K 就用 4K 的原始像素做连通块（代价见 _find_door_by_eyes 计时）。
+    scale = 1.0
+    small = bgr if scale >= 0.999 else cv2.resize(
+        bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
     hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
     white = cv2.inRange(hsv, (0, 0, 200), (180, 60, 255))
     white = cv2.morphologyEx(white, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
