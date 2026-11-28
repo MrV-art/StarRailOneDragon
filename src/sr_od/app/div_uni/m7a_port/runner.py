@@ -1187,6 +1187,110 @@ def _any_door_box(self):
         return None
 
 
+# ===================== M7A 的「世界文字块」检测（diver 事件区核心） =====================
+#: 只处理画面顶部这么多行（M7A utils.py:1637 —— `self.screen[:497]`）
+TEXT_BLOCK_ROWS = 497
+#: 事件文字中心的期望 x（M7A 用 950 = 1920/2）
+TEXT_CENTER_X = 950
+#: 对齐容差（M7A align_event: |950-event_text| < 50 就算对上）
+TEXT_ALIGN_TOL = 50
+#: 「白」阈值与通道差阈值。M7A 原值 (3, 247) 是按无损截图定的；我们的帧经 4K→1080
+#: 降采样 + JPEG 压缩后边缘变糊，原值几乎检不出（帧737=0 块），放宽后正常（帧737=2 块）。
+TEXT_WHITE_DIFF = 12
+TEXT_WHITE_MIN = 235
+
+
+def _world_text_blocks(clean: bool = False, bgr=None) -> list[tuple[int, int]]:
+    """**移植 M7A `get_text_position()`**（utils/diver/utils.py:1633-1677）。
+
+    它**不是 OCR**，而是像素启发式：画面顶部 497 行里，
+    「灰度接近纯白且周围被纯黑包围」的像素 → 膨胀(8×55)/腐蚀(6×40) → 取轮廓（高≤22）
+    → 返回各文字块的中心点坐标。M7A 用它在世界里找**事件名/交互文字**，
+    不依赖 YOLO、不依赖 OCR，速度极快（纯 cv2）。
+
+    `clean=True` 用更宽松的 HUD 遮罩（`event_mask_clean.jpg`），用于"数事件个数"。
+    """
+    import cv2
+    import numpy as np
+
+    from sr_od.app.div_uni.m7a_port.asud import _data
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    if bgr is None:
+        try:
+            auto.take_screenshot()
+            arr = np.asarray(auto.screenshot)
+        except Exception:                    # noqa: BLE001
+            return []
+        if arr is None:
+            return []
+        bgr = cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
+
+    h = min(TEXT_BLOCK_ROWS, bgr.shape[0])
+    scr = bgr[:h]
+    mask = np.zeros((h, scr.shape[1]), dtype=np.uint8)
+    mask_zero = np.zeros((h, scr.shape[1]), dtype=np.uint8)
+    mx = scr.max(axis=-1)
+    mn = scr.min(axis=-1)
+    # ★ 2026-11-28 15:3x 实测标定：M7A 原值 (diff<3, >247) 是按**无损截图**定的；
+    #   我们的帧经过 4K→1080 降采样（以及录像的 JPEG 压缩），边缘变糊 ⇒ 原值几乎检不出。
+    #   在 M7A 自己的事件区帧上标定：
+    #       white>247/diff<3  : 帧737=0 块、帧793=4 块
+    #       white>235/diff<12 : 帧737=2 块、帧793=5 块   ← 采用
+    #   非事件区（战斗/奖励街景）仍 <=2 块，不会误报成群。
+    mask[(mx - mn < TEXT_WHITE_DIFF) & (mx > TEXT_WHITE_MIN)] = 255          # 白
+    mask_zero[(mx - mn < TEXT_WHITE_DIFF) & (mx < 21)] = 255                 # 黑（文字周边）
+    mask_zero = cv2.dilate(mask_zero, np.ones((10, 30), np.uint8), iterations=1)
+    mask &= mask_zero
+
+    imgs = _data.DATA_ROOT / "imgs" / "divergent"
+    try:
+        if clean:
+            m = cv2.imread(str(imgs / "event_mask_clean.jpg"), cv2.IMREAD_GRAYSCALE)
+        else:
+            m = cv2.imread(str(imgs / "event_mask.jpg"), cv2.IMREAD_GRAYSCALE)
+        if m is not None:
+            mm = (m > 70)
+            if clean:
+                mask[mm] = 0
+            else:
+                mask[mm[:h] if mm.shape[0] >= h else np.pad(mm, ((0, h - mm.shape[0]), (0, 0)))] = 0
+    except Exception:                        # noqa: BLE001
+        pass
+
+    mask = cv2.dilate(mask, np.ones((8, 55), np.uint8), iterations=1)
+    mask = cv2.erode(mask, np.ones((6, 40), np.uint8), iterations=2)
+    cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    mx_area, mx_cnt = 0, None
+    for c in cnts:
+        _x, _y, w, hh = cv2.boundingRect(c)
+        if hh > 22:
+            continue
+        if mx_area < w * hh:
+            mx_area, mx_cnt = w * hh, c
+    if mx_area < 4 or mx_cnt is None:
+        return []
+    _xx, yy, _ww, _hh = cv2.boundingRect(mx_cnt)
+    out = []
+    for c in cnts:
+        x, y, w, hh = cv2.boundingRect(c)
+        if w * hh >= 4 and abs(y - yy) < 20:
+            out.append((x + w // 2, y + hh // 2))
+    out.sort(key=lambda p: p[0])
+    if len(out) == 2 and out[1][0] - out[0][0] < 150:
+        out = [((out[0][0] + out[1][0]) // 2, out[0][1])]
+    return out
+
+
+def _event_text_x() -> int:
+    """**移植 M7A `find_event_text()`**（diver.py:723-730）：取最右文字块的 x；没有则 0。"""
+    blocks = _world_text_blocks(clean=True)
+    if not blocks:
+        return 0
+    blocks.sort(key=lambda p: p[0])
+    return int(blocks[-1][0])
+
+
 def _steer_until_f(self, max_seconds: float = 20.0, target=None) -> bool:
     """**闭环转向走向目标**，一出现 F 提示就按（M7A 的 aim+bias 做法）。
 
