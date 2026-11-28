@@ -339,6 +339,8 @@ SHIFT_MIN_PX = 1.2
 #: _walk_checked 的"走动前一帧"（相位相关基准）
 _walk_prev_bgr = None
 SHIFT_MIN_RESP = 0.15
+#: **否决**门槛：置信度低于此值时，不许把"走了"改判成"被挡"
+SHIFT_VETO_RESP = 0.45
 
 
 def _frame_grab():
@@ -446,19 +448,25 @@ def _walk_checked(seconds: float, sprint: bool = True, min_diff: float = 0.6) ->
             auto.press_key_up("shift")
     sig = _screen_sig()
     d = _sig_diff(before, sig) if (before and sig) else -1.0
-    # ★ 2026-11-28 16:0x（作者建议）：再叠一层**相位相关**判断 —— 只有画面确实平移了
-    #   才算走动。整屏灰度指纹差会被光照/角色动画骗（实测出现过 diff=19 却原地不动）。
+    # ★ 2026-11-28 16:0x：叠一层相位相关判断，防止"整屏灰度差被骗"（实测 diff=19 却原地不动）。
+    # ★ 2026-11-28 17:4x 实机惨案：一开始把相位相关当**否决**用 —— 近距离第三人称视角下
+    #   它的置信度常年只有 0.0~0.2，于是每步都判"没动"（日志 diff 恒等于 0.40），
+    #   100 秒一步未走、反复抖动。正确用法：**高置信才否决**，否则只当正向加分。
+    _dx = _dy = _resp = 0.0
     try:
         _fb = _frame_grab()
         if _walk_prev_bgr is not None and _fb is not None:
-            if _moved(_walk_prev_bgr, _fb):
-                d = max(d, 1.0)
-            else:
-                d = min(d, 0.4)
+            _dx, _dy, _resp = _frame_shift(_walk_prev_bgr, _fb)
+            _shift = (_dx * _dx + _dy * _dy) ** 0.5
+            if _shift >= SHIFT_MIN_PX and _resp >= SHIFT_MIN_RESP:
+                d = max(d, 1.0)              # 正向加分：确实平移了
+            elif _resp >= SHIFT_VETO_RESP:
+                d = min(d, 0.4)              # 高置信否决：确实没动
     except Exception:                        # noqa: BLE001
         pass
     ok = d >= min_diff
-    _decide("walk", seconds=round(seconds, 2), moved=ok, diff=round(d, 2))
+    _decide("walk", seconds=round(seconds, 2), moved=ok, diff=round(d, 2),
+            dx=round(_dx, 1), dy=round(_dy, 1), resp=round(_resp, 2))
     if not ok:
         log.info("走了 %.1f 秒画面几乎没变（差 %.2f）⇒ 判定被挡", seconds, d)
     return ok
@@ -1358,6 +1366,180 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
     return False
 
 
+# ===================== 随意门的「两只白眼」校验（2026-11-28 17:5x 实机）=====================
+DOOR_EYES_MIN_W = 50
+
+
+def _find_door_by_eyes(bgr=None, min_d: int = 16, max_d: int = 260):
+    """**直接用「两只白眼」在整帧里找随意门**，返回门框 ``((x1,y1),(x2,y2))`` 或 None。
+
+    为什么改成"从眼睛找门"
+    ----------------------
+    17:5x 实机 / 录像标定两头都被打脸：
+      · 颜色法给的框**只圈到门的一小块**（62×132，把眼睛切掉）⇒ 颜色不可靠；
+      · 粉色售货机与门同色同形（75×88，宽高比 1.17）⇒ 颜色法必然误检。
+    而"两只白眼 + 黑瞳"是随意门独一无二的标志（售货机没有、招牌没有）。
+    所以主判据应该**是眼睛**，不是粉色。
+
+    做法（整帧，缩到 1/2 计算，速度快）：
+      1. 高亮白（V≥200, S≤60）连通块，要求圆度 ≥0.45、直径在 [min_d, max_d]；
+      2. 两两配对：直径比 0.6~1.7、中心 y 差 ≤0.35×平均直径、水平间距 ≤3.5×平均直径；
+      3. 每个白块中心附近要有暗像素（瞳孔）；
+      4. 取间距最合理的一对，外扩成门框（眼框左右各扩 0.6 宽、上下扩 0.9/1.4 高）。
+    """
+    import cv2
+    import numpy as np
+
+    if bgr is None:
+        try:
+            bgr = _frame_grab()
+        except Exception:                    # noqa: BLE001
+            return None
+    if bgr is None:
+        return None
+
+    scale = 0.5
+    small = cv2.resize(bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
+    white = cv2.inRange(hsv, (0, 0, 200), (180, 60, 255))
+    white = cv2.morphologyEx(white, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    cnts, _ = cv2.findContours(white, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+    eyes = []
+    for c in cnts:
+        a = cv2.contourArea(c)
+        if a < 30:
+            continue
+        (cx, cy), r = cv2.minEnclosingCircle(c)
+        d = r * 2 / scale                      # 换回原尺度
+        if not (min_d <= d <= max_d):
+            continue
+        peri = cv2.arcLength(c, True)
+        if peri <= 0 or 4 * np.pi * a / (peri ** 2) < 0.45:
+            continue
+        ox, oy = int(round(cx)), int(round(cy))
+        ry = max(2, int(r * 0.45))
+        patch = hsv[max(0, oy - ry):min(small.shape[0], oy + ry),
+                    max(0, ox - ry):min(small.shape[1], ox + ry)]
+        if patch.size == 0 or float(patch[:, :, 2].min()) > 110:
+            continue                           # 中心不够黑 ⇒ 不是瞳孔
+        eyes.append((ox / scale, oy / scale, d, a))
+    if len(eyes) < 2:
+        return None
+
+    best = None
+    for i in range(len(eyes)):
+        for j in range(i + 1, len(eyes)):
+            x1_, y1_, d1, _ = eyes[i]
+            x2_, y2_, d2, _ = eyes[j]
+            dm = (d1 + d2) / 2
+            if not (0.6 <= (d1 / max(1e-6, d2)) <= 1.7):
+                continue
+            if abs(y1_ - y2_) > 0.35 * dm:
+                continue
+            gap = ((x1_ - x2_) ** 2 + (y1_ - y2_) ** 2) ** 0.5
+            if gap > 3.5 * dm or gap < 0.8 * dm:
+                continue
+            cy = (y1_ + y2_) / 2
+            # 眼睛在画面中段偏上，别把 HUD 图标/白色文字当眼睛
+            if not (0.12 * bgr.shape[0] <= cy <= 0.86 * bgr.shape[0]):
+                continue
+            score = -abs(gap - 1.6 * dm)        # 间距/直径比越接近 1.6 越好
+            if best is None or score > best[0]:
+                best = (score, x1_, y1_, x2_, y2_, dm)
+    if best is None:
+        return None
+
+    _sc, ex1, ey1, ex2, ey2, dm = best
+    cx = (ex1 + ex2) / 2
+    cy = (ey1 + ey2) / 2
+    half_w = max(dm * 1.6, abs(ex2 - ex1) * 0.5 + dm * 1.0)
+    x1 = int(max(0, cx - half_w))
+    x2 = int(min(bgr.shape[1] - 1, cx + half_w))
+    y1 = int(max(0, ey1 - dm * 1.1))
+    y2 = int(min(bgr.shape[0] - 1, ey2 + dm * 2.2))
+    if x2 - x1 < DOOR_EYES_MIN_W or y2 - y1 < DOOR_EYES_MIN_W:
+        return None
+    # ★ 2026-11-28 18:1x 负样本实测：12 个"没有门"的视角里误检 2 次，都在**屏幕边缘/底部 HUD**
+    #   （(226,790)-(291,857) 是左下角图标，(1799,218)-(1860,286) 是右侧灯笼）。
+    #   门只可能出现在画面中段的可行走区域，加两条排除即可。
+    _H, _W = bgr.shape[:2]
+    if y2 > 0.86 * _H:
+        return None
+    if x1 < 0.03 * _W or x2 > 0.97 * _W:
+        return None
+    # ★ 2026-11-28 18:2x：光有"两只白圆 + 黑瞳"还会误检 UI 图标/灯笼（实测 2/12）。
+    #   随意门是**粉/品红主体**，所以再要求框内粉色占比 ≥25%（眼睛 + 粉色两个条件同时成立）。
+    _crop = bgr[y1:y2, x1:x2]
+    if _crop.size == 0:
+        return None
+    _hsv = cv2.cvtColor(_crop, cv2.COLOR_BGR2HSV)
+    _pink = cv2.inRange(_hsv, (135, 70, 70), (179, 255, 255))
+    _pink2 = cv2.inRange(_hsv, (0, 70, 70), (12, 255, 255))     # 偏红的一端
+    _ratio = float(cv2.countNonZero(cv2.bitwise_or(_pink, _pink2))) / float(_crop.shape[0] * _crop.shape[1])
+    if _ratio < 0.25:
+        return None
+    return ((x1, y1), (x2, y2))
+
+
+def _door_has_eyes(box, bgr=None) -> bool:
+    """候选框里是否有**两只白眼球 + 黑瞳孔**（随意门最独特、售货机没有的特征）。
+
+    17:4x 实机：`_find_random_door_color` 的「粉色矩形」判据把**粉色售货机**当成门
+    （候选 75×88、宽高比 1.17，与真门几乎一样），于是 8 个方向各走过去 20 秒、
+    一次 F 提示都没出现。真门的独特特征是两只大白眼 + 黑瞳 + V 嘴 + 金边。
+    """
+    import cv2
+    import numpy as np
+
+    if box is None:
+        return False
+    if bgr is None:
+        try:
+            bgr = _frame_grab()
+        except Exception:                    # noqa: BLE001
+            return False
+    if bgr is None:
+        return False
+    h_img, w_img = bgr.shape[:2]
+    x1, y1 = max(0, int(box[0][0])), max(0, int(box[0][1]))
+    x2, y2 = min(w_img, int(box[1][0])), min(h_img, int(box[1][1]))
+    if x2 - x1 < DOOR_EYES_MIN_W or y2 - y1 < DOOR_EYES_MIN_W:
+        return False
+    crop = bgr[y1:y2, x1:x2]
+    if crop.size == 0:
+        return False
+    H, W = crop.shape[:2]
+    area = float(H * W)
+    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+    white = cv2.inRange(hsv, (0, 0, 200), (180, 60, 255))
+    cnts, _ = cv2.findContours(white, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    eyes = []
+    for c in cnts:
+        a = cv2.contourArea(c)
+        if not (0.02 * area <= a <= 0.30 * area):
+            continue
+        (cx, cy), r = cv2.minEnclosingCircle(c)
+        if r < 0.03 * min(H, W):
+            continue
+        peri = cv2.arcLength(c, True)
+        if peri <= 0 or 4 * np.pi * a / (peri ** 2) < 0.45:
+            continue
+        ox, oy = int(round(cx)), int(round(cy))
+        ry = max(2, int(r * 0.45))
+        patch = hsv[max(0, oy - ry):min(H, oy + ry), max(0, ox - ry):min(W, ox + ry)]
+        if patch.size == 0 or float(patch[:, :, 2].min()) > 110:
+            continue
+        eyes.append((ox, oy))
+    if len(eyes) < 2:
+        return False
+    eyes.sort(key=lambda p: (p[1], p[0]))
+    for i in range(len(eyes) - 1):
+        if abs(eyes[i][1] - eyes[i + 1][1]) <= 0.18 * H:
+            return True
+    return False
+
+
 def _any_door_box(self):
     """**统一的门候选检测**：视觉 → 颜色 → ``_door_box``（YOLO 框）依次尝试。
 
@@ -1365,13 +1547,25 @@ def _any_door_box(self):
       而闭环绕向内部只试了 visual/color 两个检测器 ⇒ 全程 box=None、转 0 次、
       盲走 7 步。两个地方必须用**同一个**检测链，否则"看到了却走不到"。
     """
+    try:
+        _bgr = _frame_grab()
+    except Exception:                        # noqa: BLE001
+        _bgr = None
+    # ★ 2026-11-28 18:0x：**先用眼睛找门**（最独特判据），视觉/颜色退为兜底
+    _by_eyes = _find_door_by_eyes(bgr=_bgr)
+    if _by_eyes is not None:
+        return _by_eyes
     for fn in (_find_random_door_visual, _find_random_door_color):
         try:
             box = fn()
         except Exception:                    # noqa: BLE001
             box = None
-        if box is not None:
+        if box is None:
+            continue
+        # ★ 2026-11-28 17:5x：粉色售货机与门同色同形，必须用「两只白眼」再筛一层
+        if _door_has_eyes(box, bgr=_bgr):
             return box
+        log.info("门候选被拒（框内没有两只白眼）：%s", box)
     # ★ 2026-11-28 16:3x 实机：帧 000008 里**门就在正前方**（肉眼清清楚楚），
     #   但 visual/color 都返回 None，只有 YOLO 的 event∪door 候选检出了它
     #   ((948,306)-(1072,482))。所以候选必须作为第三条判据。
@@ -1382,7 +1576,7 @@ def _any_door_box(self):
     # ★ 2026-11-28 17:1x 实机：`_any_door_box` 把**画面顶部的粉色招牌**当成了门
     #   （(596,5)-(682,105)、(1099,21)-(1204,156)，宽 86~105px）⇒ 朝招牌转向、走进绿篱，
     #   误判成"被挡"。门是**站在地面上**的竖长方形，必须过几何关。
-    plaus = [b for b in cands if _door_box_plausible(b)]
+    plaus = [b for b in cands if _door_box_plausible(b) and _door_has_eyes(b, bgr=_bgr)]
     if plaus:
         return max(plaus, key=lambda b: (b[1][0] - b[0][0]) * (b[1][1] - b[0][1]))
     try:
@@ -1899,7 +2093,7 @@ def _battle_engage_by_z(self, max_seconds: float = 30.0) -> bool:
     finally:
         auto.press_key_up("w")
         auto.press_key_up("shift")
-    _receipt({"kind": "engage", "stage": stage0}, "walk 3s + 1.5s + click x2",
+    _receipt({"kind": "engage", "stage": key0}, "walk 3s + 1.5s + click x2",
              {"stage_after": _stage_text()}, "blocked")
     return False
 
