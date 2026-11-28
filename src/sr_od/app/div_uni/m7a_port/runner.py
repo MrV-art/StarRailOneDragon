@@ -2025,6 +2025,56 @@ def _dismiss_event_panel(max_seconds: float = 8.0, max_clicks: int = 3) -> bool:
     return _event_close_pos() is None
 
 
+#: 面板底部提示文字（点空白/任意处关闭）—— 闭环的"验"只看这几种，不改判据本身
+PANEL_PROMPT_TEXTS = ("点击空白处关闭", "点击任意处关闭", "点击继续", "点击空白关闭")
+
+
+def _panel_prompt_present() -> bool:
+    """面板提示文字是否**还在**（纯 OCR，不发任何输入 —— 验证步骤必须只读）。"""
+    for t in PANEL_PROMPT_TEXTS:
+        if _find_text_pos(t) is not None:
+            return True
+    return False
+
+
+def _dismiss_panel_verified(self, name: str = "panel", tries: int = 2) -> bool:
+    """**点空白关面板的闭环版**：做（M7A 原码 `check_click_close`）→ 验 → 不行再来。
+
+    ★ 2026-11-28 16:0x 作者要求「操作要闭环」。这里不改 M7A 的 `check_click_close`
+      （它内部自己点空白），而是在**外面**加验证：
+
+        做：check_click_close()      —— 原码，返回 True 表示"点过了"
+        验：2 秒内「点击空白处关闭」文字消失 **或** 阶段行恢复
+        否则：最多重试 `tries` 次，并写 decision[panel_close] 记录每次的验证结果
+
+    这样"点了但没关掉"的情况会重试，而不是默默进入下一轮（以前就是这样漏掉的）。
+    """
+    handled = False
+    for i in range(max(1, tries)):
+        clicked = False
+        try:
+            clicked = bool(self.check_click_close())
+        except Exception as exc:             # noqa: BLE001
+            log.warning("[闭环] %s check_click_close 异常：%s: %s", name, type(exc).__name__, exc)
+        if not clicked:
+            # 没有面板可点 ⇒ **return False**（本轮没处理过面板）。
+            #   ★ 不能用 `handled or ...`：那样"本来就没面板"会返回 True，
+            #   主循环会以为处理过面板、把 panel_name 置位并跳过后续处理。
+            return handled and not _panel_prompt_present()
+        handled = True
+        ok = False
+        for _ in range(5):                   # 最多等 2 秒
+            time.sleep(0.4)
+            if _stage_text() or not _panel_prompt_present():
+                ok = True
+                break
+        _decide("panel_close", which=name, try_index=i, verified=ok)
+        log.info("[闭环] 关面板(%s) 第 %d 次：%s", name, i + 1, "已关闭" if ok else "仍可见，重试")
+        if ok:
+            return True
+    return handled and not _panel_prompt_present()
+
+
 def _dismiss_panels(self, max_seconds: float = 25.0) -> bool:
     """反复处理模态面板（选祝福/愿力满盈/选站点卡/点击空白处关闭…），直到没人接手。
 
@@ -2039,7 +2089,15 @@ def _dismiss_panels(self, max_seconds: float = 25.0) -> bool:
     idle = 0
     while time.monotonic() < deadline:
         hit = False
-        for fn in (self.check_click_close, self.check_title, self.check_auto_battle):
+        # ★ 点空白关面板改闭环（验证提示消失/阶段行恢复），其余两个 check_* 保持原样
+        try:
+            if _dismiss_panel_verified(self, "dismiss_panels"):
+                hit = True
+                handled = True
+        except Exception as exc:             # noqa: BLE001
+            log.warning("[闭环] dismiss_panels 关面板异常：%s: %s", type(exc).__name__, exc)
+        for fn in ((self.check_title, self.check_auto_battle) if hit else
+                   (self.check_title, self.check_auto_battle)):
             try:
                 if fn():
                     hit = True
@@ -3047,7 +3105,7 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
         # ---- ① 面板（模态界面优先）----
         panel_name = None
         try:
-            if self.check_click_close():
+            if _dismiss_panel_verified(self, "main_loop"):
                 panel_name = "点击空白处关闭"
             elif self.check_title():
                 panel_name = "标题界面"
