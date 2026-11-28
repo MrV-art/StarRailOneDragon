@@ -96,7 +96,7 @@ config = _Config()
 SHIMS["args.py"] = '''# ASU args 的极简替身（diver.py 只用 debug/nums/speed）
 from types import SimpleNamespace
 
-args = SimpleNamespace(debug=0, nums=-1, speed=0)
+args = SimpleNamespace(debug=0, nums=-1, speed=0, cpu=0, gpu=0, no_gui=1)
 '''
 
 SHIMS["log.py"] = '''# 把 ASU 的 log 调用转发到本项目的 m7a_compat.log。
@@ -221,12 +221,29 @@ class ONNXPaddleOcr:
         self._engine = None
 
     def ocr(self, image, cls=False):
+        # ★ 2026-11-28 15:1x：ASU 的 ocr.forward 是 `for res in self.ts.ocr(img)` 直接迭代，
+        #   每项形如 [box_points, (text, score)] ⇒ **必须返回扁平列表**（不能多包一层）。
         from ...m7a_compat.automation import _OcrEngine
 
         if self._engine is None:
             self._engine = _OcrEngine()
-        res = self._engine.recognize(image)
-        return [list(res)] if res else [None]
+        return list(self._engine.recognize(image) or [])
+
+    def text_recognizer(self, imgs):
+        # ASU 的 ocr_one_row 用法：self.ts.text_recognizer([img])[0][0] ⇒ 返回 [[text], ...]
+        from ...m7a_compat.automation import _OcrEngine
+
+        if self._engine is None:
+            self._engine = _OcrEngine()
+        out = []
+        for img in imgs:
+            best = ""
+            best_score = -1.0
+            for _box, (text, score) in (self._engine.recognize(img) or []):
+                if float(score) > best_score:
+                    best, best_score = (text or "").strip(), float(score)
+            out.append([best])
+        return out
 '''
 
 SHIMS["_stubs.py"] = '''# diver.py 只用两处第三方库，本机没装，这里给最小桩（都只在它的 CLI main() 里用到）：
@@ -367,6 +384,13 @@ def build() -> int:
                 text = text.replace("from .config import config",
                                     "from . import _data\nfrom .config import config", 1)
             print("     diver.py: read_csv/load_actions 已接数据根")
+
+        # ④.5 ASU 在 debug 下会把 OCR 裁剪图写到 CWD 的 img/ —— 关掉，避免污染仓库
+        if dst_name == "ocr.py":
+            old_line = "                if box[3]==540 or box[3] == 350 and self.father.debug:"
+            if old_line in text:
+                text = text.replace(old_line, "                if False:  # 本项目不写 img/ 调试图", 1)
+                print("     ocr.py: 关闭 img/ 调试图落盘")
 
         # ⑤ notif 只写日志（原版会在 CWD 建 logs/ 并读写 notif.txt，污染仓库）
         if dst_name == "utils.py":
