@@ -1451,6 +1451,142 @@ def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> boo
 
 
 # ---------------------------------------------------------------- 战斗区主流程
+# ============ M7A 的开怪方式（不识别怪物，只看底部「Z」提示）============
+#: 底部「Z」提示的匹配中心（归一化，取自 ASU diver.py:1126 的 (0.5771, 0.9546)）
+Z_CENTER = (0.5771, 0.9546)
+#: 搜索窗大小 = ASU 的 mask_z.jpg 尺寸（310x40），按 1920x1080 归一化
+Z_WINDOW = (310 / 1920, 40 / 1080)
+#: ASU 原码阈值 0.96
+Z_THRESHOLD = 0.96
+Z_TEMPLATE = "./assets/m7a/asud/imgs/divergent/z.jpg"
+
+
+def _check_divergent_z() -> bool:
+    """查屏幕**底部中央**的「Z」提示（= 前方有可攻击/可交互目标）。
+
+    ★ 2026-11-28 15:5x 由 M7A 源码 diver.py:1126 标定：
+      它判定"可以开战"**不看怪物**，只看这个 20x24 的小模板。
+      我们之前查的是顶部敌人名牌（enemy.png）——位置完全错了。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    cx, cy = Z_CENTER
+    half_w, half_h = Z_WINDOW[0] / 2, Z_WINDOW[1] / 2
+    crop = (max(0.0, cx - half_w), max(0.0, cy - half_h),
+            min(1.0, Z_WINDOW[0]), min(1.0, Z_WINDOW[1]))
+    try:
+        hit = auto.find_element(Z_TEMPLATE, "image", Z_THRESHOLD, crop=crop)
+    except Exception:                        # noqa: BLE001
+        return False
+    return bool(hit)
+
+
+#: 进新区域是否先"战术退出"归位（M7A 的做法；关掉只影响效率，不影响正确性）
+ORIENT_ON_AREA_ENTRY = True
+#: 一局内最多战术退出次数（M7A: max_position_reload = 6）
+MAX_ORIENTATION_RELOAD = 6
+
+
+def _orientation_reload(self) -> bool:
+    """**进新区域的第一次**：先战术退出（暂离重进），让角色面向出口。
+
+    ★ 2026-11-28 16:0x 对位 M7A `diver.py::portal_opening_days` 开头：
+
+        if self.position_reloaded == 0 or deep > 0:
+            self.close_and_exit(to_exit=False)     # 暂离但不结束对局
+            self.position_reloaded += 1
+            return
+
+      它自己的注释：「通过暂离重进来重置角色站位，使角色面对下一层入口
+      （懒得用 yolo 训练随意门的位置了）」。所以"角色为什么总背对出口"，
+      M7A 是靠**重进**解决的，不是靠找门。
+    """
+    if not ORIENT_ON_AREA_ENTRY:
+        return False
+    key = _stage_text() or ""
+    if not key:
+        return False
+    done = getattr(self, "_oriented_areas", None)
+    if done is None:
+        done = set()
+        self._oriented_areas = done
+    if key in done:
+        return False
+    count = getattr(self, "_orientation_reloads", 0)
+    if count >= MAX_ORIENTATION_RELOAD:
+        return False
+    done.add(key)
+    self._orientation_reloads = count + 1
+    log.info("新区域 %r ⇒ 战术退出归位（第 %d/%d 次）", key, count + 1, MAX_ORIENTATION_RELOAD)
+    _decide("orient", area=key, n=count + 1)
+    try:
+        return _our_re_enter(self)
+    except Exception as exc:                 # noqa: BLE001
+        log.warning("战术退出归位失败：%s: %s", type(exc).__name__, exc)
+        return False
+
+
+def _battle_engage_by_z(self, max_seconds: float = 30.0) -> bool:
+    """照 M7A 开怪：直走找「Z」→ 再贴近 1.5 秒 → 左键平 A 两下。
+
+    对位源码（diver.py:1118~1147）：
+
+        keyDown('w'); 0.2s; keyDown('shift')
+        while 3s: 若 check("divergent/z") 命中: break
+        sleep(1.5)                     # 精英感应距离远，再贴近
+        keyUp('w'); keyUp('shift')
+        pyautogui.click(); sleep(1); pyautogui.click()
+
+    返回 True 表示"确认进入战斗"（阶段行消失）。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    key0 = _stage_key()
+    started = time.monotonic()
+    saw_z = False
+    try:
+        for round_i in range(3):
+            if time.monotonic() - started > max_seconds:
+                break
+            auto.press_key_down("w")
+            auto.press_key_down("shift")
+            t0 = time.monotonic()
+            while time.monotonic() - t0 < 3.0:
+                if _check_divergent_z():
+                    saw_z = True
+                    break
+                time.sleep(0.1)
+            time.sleep(1.5)                  # ★ 再贴近（不区分是否看到 Z，M7A 也这样）
+            auto.press_key_up("w")
+            auto.press_key_up("shift")
+            log.info("开怪：Z=%s ⇒ 平 A 两次（第 %d 轮）", saw_z, round_i + 1)
+            _decide("engage", z=saw_z, round=round_i + 1)
+            # 左键平 A（先把光标挪到画面中部，避免点到 UI）
+            for _ in range(5):
+                auto.mouse_move(960, 540)
+                time.sleep(0.1)
+                _left_click()
+                time.sleep(0.5)
+                k = _stage_key()
+                if k is None or (key0 is not None and k != key0):
+                    log.info("开怪成功：阶段行变化（%r → %r）", key0, _stage_text())
+                    return True
+            time.sleep(0.8)
+    finally:
+        auto.press_key_up("w")
+        auto.press_key_up("shift")
+    return False
+
+
+def _left_click() -> None:
+    """在当前光标处左键单击（= M7A 的 pyautogui.click()，即游戏内普通攻击）。"""
+    try:
+        from sr_od.app.div_uni.m7a_port.asud import _io
+        _io.click()
+    except Exception:                        # noqa: BLE001
+        pass
+
+
 def _our_battle_stage(self):
     """战斗区处理（替换 M7A 版）。定案版（2026-11-24 晚）。
 
@@ -1466,7 +1602,24 @@ def _our_battle_stage(self):
     before = _stage_text()
     log.info("战斗区开始处理（阶段=%r）", before)
 
-    # ① 快路径：当前朝向就看到敌人 ⇒ 直接边走边打
+    # ★★ 进这个区域的第一次先"战术退出"归位（M7A 的做法，让角色面向出口）
+    if _orientation_reload(self):
+        before = _stage_text() or before
+
+    # ★★ 2026-11-28 15:5x **M7A 的开怪方式优先**：不看怪物，直接"直走找 Z + 平 A×2"。
+    #   原来的 enemy.png 顶部名牌判据保留在后面做兜底。
+    try:
+        if _battle_engage_by_z(self):
+            _wait_battle_end(self)
+            _dismiss_panels(self, max_seconds=25.0)
+            log.info("战斗结束 ⇒ 走向随意门")
+            if _ours_advance_after_battle(self, before):
+                return
+            before = _stage_text() or before
+    except Exception as exc:                 # noqa: BLE001
+        log.warning("开怪（Z 模板）异常：%s: %s", type(exc).__name__, exc)
+
+    # ① 兜底：当前朝向就看到敌人名牌 ⇒ 边走边打
     if _see_enemy() or _scan_enemy_by_turning():
         log.info("看到敌人名牌 ⇒ 朝该方向边走边打")
         if _approach_and_attack(self, max_steps=10):
@@ -2364,6 +2517,10 @@ def _our_event_stage(self) -> None:
             return
         _turn_camera(0.35)                     # 换个方向再试
         time.sleep(0.3)
+    # ★★ 事件区进门也一样：第一次先战术退出归位
+    if _orientation_reload(self):
+        key0 = _stage_key() or key0
+
     log.warning("事件区 3 轮未成 ⇒ 先逐扇排除候选门（装饰门不出 F），再直走/重置")
     try:
         if _try_exit_candidates(self, max_candidates=5, per_try=7.0):
