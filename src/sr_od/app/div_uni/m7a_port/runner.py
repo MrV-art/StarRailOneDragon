@@ -398,6 +398,21 @@ def _native_scale() -> float:
     return NATIVE_SCALE
 
 
+def _px(frame, v1080: float, default: float = 1.0) -> int:
+    """把 **1080p 标定的像素值**换算到**这一帧自己的尺度**。
+
+    ★ 2026-11-28 20:5x：不能用窗口大小算比例 —— 同一次运行里，喂进来的帧可能是
+      1080 归一化（OneDragon）也可能是 4K 原生（我们自己抓）。**谁喂帧就按谁的宽度算**，
+      这样两条通路都不会错。
+    """
+    try:
+        w = frame.shape[1]
+    except Exception:                        # noqa: BLE001
+        w = 0
+    scale = (w / 1920.0) if w else default
+    return int(round(v1080 * scale))
+
+
 def S(px: float) -> int:
     """把 **1080p 标定的像素值** 换算到**原生像素**（4K 下 ×2）。"""
     return int(round(px * _native_scale()))
@@ -1808,6 +1823,117 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
 DOOR_EYES_MIN_W_1080 = 50
 
 
+def _pink_door_box(bgr=None):
+    """用**粉色本体**定位门（闭眼时眼睛判据不成立，只能靠颜色找门体）。
+
+    与 `_find_door_by_eyes` 的分工：
+      · 睁眼（可交互）⇒ 眼睛法（最准，且天然排除装饰物）；
+      · 闭眼（未解锁）⇒ 只能靠粉色大色块找到"那扇门在哪"，用来判断"这区还有事件没做完"。
+    """
+    import cv2
+    import numpy as np
+
+    if bgr is None:
+        bgr = _frame_grab()
+    if bgr is None:
+        return None
+    h, w = bgr.shape[:2]
+    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+    m = cv2.bitwise_or(cv2.inRange(hsv, (135, 60, 60), (179, 255, 255)),
+                       cv2.inRange(hsv, (0, 60, 60), (12, 255, 255)))
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+    cnts, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    best = None
+    for c in cnts:
+        a = cv2.contourArea(c)
+        if a < 0.004 * w * h:                 # 太小不算门
+            continue
+        x, y, bw, bh = cv2.boundingRect(c)
+        if bw < 0.02 * w or bh < 0.02 * h:
+            continue
+        if not (0.4 <= bw / max(1, bh) <= 2.5):   # 门近似竖矩形
+            continue
+        if y + bh > 0.92 * h:                 # 排除底部 HUD 条
+            continue
+        if best is None or a > best[0]:
+            best = (a, x, y, bw, bh)
+    if best is None:
+        return None
+    _a, x, y, bw, bh = best
+    return ((x, y), (x + bw, y + bh))
+
+
+def _door_lock_state(bgr=None, box=None):
+    """判断随意门是**睁眼（可交互）**还是**闭眼（未解锁）**，返回 ``(state, box)``。
+
+    ★ 2026-11-28 20:3x（作者手动验证）：「门闭眼是因为没交互完事件」。
+      也就是说 **闭眼 = 本区还有事件没做完**，是一条可直接用的闭环信号：
+      看到闭眼门 ⇒ 不要去贴它，先去找没做完的事件。
+
+    判据：
+      · ``open``  ：框内有成对的**亮白圆块 + 黑瞳**（复用 `_door_has_eyes` 的几何）；
+      · ``closed``：框内**没有**白眼球，但有 ≥2 个**深色圆块**（黑圈 + 横线）水平成对；
+      · ``None``  ：框内既不是睁眼也不像闭眼（可能只是粉色招牌）。
+    """
+    import cv2
+    import numpy as np
+
+    if bgr is None:
+        bgr = _frame_grab()
+    if bgr is None:
+        return None, None
+    if box is None:
+        try:
+            box = _find_door_by_eyes(bgr=bgr)
+        except Exception:                    # noqa: BLE001
+            box = None
+    if box is None:
+        # 闭眼门过不了眼睛判据 ⇒ 用粉色本体定位（只为判断"门在哪/锁没锁"）
+        try:
+            box = _pink_door_box(bgr=bgr)
+        except Exception:                    # noqa: BLE001
+            box = None
+    if box is None:
+        return None, None
+
+    if _door_has_eyes(box, bgr=bgr):
+        return "open", box
+
+    h_img, w_img = bgr.shape[:2]
+    x1, y1 = max(0, int(box[0][0])), max(0, int(box[0][1]))
+    x2, y2 = min(w_img, int(box[1][0])), min(h_img, int(box[1][1]))
+    crop = bgr[y1:y2, x1:x2]
+    if crop.size == 0:
+        return None, box
+    H, W = crop.shape[:2]
+    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+    # 深色圆块（闭眼的黑圈）：V 低
+    dark = cv2.inRange(hsv, (0, 0, 0), (180, 255, 90))
+    dark = cv2.morphologyEx(dark, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    cnts, _ = cv2.findContours(dark, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    circles = []
+    for c in cnts:
+        a = cv2.contourArea(c)
+        (cx, cy), r = cv2.minEnclosingCircle(c)
+        d = 2 * r
+        if not (0.08 * W <= d <= 0.40 * W):
+            continue
+        peri = cv2.arcLength(c, True)
+        circ = 4 * np.pi * a / (peri ** 2) if peri > 0 else 0
+        if circ < 0.55:
+            continue
+        circles.append((cx, cy, d))
+    if len(circles) >= 2:
+        circles.sort(key=lambda t: (t[1], t[0]))
+        for i in range(len(circles) - 1):
+            a, b = circles[i], circles[i + 1]
+            dm = (a[2] + b[2]) / 2
+            if abs(a[1] - b[1]) <= 0.25 * H and 0.8 * dm <= abs(a[0] - b[0]) <= 3.0 * dm:
+                return "closed", box
+    return None, box
+
+
 def _find_door_by_eyes(bgr=None, min_d: int = 0, max_d: int = 0):
     """**直接用「两只白眼」在整帧里找随意门**，返回门框 ``((x1,y1),(x2,y2))`` 或 None。
 
@@ -1828,11 +1954,11 @@ def _find_door_by_eyes(bgr=None, min_d: int = 0, max_d: int = 0):
     import cv2
     import numpy as np
 
-    # 1080p 标定的眼睛直径范围 [16, 260] ⇒ 原生像素要 ×scale
+    # 1080p 标定的眼睛直径范围 [16, 260] ⇒ 按**这一帧**的尺度换算
     if not min_d:
-        min_d = S(16)
+        min_d = _px(bgr, 16)
     if not max_d:
-        max_d = S(260)
+        max_d = _px(bgr, 260)
     if bgr is None:
         try:
             bgr = _frame_grab()
@@ -1906,12 +2032,12 @@ def _find_door_by_eyes(bgr=None, min_d: int = 0, max_d: int = 0):
             return None
         eyes.sort(key=lambda e: -e[2])
         _sx, _sy, _sd, _ = eyes[0]
-        _half = max(_sd * 2.3, S(DOOR_EYES_MIN_W_1080) * 0.7)
+        _half = max(_sd * 2.3, _px(bgr, DOOR_EYES_MIN_W_1080) * 0.7)
         bx1 = int(max(0, _sx - _half))
         bx2 = int(min(bgr.shape[1] - 1, _sx + _half))
         by1 = int(max(0, _sy - _sd * 2.4))
         by2 = int(min(bgr.shape[0] - 1, _sy + _sd * 4.2))
-        if bx2 - bx1 < S(DOOR_EYES_MIN_W_1080) or by2 - by1 < S(DOOR_EYES_MIN_W_1080):
+        if bx2 - bx1 < _px(bgr, DOOR_EYES_MIN_W_1080) or by2 - by1 < _px(bgr, DOOR_EYES_MIN_W_1080):
             return None
         _H1, _W1 = bgr.shape[:2]
         if by2 > 0.86 * _H1 or bx1 < 0.03 * _W1 or bx2 > 0.97 * _W1:
@@ -1936,7 +2062,7 @@ def _find_door_by_eyes(bgr=None, min_d: int = 0, max_d: int = 0):
     x2 = int(min(bgr.shape[1] - 1, cx + half_w))
     y1 = int(max(0, ey1 - dm * 2.4))
     y2 = int(min(bgr.shape[0] - 1, ey2 + dm * 4.2))
-    if x2 - x1 < S(DOOR_EYES_MIN_W_1080) or y2 - y1 < S(DOOR_EYES_MIN_W_1080):
+    if x2 - x1 < _px(bgr, DOOR_EYES_MIN_W_1080) or y2 - y1 < _px(bgr, DOOR_EYES_MIN_W_1080):
         return None
     # ★ 2026-11-28 18:1x 负样本实测：12 个"没有门"的视角里误检 2 次，都在**屏幕边缘/底部 HUD**
     #   （(226,790)-(291,857) 是左下角图标，(1799,218)-(1860,286) 是右侧灯笼）。
@@ -1982,7 +2108,7 @@ def _door_has_eyes(box, bgr=None) -> bool:
     h_img, w_img = bgr.shape[:2]
     x1, y1 = max(0, int(box[0][0])), max(0, int(box[0][1]))
     x2, y2 = min(w_img, int(box[1][0])), min(h_img, int(box[1][1]))
-    if x2 - x1 < S(DOOR_EYES_MIN_W_1080) or y2 - y1 < S(DOOR_EYES_MIN_W_1080):
+    if x2 - x1 < _px(bgr, DOOR_EYES_MIN_W_1080) or y2 - y1 < _px(bgr, DOOR_EYES_MIN_W_1080):
         return False
     crop = bgr[y1:y2, x1:x2]
     if crop.size == 0:
