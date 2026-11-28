@@ -1167,6 +1167,26 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
     return False
 
 
+def _any_door_box(self):
+    """**统一的门候选检测**：视觉 → 颜色 → ``_door_box``（YOLO 框）依次尝试。
+
+    ★ 2026-11-28 08:2x 实机：事件区用 ``_door_box`` 看到门（cx=1839），
+      而闭环绕向内部只试了 visual/color 两个检测器 ⇒ 全程 box=None、转 0 次、
+      盲走 7 步。两个地方必须用**同一个**检测链，否则"看到了却走不到"。
+    """
+    for fn in (_find_random_door_visual, _find_random_door_color):
+        try:
+            box = fn()
+        except Exception:                    # noqa: BLE001
+            box = None
+        if box is not None:
+            return box
+    try:
+        return _door_box(self)
+    except Exception:                        # noqa: BLE001
+        return None
+
+
 def _steer_until_f(self, max_seconds: float = 20.0, target=None) -> bool:
     """**闭环转向走向目标**，一出现 F 提示就按（M7A 的 aim+bias 做法）。
 
@@ -1205,8 +1225,7 @@ def _steer_until_f(self, max_seconds: float = 20.0, target=None) -> bool:
                 return True
             time.sleep(1.0)
             continue
-        box = target() if target is not None else (
-            _find_random_door_visual() or _find_random_door_color())
+        box = target() if target is not None else _any_door_box(self)
         if box is None:
             # 目标暂时不可见 ⇒ 向前小步试探（可能刚走出视野/被遮挡）
             _walk(0.45, sprint=True, stop_on_enemy=True)
@@ -1249,7 +1268,7 @@ def _try_exit_candidates(self, max_candidates: int = 6, per_try: float = 8.0) ->
         if k is not None and key0 is not None and k != key0:
             log.info("排除候选门过程中阶段已推进：%r", _stage_text())
             return True
-        box = _find_random_door_visual() or _find_random_door_color()
+        box = _any_door_box(self)
         if box is None:
             log.info("候选门第 %d/%d 次：视野内没有门 ⇒ 转 60° 继续找", i + 1, max_candidates)
             _turn_camera(0.4)
@@ -1344,7 +1363,7 @@ def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> boo
     # ★★★ 2026-11-28 07:5x 若**看得到门**，先闭环绕向（M7A 的 aim+bias）；
     #      朝正前方直走在"门在侧方"时会从门边走过（实机帧 000009→000013 已证）。
     try:
-        if _find_random_door_visual() is not None or _find_random_door_color() is not None:
+        if _any_door_box(self) is not None:
             log.info("战后看到门 ⇒ 先闭环绕向（边转边走，F 提示为闸门）")
             if _steer_until_f(self, max_seconds=18.0):
                 return True
@@ -2266,7 +2285,7 @@ def _our_event_stage(self) -> None:
                 _note_door_try(fp)
                 # ★ 2026-11-28 07:5x：先用**闭环绕向**（边转边走，M7A aim+bias 等价），
                 #   失败才退回原来的"朝正前方冲"（后者在门位于侧方时会从门边走过）。
-                if _steer_until_f(self, max_seconds=14.0):
+                if _steer_until_f(self, max_seconds=14.0, target=lambda: _any_door_box(self)):
                     return
                 if _walk_into_door(self, key0):
                     return
