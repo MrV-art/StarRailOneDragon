@@ -55,10 +55,19 @@ def main() -> int:
              "find_door": 0, "retreat": 0}
     orig = {n: getattr(runner, n) for n in
             ("_walk_into_door", "_turn_camera", "_long_sweep", "_walk_until_f_or_stage",
-             "_dismiss_panels", "_door_box", "_stage_key")}
+             "_dismiss_panels", "_door_box", "_stage_key", "_steer_until_f",
+             "_interact_candidates")}
 
     runner._door_box = lambda _self: ((800, 300), (964, 514))   # 固定门候选
     runner._stage_key = lambda: ("2", "13", "一", "铸造")
+    # ★ 2026-11-28 09:4x：门候选现在**先走闭环绕向**（_steer_until_f），失败才回落
+    #   到 _walk_into_door。这里打桩成"绕向失败"，用来继续验证回落路径。
+    # ★ 2026-11-28 09:5x：候选已合并 event∪door ⇒ 注入帧里那扇门会变成"候选"，
+    #   流程会走 _approach_target（不再经过门候选分支）。本用例专测**没有候选**时的
+    #   回落路径，所以把候选打空。
+    runner._interact_candidates = lambda _self: []
+    runner._steer_until_f = lambda _self, **kw: (calls.__setitem__("steer",
+                                                                  calls.get("steer", 0) + 1) or False)
     runner._walk_into_door = lambda _self, _k: (calls.__setitem__("walk_into_door",
                                                                 calls["walk_into_door"] + 1) or False)
     runner._walk_until_f_or_stage = lambda _self, **kw: (calls.__setitem__("walk_f",
@@ -88,8 +97,10 @@ def main() -> int:
             setattr(runner, n, f)
 
     print(f"  用时 {spent:.2f}s   调用统计: {calls}")
+    check(calls.get("steer", 0) >= 1,
+          f"门候选先走闭环绕向（实得 {calls.get('steer', 0)} 次）")
     check(calls["walk_into_door"] == 1,
-          f"没看到事件框时去接近门候选一次（实得 {calls['walk_into_door']} 次）")
+          f"绕向失败后回落去接近门候选一次（实得 {calls['walk_into_door']} 次）")
     check(calls["turn"] >= 2, f"失败后转开换方向（转镜头 {calls['turn']} 次）")
     check(calls["sweep"] == 1, f"3 轮都没成才长距扫场（实得 {calls['sweep']} 次）")
     check(calls["find_door"] >= 1, f"3 轮未成后先环视找「随意门」（实得 {calls['find_door']} 次）")
@@ -102,11 +113,15 @@ def main() -> int:
     def run_once(du_obj, label):
         c = {"walk_into_door": 0}
         keep = dict(walk=runner._walk_into_door, box=runner._door_box,
+                    steer=runner._steer_until_f,
+                    cand=runner._interact_candidates,
                     turn=runner._turn_camera, sweep=runner._long_sweep)
         runner._walk_into_door = lambda _s, _k: (c.__setitem__("walk_into_door",
                                                               c["walk_into_door"] + 1) or False)
         # 假 DU 没有 detect_random_door ⇒ 必须打桩门框，否则真实 _door_box 抛异常返回 None
         runner._door_box = lambda _s: ((800, 300), (964, 514))
+        runner._steer_until_f = lambda _s, **kw: False
+        runner._interact_candidates = lambda _s: []
         runner._turn_camera = lambda dx: None
         runner._long_sweep = lambda _s, **kw: False
         try:
@@ -114,12 +129,23 @@ def main() -> int:
         finally:
             runner._walk_into_door = keep["walk"]
             runner._door_box = keep["box"]
+            runner._steer_until_f = keep["steer"]
+            runner._interact_candidates = keep["cand"]
             runner._turn_camera = keep["turn"]
             runner._long_sweep = keep["sweep"]
         print(f"  {label}: 接近次数={c['walk_into_door']}")
         return c["walk_into_door"]
 
     class DU2:
+        def check_click_close(self, *a, **k):
+            return False
+
+        def check_title(self, *a, **k):
+            return False
+
+        def check_auto_battle(self, *a, **k):
+            return False
+
         def detect_events(self):
             return []
 

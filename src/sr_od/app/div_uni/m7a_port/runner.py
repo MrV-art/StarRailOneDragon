@@ -1555,6 +1555,52 @@ EV_SIG_TOL = (120, 100, 100)
 EV_COOLDOWN = 900.0
 
 
+def _interact_candidates(self) -> list:
+    """**可交互候选 = event ∪ door**（YOLO 两类都取），定性交给 F 标签。
+
+    ★ 2026-11-28 09:4x 实测（session 20261128-082808-r27unify 的帧 3/6/10/13/14）：
+      DLC 模型把区域里那种「粉色画框（带眼睛）」一律判成 **door**，`event` 类**恒为空**：
+
+          帧3  door=[(855,324)-(957,466)]   event=[]
+          帧13 door=[(708,-9)-(1326,819)]   event=[]
+
+      而 ``DivergentUniverse.detect_events()`` 写死 ``target_class="event"``
+      ⇒ 在只有这类目标的区域，"事件检测"永远为空（日志里的「没看到事件框」其实是
+      **候选被 class 过滤掉了**，不是区域里没事件）。
+      所以这里同时取两类，**由 F 标签定性**：`随意门` = 出口，其它（事件/台座…）= 事件。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    out: list = []
+    for cls in ("event", "door"):
+        try:
+            got = auto.find_element(
+                target={"model_path": "./assets/model/divergent.onnx",
+                        "names": ["door", "event"], "target_class": cls},
+                find_type="yolo_with_multiple_targets", threshold=0.2)
+        except Exception:                    # noqa: BLE001
+            continue
+        for b in (got or []):
+            out.append(b)
+    # 去重：IoU > 0.7 视为同一个
+    uniq: list = []
+    for b in out:
+        (ax1, ay1), (ax2, ay2) = b
+        dup = False
+        for c in uniq:
+            (bx1, by1), (bx2, by2) = c
+            ix = max(0, min(ax2, bx2) - max(ax1, bx1))
+            iy = max(0, min(ay2, by2) - max(ay1, by1))
+            inter = ix * iy
+            union = (ax2 - ax1) * (ay2 - ay1) + (bx2 - bx1) * (by2 - by1) - inter
+            if union > 0 and inter / union > 0.7:
+                dup = True
+                break
+        if not dup:
+            uniq.append(b)
+    return uniq
+
+
 def _ev_sig(box):
     (x1, y1), (x2, y2) = box
     return (int((x1 + x2) // 2), int(x2 - x1), int(y2 - y1))
@@ -2229,7 +2275,9 @@ def _our_event_stage(self) -> None:
     for attempt in range(1, 4):
         log.info("事件区处理 第 %d/3 轮（阶段=%r）", attempt, key0)
         try:
-            evs = self.detect_events()
+            # ★ 2026-11-28 09:4x：取 event∪door 并集（模型把粉框判成 door）；
+            #   定性交给下面的 F 标签（随意门=出口，其它=事件）。
+            evs = _interact_candidates(self)
         except Exception:                 # noqa: BLE001
             evs = None
 
@@ -2244,6 +2292,13 @@ def _our_event_stage(self) -> None:
                 _lab = _prompt_label()
                 if _is_craft_device(_lab):
                     log.info("事件框 %r 其实是「%s」⇒ 登记并跳过（只做事件/出口）", cand, _lab)
+                    _mark_ev(cand)
+                    continue
+                # ★ 2026-11-28 09:4x：**F 标签定性**——标签是「随意门」就直接当出口处理
+                if "随意门" in (_lab or ""):
+                    log.info("候选 %r 的 F 标签是「%s」⇒ 判定为**出口**，直接按 F", cand, _lab)
+                    if _press_f_series(key0):
+                        return
                     _mark_ev(cand)
                     continue
                 box = cand
