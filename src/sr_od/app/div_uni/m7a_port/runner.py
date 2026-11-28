@@ -1086,6 +1086,93 @@ def _strafe_step(seconds: float = 1.4, direction: str = "d") -> None:
             pass
 
 
+def _walk_f_gated(seconds: float, key0=None) -> str:
+    """按住 W(+shift) 直走 ``seconds`` 秒，期间每 0.2s 查 F 提示；返回三种结果。
+
+    ★ 2026-11-28 19:xx（作者："门的位置都在前方"）：这是 M7A `forward_until` 的最核心一段 ——
+      **不认门**，就是走 + 见 F 就按；走不动就交给抖动脱困。
+
+    返回：
+      ``f_pressed`` —— 出现 F 提示并按下（是否真过区由调用方用阶段键验证）
+      ``blocked``   —— 连续 ~1.6 秒画面不动（被判走不动）
+      ``timeout``   —— 走满时间都没遇到 F
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    key0 = key0 if key0 is not None else _stage_key()
+    deadline = time.monotonic() + seconds
+    prev_sig = _screen_sig()
+    still_since = time.monotonic()
+    auto.press_key_down("w")
+    auto.press_key_down("shift")
+    try:
+        while time.monotonic() < deadline:
+            time.sleep(0.2)
+            if _f_prompt():
+                auto.press_key_up("w")
+                auto.press_key_up("shift")
+                log.info("直走途中出现 F 提示 ⇒ 按 F（M7A check_f 路线）")
+                ok = _press_f_series(key0)
+                k1 = _stage_key()
+                if k0 is not None and k1 != k0:
+                    _receipt({"kind": "walk_f", "stage_before": k0},
+                             "press_f", {"stage_after": k1, "pressed_ok": ok}, "success")
+                    return "f_pressed"
+                _receipt({"kind": "walk_f", "stage_before": k0},
+                         "press_f", {"stage_after": k1, "pressed_ok": ok}, "blocked")
+                auto.press_key_down("w")
+                auto.press_key_down("shift")
+                continue
+            # 每 ~0.4 秒做一次"是否真的在动"的轻量判断
+            sig = _screen_sig()
+            if sig and prev_sig and _sig_diff(prev_sig, sig) < 0.6:
+                if time.monotonic() - still_since >= 1.6:
+                    _decide("walk_f", result="blocked", seconds=round(seconds, 1))
+                    return "blocked"
+            else:
+                still_since = time.monotonic()
+            prev_sig = sig
+    finally:
+        auto.press_key_up("w")
+        auto.press_key_up("shift")
+    return "timeout"
+
+
+def _exit_route_m7a(self, rounds: int = 4, walk_seconds: float = 12.0) -> bool:
+    """**M7A 纯过区路线**：直走 + 见 F 就按 → 走不动就抖动 → 不行转 90° 再来，最多 ``rounds`` 轮。
+
+    为什么不再依赖门视觉
+    --------------------
+    19:0x 实机结论：这个商店街区域有**猫形吉祥物海报（大圆眼 + 粉色）**和装饰门，
+    "两只白眼 + 粉色"仍会误检；8 方向扫门 + 4 轮候选耗掉 6 分钟仍原地。
+    而 M7A 从头到尾**不认门**：`forward_until` 一路走 + `check_f(check_text=0)` 见到提示就按。
+
+    每轮结束都**用阶段键验证**（闭环纪律：不许把"看到门/按过 F"当成功）。
+    """
+    for r in range(max(1, rounds)):
+        k0 = _stage_key()
+        log.info("M7A 路线 第 %d/%d 轮：直走 %.0f 秒 + 轮询 F（阶段=%r）",
+                 r + 1, rounds, walk_seconds, None if k0 is None else k0[3])
+        res = _walk_f_gated(walk_seconds, k0)
+        k1 = _stage_key()
+        if k0 is not None and k1 != k0:
+            _decide("exit_route", phase="passed", rounds=r + 1, how=res)
+            log.info("M7A 路线过区成功：%r → %r", k0, k1)
+            return True
+        if res == "blocked":
+            log.info("直走被挡 ⇒ 抖动脱困后继续")
+            _unstick_jiggle()
+        # 换方向再来（M7A 的"战术退出"之外的兜底；这里先转 90°）
+        if r + 1 < rounds:
+            _turn_camera(90.0 / 120.0)
+            time.sleep(0.3)
+    _decide("exit_route", phase="exhausted", rounds=rounds)
+    _receipt({"kind": "exit_route", "rounds": rounds}, "walk+F x N",
+             {"stage": _stage_text()}, "exhausted")
+    log.warning("M7A 路线 %d 轮都没过区", rounds)
+    return False
+
+
 def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True) -> bool:
     """按住 W 连续前进，期间**高频轮询 F 提示**；出现就按 F，阶段变化即成功。
 
@@ -2179,6 +2266,13 @@ def _our_battle_stage(self):
     #      M7A 全程不做门的视觉识别：按住 W 一路走，`check_f(check_text=0)` 出现任何提示就按，
     #      所以它从不关心"门在画面哪个位置"。实机 4/13 首领区正是这种情况：门就在出生点正前方
     #      5~10 米，而眼睛法在 10 米外检不到门（眼睛只有几像素）⇒ 先扫门必然白转 8 个方向。
+    # ★ 2026-11-28 19:xx（作者："门的位置都在前方"）：走 **M7A 纯路线**——
+    #   不认门，直走 + 见 F 就按 + 抖动脱困 + 转 90° 重试，最多 4 轮。
+    #   这个商店街区域有猫形吉祥物/装饰门，门视觉误检率高，不能再当主判据。
+    if _exit_route_m7a(self, rounds=4, walk_seconds=12.0):
+        log.info("战斗区：M7A 纯路线过区成功")
+        return
+
     _wf_k0 = _stage_key()
     if _walk_until_f_or_stage(self, max_seconds=10.0):
         # ★ 2026-11-28 18:5x 实机**假成功**：这个函数返回 True 只表示"看到了门 / 出现了 F 提示"，
