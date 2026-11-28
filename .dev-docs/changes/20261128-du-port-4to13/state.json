@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 2,
+  "workspace": {
+    "kind": "git",
+    "branch": "main",
+    "baseCommit": "488ac2b950073131f3d75fea7b5c7363a1e64796",
+    "projectPath": ""
+  },
+  "id": "20261128-du-port-4to13",
+  "title": "差分宇宙移植：打通 4/13→5/13 过区（以闭环纪律重做）",
+  "revision": 4,
+  "createdAt": "2026-11-28T11:33:35.190Z",
+  "updatedAt": "2026-11-28T11:35:28.925Z",
+  "documents": {
+    "intent": {
+      "version": 1,
+      "path": "intent.md",
+      "digest": "a0b580a284e1702f441e7627666320e50d5b9ff45ef08170848826e2334d39b5",
+      "basedOn": {},
+      "reason": "写入本次变更的意图与验收标准（作者原话 + 6 条实机约束）"
+    },
+    "spec": {
+      "version": 1,
+      "path": "spec.md",
+      "digest": "1a2cc02f89e0593efe98945271c6bb7ee0dc15ae670ea0ca54dfebb9366bc693",
+      "basedOn": {
+        "intent": 1
+      },
+      "reason": "方案：目标闭环（Observe/Choose/Act/Verify/Record）+ 6 个组件职责 + 6 项关键取舍 + A1~A4 映射 + 风险"
+    }
+  },
+  "workflow": {
+    "phase": "spec",
+    "status": "active",
+    "reason": "Change created",
+    "nextAction": "Clarify and register intent"
+  },
+  "decisions": [
+    {
+      "id": "d1-intent-confirmed",
+      "kind": "intent-confirmation",
+      "subjects": {
+        "intent": 1
+      },
+      "scope": "把 M7A 差分宇宙过区能力移植进 OneDragon；判定照 M7A 第一性原理、每步闭环、不许见 F 就按、先打通 4/13→5/13",
+      "source": {
+        "quote": "不能见F就按，还是得闭环，不然路上有个马桶或游戏机不就炸了 —— 另：刚刚暴露了一个问题，你只想移植M7A的过门流程，却忽略了工作流中的闭环",
+        "context": "作者在调试过程中多次以原话给出的方向与纪律要求",
+        "recordedBy": "user"
+      },
+      "recordedAt": "2026-11-28T11:33:51.992Z"
+    }
+  ],
+  "execution": [],
+  "verification": [],
+  "blockers": []
+}

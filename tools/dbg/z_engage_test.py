@@ -118,6 +118,33 @@ def main() -> int:
     finally:
         R._our_re_enter, R._stage_text = orig
 
+    # ⑤.5 归位的两个实机教训（2026-11-28 19:4x）
+    import inspect as _ins
+
+    _osrc = _ins.getsource(R._orientation_reload)
+    check("ORIENT_SKIP_AFTER_RESET" in _osrc,
+          "刚做过闭环重置 ⇒ 跳过归位（否则用户看到『进去又退出』）")
+    check("_area_type = next((t for t in AREA_TYPES" in _osrc,
+          "区域键去抖（OCR 标点/截断不再误触发归位）")
+    # 行为验证：刚重置过 ⇒ 直接 False，且不做暂离
+    _saved = (R._last_reset_at, R.time.monotonic)
+    try:
+        R._last_reset_at = 100.0
+        R.time.monotonic = lambda: 150.0            # 50 秒前刚重置
+        called = {"re": 0}
+        _r = R._our_re_enter
+        R._our_re_enter = lambda *a, **k: (called.__setitem__("re", called["re"] + 1) or True)
+        try:
+            class _S:
+                pass
+            got = R._orientation_reload(_S())
+            check(got is False, f"重置后窗口内 ⇒ 不归位（实得 {got}）")
+            check(called["re"] == 0, f"确实没做暂离重进（实得 {called['re']} 次）")
+        finally:
+            R._our_re_enter = _r
+    finally:
+        R._last_reset_at, R.time.monotonic = _saved
+
     # ⑥ 开怪成功判据（2026-11-28 实机误报：阶段行 None→'' 被当成"进战"）
     import inspect
 

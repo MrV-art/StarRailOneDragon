@@ -1087,6 +1087,12 @@ def _strafe_step(seconds: float = 1.4, direction: str = "d") -> None:
 
 
 # ===================== 目标闭环：以「阶段推进」为唯一目标（2026-11-28 19:4x）=====================
+#: 最近一次**闭环重置成功**的时刻（monotonic）。归位要跳过硬重置后的这段窗口，
+#: 否则"刚重置完 → 进程启动认为新区域 → 又暂离一次"，用户看到的就是"进去又退出"。
+_last_reset_at = 0.0
+#: 闭环重置成功后的免归位窗口（秒）
+ORIENT_SKIP_AFTER_RESET = 180.0
+
 #: 停滞多少轮后升级为"转向换方向"
 ADVANCE_TURN_AFTER = 6
 #: 停滞多少轮后升级为"战术退出重来"
@@ -2321,9 +2327,23 @@ def _orientation_reload(self) -> bool:
     """
     if not ORIENT_ON_AREA_ENTRY:
         return False
-    key = _stage_text() or ""
-    if not key:
+    # ★ 2026-11-28 19:4x 实机：刚做过闭环重置（已回到区域入口）⇒ **不要再归位**，
+    #   否则用户看到的就是"刚进去又退出来"。
+    if time.monotonic() - _last_reset_at < ORIENT_SKIP_AFTER_RESET:
+        log.info("%.0f 秒内刚做过闭环重置（已回入口）⇒ 跳过归位",
+                 time.monotonic() - _last_reset_at)
         return False
+    # ★ 区域键去抖：原来直接用 OCR 原文（"（4/13）第一位面-首领" / "(4/13)第一" 都算新区域），
+    #   标点抖动、截断都会误触发归位。改成"关卡号 + 已知区域类型关键词"。
+    _k = _stage_key()
+    if _k is None:
+        return False
+    _cur, _total, _plane, _station = _k
+    _area_type = next((t for t in AREA_TYPES if t in (_station or "")), "")
+    if not _area_type:
+        # 区域名没读全 ⇒ 不据此归位（宁可不归位，也不要误暂离）
+        return False
+    key = f"{_cur}/{_total}|{_area_type}"
     done = getattr(self, "_oriented_areas", None)
     if done is None:
         done = set()
@@ -4037,6 +4057,8 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
             _cycled = acts["leave"] >= 1 and acts["resume"] >= 1
             if want_stage and (started_in_run is False or _cycled):
                 # 已经暂离+继续过一次，且回到局内 ⇒ 成功
+                global _last_reset_at
+                _last_reset_at = _t.monotonic()
                 _decide("reset_position", result="ok", elapsed=round(_t.monotonic() - t0, 1),
                         acts=acts, trail=history[-6:])
                 _receipt({"kind": "reset", "from": history[0] if history else None},
