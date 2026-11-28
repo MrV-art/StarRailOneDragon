@@ -1,0 +1,182 @@
+"""选择页（奇物 / 祝福 / 方程 / 奇迹）的统一处理 —— **作者定的优先级**。
+
+作者 2026-11-28 21:4x 定稿：
+    黄标（图鉴未收集） > 绿标（可升级/推荐，**暂无素材，先不做**） > 无标
+    同类并列时：星级高的优先（2★ > 1★），星级相同取**最左**。
+
+为什么不用模板：
+    M7A 用的是 15~24 像素的小模板（`new_relic/new_blessing/new_equation.png`），
+    实测三者其实是**同一个颜色块**（HSV 中位 H20 S87 V240，米黄）；
+    放大到 4K 只会插值糊掉边缘、匹配分下降。⇒ 改用**颜色占比 + 比例定位**，
+    这套判据在 1080 和 4K 上完全等价（全用比例，不用像素绝对值）。
+
+另外：第一次遇到带标卡的瞬间，自动把 **4K 原始帧** 存档到
+``debug/marks/`` 供以后标定（作者要求"让脚本自己截一张作参考"）。
+"""
+
+from __future__ import annotations
+
+import sys
+import time
+from pathlib import Path
+
+#: 选择页标题关键词（OCR 到任一即认为是选择页）
+CHOICE_TITLES = ("请选择奇物", "请选择祝福", "请选择方程", "请选择奇迹",
+                 "选择奇物", "选择祝福", "选择方程", "选择奇迹")
+
+#: 黄标颜色（HSV，1080/4K 通用）。来源：M7A 三张角标模板实测中位值 H20 S87 V240。
+MARK_H = (14, 26)
+MARK_S = (65, 115)
+MARK_V_MIN = 165
+#: 卡片右上角取样区（相对卡片：x 55%~100%，y 0%~32%）
+MARK_ROI = (0.55, 0.00, 0.45, 0.32)
+#: 黄标判定：米黄像素在取样区里的占比 ≥ 该值
+MARK_MIN_RATIO = 0.08
+
+#: 确认按钮位置（相对画面；实测 选择奇物/选择祝福 都在 (0.885, 0.90) 附近）
+CONFIRM_XY = (0.885, 0.898)
+
+#: 三张卡的中心 x（相对画面宽）：等距三列
+CARD_CX = (0.183, 0.500, 0.817)
+#: 卡片取样框（相对画面）：中心 ±0.13 宽、中心 ±0.22 高
+CARD_BOX = (0.130, 0.220)
+
+_ROOT = Path(__file__).resolve().parents[5]
+_SAVED: set = set()
+
+
+def _px(bgr, xy):
+    h, w = bgr.shape[:2]
+    return int(xy[0] * w), int(xy[1] * h)
+
+
+def card_rects(bgr):
+    """三张卡的矩形（相对画面的比例）→ 绝对像素 ``[(x1,y1,x2,y2), ...]``。"""
+    h, w = bgr.shape[:2]
+    out = []
+    for cx in CARD_CX:
+        bw, bh = CARD_BOX
+        out.append((int((cx - bw) * w), int(0.30 * h),
+                    int((cx + bw) * w), int((0.30 + 2 * bh) * h)))
+    return out
+
+
+def mark_ratio(bgr, rect) -> float:
+    """卡片右上角里**米黄色标**的像素占比（0~1）。"""
+    import cv2
+
+    x1, y1, x2, y2 = rect
+    cw, ch = x2 - x1, y2 - y1
+    rx1 = x1 + int(MARK_ROI[0] * cw)
+    ry1 = y1 + int(MARK_ROI[1] * ch)
+    rx2 = rx1 + int(MARK_ROI[2] * cw)
+    ry2 = ry1 + int(MARK_ROI[3] * ch)
+    crop = bgr[max(0, ry1):ry2, max(0, rx1):rx2]
+    if crop.size == 0:
+        return 0.0
+    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+    m = cv2.inRange(hsv, (MARK_H[0], MARK_S[0], MARK_V_MIN),
+                    (MARK_H[1], MARK_S[1], 255))
+    return float(m.sum()) / (255.0 * m.size)
+
+
+def star_score(bgr, rect) -> int:
+    """粗判卡片星级：标题上方一排小星的数量（2★ 卡有 2 颗，1★ 有 1 颗）。
+
+    做法：在卡片中上部取一条横带，数"亮（V≥215）且低饱和"的连通块个数。
+    """
+    import cv2
+    import numpy as np
+
+    x1, y1, x2, y2 = rect
+    cw, ch = x2 - x1, y2 - y1
+    band = bgr[y1 + int(0.28 * ch):y1 + int(0.38 * ch), x1 + int(0.25 * cw):x1 + int(0.75 * cw)]
+    if band.size == 0:
+        return 0
+    hsv = cv2.cvtColor(band, cv2.COLOR_BGR2HSV)
+    m = cv2.inRange(hsv, (0, 0, 215), (180, 45, 255))
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    cnts, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    n = 0
+    for c in cnts:
+        if cv2.contourArea(c) < 6:
+            continue
+        x, y, w0, h0 = cv2.boundingRect(c)
+        if 0.4 <= w0 / max(1, h0) <= 2.5 and w0 >= 3:
+            n += 1
+    return n
+
+
+def pick_card(bgr):
+    """按作者定的优先级挑卡，返回 ``(index, info)``。
+
+    优先级：黄标 > （绿标：暂无素材，占位） > 无标
+            并列时：星级高优先；星级相同取最左。
+    """
+    rects = card_rects(bgr)
+    info = []
+    for i, r in enumerate(rects):
+        info.append({"idx": i,
+                     "mark": round(mark_ratio(bgr, r), 4),
+                     "star": star_score(bgr, r)})
+    # ① 黄标（多个黄标时：星级高优先，再取最左）
+    marked = [it for it in info if it["mark"] >= MARK_MIN_RATIO]
+    if marked:
+        marked.sort(key=lambda it: (-it["star"], it["idx"]))
+        return marked[0]["idx"], {"rule": "yellow_mark", "detail": info}
+    # ② 绿标：暂无素材（作者 2026-11-28 决定先不做），留占位
+    # ③ 无标 ⇒ 取最左（与 M7A 的兜底一致）
+    return 0, {"rule": "no_mark_leftmost", "detail": info}
+
+
+def confirm_point(bgr):
+    return _px(bgr, CONFIRM_XY)
+
+
+def card_point(bgr, idx):
+    return _px(bgr, (CARD_CX[idx], 0.52))
+
+
+def save_reference(bgr, tag: str = "mark") -> Path | None:
+    """把当前帧存成参考素材（作者要求：遇到带标卡让脚本自己截一张）。
+
+    去重：同一 (tag, 帧宽, 帧高) 只存一次，避免刷屏。
+    """
+    import cv2
+
+    key = (tag, bgr.shape[1], bgr.shape[0])
+    if key in _SAVED:
+        return None
+    out_dir = _ROOT / "debug" / "marks"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    p = out_dir / f"{tag}_{bgr.shape[1]}x{bgr.shape[0]}_{time.strftime('%Y%m%d-%H%M%S')}.png"
+    cv2.imwrite(str(p), bgr)
+    _SAVED.add(key)
+    return p
+
+
+def main() -> int:
+    """命令行自测：拿一张选择页帧，打印三张卡的黄标占比/星级与最终选择。"""
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:                    # noqa: BLE001
+            pass
+    import cv2
+    import numpy as np
+
+    path = sys.argv[1] if len(sys.argv) > 1 else str(_ROOT / "debug/shots/choice_curio.png")
+    img = cv2.imdecode(np.frombuffer(Path(path).read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        print(f"  ✗ 读不到 {path}")
+        return 2
+    idx, info = pick_card(img)
+    print(f"  帧 {img.shape[1]}x{img.shape[0]}")
+    for it in info["detail"]:
+        print(f"    卡{it['idx'] + 1}: 黄标占比={it['mark']:.3f}  星={it['star']}")
+    print(f"  ⇒ 选择卡{idx + 1}（规则 {info['rule']}），点卡 {card_point(img, idx)}，确认 {confirm_point(img)}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
