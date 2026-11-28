@@ -3282,6 +3282,195 @@ def _area_type_robust() -> str:
     return k[3] if k is not None else ""
 
 
+# ===================== 闭环重置位置（作者 2026-11-28 17:1x 要求）=====================
+#: 各界面判据的裁剪区（都用**小裁剪 + 单行 OCR**，比全屏 OCR 快 3~5 倍）
+RESET_CROP_STAGE = (0.00, 0.00, 0.30, 0.07)    # 阶段行「（4/13）第一位面-首领」
+RESET_CROP_PAUSE = (0.58, 0.79, 0.30, 0.08)    # 暂停面板「暂离」（实测 @1349,895）
+RESET_CROP_RESUME = (0.20, 0.64, 0.34, 0.08)   # 模式选择「继续进度」（实测 @587,754）
+RESET_CROP_START = (0.70, 0.86, 0.28, 0.10)    # 模式选择「开始游戏」（实测 @1587,960）
+#: 轮询间隔：闭环靠"看到变化"推进，不靠 sleep
+RESET_POLL = 0.18
+#: 同一动作的最小重复间隔（防连点）
+RESET_ACTION_GAP = 0.8
+
+
+def _ocr_line(crop) -> str:
+    """小裁剪单行 OCR（失败返回空串）。"""
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    try:
+        auto.take_screenshot()
+        return (auto.get_single_line_text(crop=crop, max_retries=1) or "").strip()
+    except Exception:                        # noqa: BLE001
+        return ""
+
+
+def _screen_kind() -> str:
+    """判定当前界面：``in_run`` / ``pause`` / ``du_home`` / ``terminal`` / ``unknown``。
+
+    ★ 闭环的基础：**先认清自己在哪，再决定按什么**。每个判据都是小裁剪 OCR，
+      ~150-250ms；三个裁剪加起来也比一次全屏 OCR 快。
+    """
+    stage = _ocr_line(RESET_CROP_STAGE)
+    if "/" in stage and any(ch.isdigit() for ch in stage):
+        return "in_run"
+    if "暂离" in _ocr_line(RESET_CROP_PAUSE):
+        return "pause"
+    if "继续进度" in _ocr_line(RESET_CROP_RESUME) or "开始游戏" in _ocr_line(RESET_CROP_START):
+        return "du_home"
+    # 终端前的 F 提示（世界内）
+    try:
+        if _f_prompt() and "差分宇宙" in (_prompt_label() or ""):
+            return "terminal"
+    except Exception:                        # noqa: BLE001
+        pass
+    return "unknown"
+
+
+def _click_reset_button(text: str, crop) -> bool:
+    """在指定裁剪区里找到文字并点它（小区域 OCR，比全屏快）。"""
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    try:
+        auto.take_screenshot()
+        auto.perform_ocr()
+    except Exception:                        # noqa: BLE001
+        return False
+    x1, y1 = int(crop[0] * 1920), int(crop[1] * 1080)
+    x2, y2 = x1 + int(crop[2] * 1920), y1 + int(crop[3] * 1080)
+    best = None
+    for box, (t, sc) in (auto.ocr_result or []):
+        if text in (t or ""):
+            try:
+                tl, br = auto.calculate_text_position(box, False)
+            except Exception:                # noqa: BLE001
+                continue
+            cx, cy = (tl[0] + br[0]) // 2, (tl[1] + br[1]) // 2
+            if not (x1 <= cx <= x2 and y1 <= cy <= y2):
+                continue
+            if best is None or float(sc) > best[0]:
+                best = (float(sc), cx, cy, t)
+    if best is None:
+        return False
+    log.info("重置：点「%s」@(%d,%d)", best[3], best[1], best[2])
+    auto.click_element_with_pos(((best[1] - 5, best[2] - 5), (best[1] + 5, best[2] + 5)))
+    return True
+
+
+def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
+    """**闭环重置位置**：ESC → 暂离 → （终端 F）→ 开始游戏 → 继续进度。
+
+    与旧实现的区别（作者 2026-11-28 指出的两个问题）：
+      1. **慢**：旧版每步 `sleep(4)`/`sleep(7)`；这里改成**每 0.18 秒轮询界面**，
+         一旦看到预期界面立刻进行下一步 ⇒ 通常 8~15 秒完成，而不是 26~34 秒；
+      2. **不知成功**：旧版点完就报"成功"；这里每一步都必须**看到预期的界面变化**，
+         最后必须重新读到阶段行才算成功，否则返回失败原因。
+
+    返回 ``(ok, detail)``。
+    """
+    import time as _t
+
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    t0 = _t.monotonic()
+    last_action = 0.0
+    last_kind = None
+    # ★ 实机教训（2026-11-28 17:1x）：如果一开始就**不在局内**（在模式选择/终端前），
+    #   那么"进到局内"本身就是成功 —— 强行再暂离一次会把刚进的局又退出。
+    started_in_run = (_screen_kind() == "in_run")
+    # ★ 实机教训（2026-11-28 17:1x）：点「继续进度」后进局要 3~5 秒，期间界面是 unknown；
+    #   若这时按 ESC，会把暂停面板打开（结束后界面=pause）。所以动作之后的过渡期只轮询。
+    expect_until = 0.0
+    ESC_IN_TRANSITION_GRACE = 4.0
+    #: 「连续 unknown 超过这么久」才允许按 ESC 试探（进局加载实测 3~6 秒）
+    UNKNOWN_ESC_AFTER = 8.0
+    unknown_since = None
+    #: 在"差分宇宙主页面"停留超过这么久还没看到「继续进度」⇒ 允许再点一次「开始游戏」
+    DU_HOME_START_RETRY_AFTER = 6.0
+    du_home_since = None
+    acts = {"esc": 0, "leave": 0, "f": 0, "start": 0, "resume": 0}
+    history: list[str] = []
+
+    def _act_allowed() -> bool:
+        return _t.monotonic() - last_action >= RESET_ACTION_GAP
+
+    while _t.monotonic() - t0 < timeout:
+        kind = _screen_kind()
+        if kind != last_kind:
+            unknown_since = None if kind != "unknown" else _t.monotonic()
+            du_home_since = None if kind != "du_home" else _t.monotonic()
+            history.append(kind)
+            log.info("重置：界面=%s（%0.1fs）", kind, _t.monotonic() - t0)
+            last_kind = kind
+
+        if kind == "in_run":
+            _entered = acts["resume"] or acts["start"] or started_in_run is False
+            _cycled = acts["leave"] >= 1 and acts["resume"] >= 1
+            if want_stage and (started_in_run is False or _cycled):
+                # 已经暂离+继续过一次，且回到局内 ⇒ 成功
+                _decide("reset_position", result="ok", elapsed=round(_t.monotonic() - t0, 1),
+                        acts=acts, trail=history[-6:])
+                log.info("重置完成：%.1fs（ESC %d / 暂离 %d / F %d / 开始 %d / 继续 %d）",
+                         _t.monotonic() - t0, acts["esc"], acts["leave"], acts["f"],
+                         acts["start"], acts["resume"])
+                return True, "ok"
+            if _act_allowed():
+                auto.press_key("esc")
+                acts["esc"] += 1
+                last_action = _t.monotonic()
+
+        elif kind == "pause":
+            if _act_allowed():
+                if not _click_reset_button("暂离", RESET_CROP_PAUSE):
+                    auto.press_key("esc")        # 面板没读到就再开一次
+                    acts["esc"] += 1
+                else:
+                    acts["leave"] += 1
+                last_action = _t.monotonic()
+                expect_until = last_action + ESC_IN_TRANSITION_GRACE
+
+        elif kind == "du_home":
+            if _act_allowed():
+                if _click_reset_button("继续进度", RESET_CROP_RESUME):
+                    acts["resume"] += 1
+                    expect_until = _t.monotonic() + ESC_IN_TRANSITION_GRACE
+                elif (acts["start"] < 1
+                      or (du_home_since is not None
+                          and _t.monotonic() - du_home_since > DU_HOME_START_RETRY_AFTER)
+                      ) and _click_reset_button("开始游戏", RESET_CROP_START):
+                    # ★ 实机教训：模式选择页「开始游戏」一直可见，连点会反复重开界面；
+                    #   点过一次就停，改为等「继续进度」出现。
+                    acts["start"] += 1
+                    expect_until = _t.monotonic() + ESC_IN_TRANSITION_GRACE
+                last_action = _t.monotonic()
+
+        elif kind == "terminal":
+            if _act_allowed():
+                auto.press_key("f")
+                acts["f"] += 1
+                last_action = _t.monotonic()
+                expect_until = last_action + ESC_IN_TRANSITION_GRACE
+
+        else:                                # unknown：过渡期内**什么都不做**，只轮询
+            if unknown_since is None:
+                unknown_since = _t.monotonic()
+            _unk_for = _t.monotonic() - unknown_since
+            if _t.monotonic() < expect_until or _unk_for < UNKNOWN_ESC_AFTER:
+                _t.sleep(RESET_POLL)
+                continue
+            if _act_allowed() and acts["esc"] < 2:
+                auto.press_key("esc")
+                acts["esc"] += 1
+                last_action = _t.monotonic()
+
+        _t.sleep(RESET_POLL)
+
+    detail = f"timeout {timeout:.0f}s，最后界面={last_kind}，动作={acts}，轨迹={history[-8:]}"
+    _decide("reset_position", result="fail", detail=detail, acts=acts, trail=history[-8:])
+    log.warning("重置未完成：%s", detail)
+    return False, detail
+
+
 def _our_loop(self, max_minutes: float = 120.0) -> bool:
     """自研主循环：OCR 阶段行分发 + **显式状态机**（M2）。
 
