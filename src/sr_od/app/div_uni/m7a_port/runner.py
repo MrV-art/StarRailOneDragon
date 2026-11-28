@@ -242,7 +242,13 @@ def _our_re_enter(self, timeout: float = 120.0) -> bool:
     if not self.wait_stage_after_continue():
         raise RuntimeError("重新进入关卡失败")
     log.info("重新进入关卡完成，用时 %.0fs", time.monotonic() - started)
-    return self.has_stage_changed()
+    # ★ 2026-11-28 08:2x 实机 bug：原来返回 ``has_stage_changed()``，而"重置位置"重进的
+    #   是**同一阶段**（3/13 奖励区），阶段没变 ⇒ 被判成失败，调用方直接放弃策略。
+    #   正确判据是"阶段行存在"（= 已经在局内），不是"变了"。
+    if not _stage_text():
+        log.warning("重进后仍未读到阶段行")
+        return False
+    return True
 
 
 # ---------------------------------------------------------------- 感知/动作
