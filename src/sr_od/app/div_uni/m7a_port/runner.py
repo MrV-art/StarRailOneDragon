@@ -1098,23 +1098,49 @@ def _door_box(du):
 def _f_prompt() -> bool:
     """画面中下方是否出现 **F 交互提示**。
 
-    ★ 2026-11-25 08:5x 由 M1 回归集抓到的**真 bug**：
-      上游自带的 ``f.png``（16×23）在**这台机器/这个游戏版本**上，即使 F 提示就在画面里，
-      经 compat 的匹配路径也只有 **0.888**（阈值 0.9）⇒ ``_f_prompt()`` **永远返回 False**。
-      也就是说 11-24 一整天"明明有 F 提示却不按"，根因在这里（之前靠 ``_door_icon``
-      或盲按才偶尔进去）。
-
-      实测（tools/dbg/fixtures，9 帧，同一裁剪）：
-        旧模板  f.png     正例 0.888 ✗ / 负例 ≤ 0.329
-        新模板  f_4k.png  正例 **0.984 ✓** / 负例 ≤ 0.367   ← 从 4K 归一化真帧重切
-
-      为避免"新模板在 1080p 是否也适用"这个未验证假设，这里**两个模板取或**：
-      任一命中即算看到提示（多花一次模板匹配，约 10ms，代价可忽略）。
+    ★ 2026-11-28 21:2x（作者定的 ×2 规则）：**按帧宽选模板并缩放**，不再固定用 1080 模板。
+      · 4K 帧  ⇒ `assets/m7a/images/du_4k/f_4k.png`（74×74，从 4K 真帧按 M7A (1078,595,37,37)×2 切出）
+      · 1080 帧 ⇒ 旧模板 `f.png` / `f_4k.png`（历史回归用）
+      搜索范围收窄到 M7A 的 `f_wide_box`（×scale），比全屏匹配快一个数量级。
+      实测分离度：4K 模板自匹配 1.0000，无提示帧最高 0.4542 ⇒ 阈值 0.75。
     """
+    import cv2
+    import numpy as np
+
+    from pathlib import Path
+
+    from sr_od.app.div_uni.m7a_port import scaled_params as SP
+
+    frame = _frame_grab()
+    if frame is None:
+        return False
+    fw = frame.shape[1]
+    fh = frame.shape[0]
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    x1, y1, w1, h1 = SP.crop_px("f_wide_box")
+    roi = gray[int(y1 * fh):int((y1 + h1) * fh), int(x1 * fw):int((x1 + w1) * fw)]
+    if roi.size == 0:
+        return False
+
+    best = 0.0
+    # 4K 原生模板：在 4K 帧上按 1.0 用；帧更小时按比例缩小
+    tpl_path = Path(__file__).resolve().parents[5] / "assets" / "m7a" / "images" / "du_4k" / "f_4k.png"
+    tpl = cv2.imread(str(tpl_path), cv2.IMREAD_GRAYSCALE) if tpl_path.is_file() else None
+    if tpl is not None:
+        k = fw / 3840.0
+        side = max(8, int(round(74 * k)))
+        t = cv2.resize(tpl, (side, side), interpolation=cv2.INTER_AREA)
+        if t.shape[0] < roi.shape[0] and t.shape[1] < roi.shape[1]:
+            res = cv2.matchTemplate(roi, t, cv2.TM_CCOEFF_NORMED)
+            best = max(best, float(res.max()))
+    if best >= 0.75:
+        return True
+
+    # 兼容旧通路（1080 的 f.png / f_4k 归一化模板）
     from sr_od.app.div_uni.m7a_compat import auto
 
-    for tpl in (DOOR_F_TEMPLATE, DOOR_F_TEMPLATE_ALT):
-        if tpl and auto.find_element(tpl, "image", 0.9, crop=DOOR_F_CROP) is not None:
+    for tpl2 in (DOOR_F_TEMPLATE, DOOR_F_TEMPLATE_ALT):
+        if tpl2 and auto.find_element(tpl2, "image", 0.9, crop=SP.crop_px("f_icon_box")) is not None:
             return True
     return False
 
