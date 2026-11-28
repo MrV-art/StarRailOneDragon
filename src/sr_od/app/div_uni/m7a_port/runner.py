@@ -2174,6 +2174,15 @@ def _our_battle_stage(self):
                 return
             before = _stage_text() or before
 
+    # ①.55 ★ 2026-11-28 18:5x（照 M7A `forward_until` 的第一性原理）：
+    #      **先直走 + 一见 F 提示就按**，而不是先去"找门"。
+    #      M7A 全程不做门的视觉识别：按住 W 一路走，`check_f(check_text=0)` 出现任何提示就按，
+    #      所以它从不关心"门在画面哪个位置"。实机 4/13 首领区正是这种情况：门就在出生点正前方
+    #      5~10 米，而眼睛法在 10 米外检不到门（眼睛只有几像素）⇒ 先扫门必然白转 8 个方向。
+    if _walk_until_f_or_stage(self, max_seconds=10.0):
+        log.info("直走 + 见 F 就按 ⇒ 已过区（M7A forward_until 路线）")
+        return
+
     # ①.5 **没有敌人时先找出口**（2026-11-26 02:5x 实机：这轮没敌人 ⇒ 直接进网格巡逻，
     #      而巡逻里的"补走 + 长距扫场"会先撞墙 100 秒。出口判据应该优先。）
     if _find_random_door(self):
