@@ -1369,6 +1369,19 @@ def _any_door_box(self):
             box = None
         if box is not None:
             return box
+    # ★ 2026-11-28 16:3x 实机：帧 000008 里**门就在正前方**（肉眼清清楚楚），
+    #   但 visual/color 都返回 None，只有 YOLO 的 event∪door 候选检出了它
+    #   ((948,306)-(1072,482))。所以候选必须作为第三条判据。
+    try:
+        cands = _interact_candidates(self) or []
+    except Exception:                        # noqa: BLE001
+        cands = []
+    if cands:
+        best = max(cands, key=lambda b: (b[1][0] - b[0][0]) * (b[1][1] - b[0][1]))
+        w = best[1][0] - best[0][0]
+        h = best[1][1] - best[0][1]
+        if w >= 40 and h >= 60:              # 尺寸合理（排除图标/文字）
+            return best
     try:
         return _door_box(self)
     except Exception:                        # noqa: BLE001
@@ -2548,7 +2561,7 @@ def _find_random_door(self, max_turns: int = 8, deg: float = 45.0) -> bool:
     # ★ 2026-11-26 02:4x 实机修正：视觉匹配原来只在**当前朝向**试一次，
     #   而门常在侧后方 ⇒ 必须**每个方向都试视觉**，再看 F 标签（近处兜底）。
     for i in range(max_turns):
-        box = _find_random_door_visual()
+        box = _any_door_box(self)
         if box is not None:
             log.info("第 %d/%d 个方向**视觉**命中随意门 ⇒ 转身走过去（F 标签为闸门）",
                      i + 1, max_turns)

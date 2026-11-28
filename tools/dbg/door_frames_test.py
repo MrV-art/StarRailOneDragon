@@ -1,0 +1,97 @@
+"""门候选检测的**实机真值**回归（用 2026-11-28 16:19 那一轮的录像帧）。
+
+由来
+----
+那一轮 4/13 首领区跑了 420 秒没出门（`DOOR_NOT_FOUND`）。事后逐帧看录像才发现：
+**出门就在出生点正前方**（帧 000008 / 000068，粉门+两只白眼，清清楚楚），
+而 `_find_random_door` 用的 visual/color 两个检测器在 000008 上**都返回 None**，
+只有 YOLO 的 `event∪door` 候选检出了它：`((948,306),(1072,482))`。
+
+⇒ 判据链必须包含 YOLO 候选（`_any_door_box` 已修）。本测试把这条钉死：
+门可见的帧必须给出框，没门的帧不许凭空给框。
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:                        # noqa: BLE001
+        pass
+
+HERE = Path(__file__).resolve().parent
+PROJECT = HERE.parents[1]
+sys.path.insert(0, str(PROJECT / "src"))
+
+FRAMES = PROJECT / "debug" / "sessions" / "20261128-161939-r30zengage2" / "frames"
+
+#: 帧号 → 期望（True=必须检出，False=不应检出）
+TRUTH = {
+    "000008": True,      # 门在正前方（visual/color 都漏，只有 YOLO 候选命中）
+    "000068": True,
+    "000138": False,     # 已转向别处（只有栏杆/花坛）
+    "000204": False,
+    "000340": False,
+}
+
+FAILS: list[str] = []
+
+
+def check(cond: bool, msg: str) -> None:
+    print(f"  [{'OK' if cond else 'FAIL'}]   {msg}")
+    if not cond:
+        FAILS.append(msg)
+
+
+class _Dummy:
+    def detect_events(self):
+        return []
+
+
+def main() -> int:
+    import cv2
+    import numpy as np
+    from PIL import Image
+
+    from sr_od.app.div_uni.m7a_compat import auto
+    from sr_od.app.div_uni.m7a_port import runner as R
+
+    print("=" * 70)
+    print("门候选检测 · 实机真值回归（r30 那一轮的录像帧）")
+    print("=" * 70)
+
+    if not FRAMES.is_dir():
+        print(f"  ✗ 缺录像目录 {FRAMES}")
+        return 2
+
+    for stem, want in sorted(TRUTH.items()):
+        f = FRAMES / f"{stem}.jpg"
+        if not f.is_file():
+            print(f"  ⚠ 缺帧 {f.name}，跳过")
+            continue
+        bgr = cv2.imdecode(np.frombuffer(f.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+        auto._set_screenshot_for_test(
+            Image.fromarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)), pos=(0, 0))
+        try:
+            box = R._any_door_box(_Dummy())
+        except Exception as exc:             # noqa: BLE001
+            check(False, f"帧{stem}: _any_door_box 异常 {type(exc).__name__}: {exc}")
+            continue
+        if want:
+            check(box is not None, f"帧{stem}: 门可见 ⇒ 必须检出（实得 {box}）")
+        else:
+            check(box is None, f"帧{stem}: 无门 ⇒ 不应检出（实得 {box}）")
+
+    print("\n" + "=" * 70)
+    if FAILS:
+        print(f"结果：FAIL（{len(FAILS)} 项）")
+        return 1
+    print("结果：PASS（门可见必检出、无门不误报）")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
