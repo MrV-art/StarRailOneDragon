@@ -1141,7 +1141,7 @@ def _observe_for_advance(self) -> dict:
     }
 
 
-def _choose_advance_action(obs: dict, blocked: int) -> str:
+def _choose_advance_action(obs: dict, blocked: int, no_door: int = 0) -> str:
     """**策略表**：看局面只选一个动作。优先级即"离目标最近的先做"。
 
     优先级（也是本项目的教训顺序）：
@@ -1160,7 +1160,14 @@ def _choose_advance_action(obs: dict, blocked: int) -> str:
         if obs.get("door_w", 0) < DOOR_PROMPT_MIN_W:
             return "jiggle" if blocked >= 2 else "approach"
         return "wait_f"
-    return "jiggle" if blocked >= 2 else "walk"
+    if blocked >= 2:
+        return "jiggle"
+    # ★ 2026-11-28 19:4x（作者："初始角度确实是偏的"⇒"还是得找门啊"）：
+    #   看不到门时**不要盲走**：先每 3 次观测转 20° 扫一圈找门，其余时候小幅直走探索。
+    #   两者交替 = 既能扫到侧后方的门，又不至于原地打转。
+    if no_door % 3 == 0:
+        return "scan"
+    return "walk"
 
 
 def _advance_stage_loop(self, max_seconds: float = 150.0, tag: str = "advance") -> bool:
@@ -1187,6 +1194,7 @@ def _advance_stage_loop(self, max_seconds: float = 150.0, tag: str = "advance") 
     t0 = _t.monotonic()
     k0 = _stage_key()
     blocked = 0
+    no_door = 0
     no_progress = 0
     resets = 0
     rounds = 0
@@ -1197,7 +1205,11 @@ def _advance_stage_loop(self, max_seconds: float = 150.0, tag: str = "advance") 
         if k0 is not None and k != k0:
             _decide(f"{tag}_loop", phase="passed", rounds=rounds)
             return True
-        action = _choose_advance_action(obs, blocked)
+        if obs.get("door") is not None:
+            no_door = 0
+        else:
+            no_door += 1
+        action = _choose_advance_action(obs, blocked, no_door)
         moved = None
         try:
             if action == "dismiss":
@@ -1210,7 +1222,10 @@ def _advance_stage_loop(self, max_seconds: float = 150.0, tag: str = "advance") 
             elif action == "wait_f":
                 _t.sleep(0.8)                # 站住等提示（不做多余动作）
             elif action == "walk":
-                moved = _walk_checked(0.6, sprint=True)
+                moved = _walk_checked(0.6, sprint=False)   # 不冲刺：避免从门边滑过
+            elif action == "scan":
+                _turn_camera(20.0 / 120.0)                 # 转 20° 扫视找门
+                moved = None
             else:                            # jiggle
                 _unstick_jiggle()
                 moved = True
