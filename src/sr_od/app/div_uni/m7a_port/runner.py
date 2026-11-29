@@ -3863,9 +3863,11 @@ def _click_first_event_option() -> bool:
     y, x, txt = cands[0]
     # ★ 2026-11-29 10:4x（作者指出鼠标位置不对）：OCR 坐标是 **1920 归一化空间**，
     #   而点击要传给控制器的原生坐标 ⇒ 必须 ×(帧宽/1920)。r56 实测点到了画面左下空白处。
+    # ★ 2026-11-29 10:5x（作者：OCR 还是 1080，应该改）：
+    #   `_frame_grab()` 返回的是**归一化 1080 帧**（宽 1920 ⇒ 上一步算出 ×1.00，等于没换算），
+    #   而点击要原生坐标 ⇒ 系数必须取**窗口/原生的比例** `_native_scale()`（4K 下 = 2.0）。
     try:
-        _fr = _frame_grab()
-        _k = (_fr.shape[1] / 1920.0) if _fr is not None else 1.0
+        _k = _native_scale() or 1.0
     except Exception:                        # noqa: BLE001
         _k = 1.0
     x = int(round(x * _k))
