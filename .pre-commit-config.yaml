@@ -56,3 +56,13 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+
+      # ⑦ 调用参数审计（作者 2026-11-29："怕你改一个错出好几个错"）
+      #    抓 r90 那类"定义收 2 个参数、调用只给 1 个"的签名错配：
+      #    TypeError 被 except 吞掉后表现为"永远走异常分支"（如门在正中却一直报未收敛）。
+      - id: call-arity
+        name: 调用参数审计（签名 vs 调用）
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/call_arity_test.py
+        language: system
+        pass_filenames: false
+        always_run: true
