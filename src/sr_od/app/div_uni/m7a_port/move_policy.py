@@ -125,10 +125,12 @@ TURN_POLICY: dict[str, dict] = {
         TURN_FINE: True, TURN_SEARCH: False,
         "note": "门已可见 ⇒ 只微调居中，不许转大圈把门甩出视野",
     },
-    # 脱困/后退时的转身（180° 掉头）—— 只在门/事件路径用
+    # 脱困：**只允许微调**（作者 2026-11-29 裁定）
+    #   「只适用于中间有障碍物挡住一下这种情况脱困，不管掉头这种，还不如直接重置」
+    #   ⇒ 掉头 180°（SEARCH 级）一律不许；被挡/脱不开就 _reset_position_closed 重来。
     "retreat_turn": {
-        TURN_FINE: True, TURN_SEARCH: True,
-        "note": "被挡/后退时掉头，最多 3 次（作者：脱困 3 次）",
+        TURN_FINE: True, TURN_SEARCH: False,
+        "note": "只用于被小障碍挡一下的微调脱困；掉头 180° 不许，宁可重置位置",
     },
     # 读区域类型时的 ±20° 探测（为了看清左上区域名，会转回来）
     "area_probe": {

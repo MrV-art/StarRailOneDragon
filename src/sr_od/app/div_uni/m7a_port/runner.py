@@ -4978,12 +4978,17 @@ def _retreat_to_entrance(self, attempts: int = 3, walk_seconds: float = 8.0) -> 
       差分宇宙的区域出口通常就在入口方向（进区时是背对入口往里走）。
     """
     for i in range(attempts):
-        log.info("脱困 %d/%d：转身 180° 沿入口方向前进 %.0f 秒", i + 1, attempts, walk_seconds)
-        _turn_ctx("retreat_turn", "search", 1.45)
-        time.sleep(0.3)
-        if _walk_until_f_or_stage(self, max_seconds=walk_seconds):
-            log.info("脱困成功：前进途中命中了 F 或阶段变化")
+        # ★ 2026-11-29 21:0x（作者裁定 A）：**不再掉头**。
+        #   「脱困只适用于中间有障碍物挡住一下这种情况；掉头这种，还不如直接重置」
+        log.info("脱困 %d/%d：被挡 ⇒ 直接重置位置（不再掉头 180°）", i + 1, attempts)
+        try:
+            _reset_position_closed(timeout=90.0)
+        except Exception as exc:             # noqa: BLE001
+            log.warning("脱困：重置位置异常 %s: %s", type(exc).__name__, exc)
+        if _stage_key() is not None:
+            log.info("脱困：重置后已回到局内")
             return True
+        return False
         # 偏 35° 再试，避免每次都撞同一面墙
         _turn_ctx("retreat_turn", "fine", 0.24 if i % 2 == 0 else -0.24)
         time.sleep(0.2)
@@ -5782,8 +5787,12 @@ def _back_off_door(self, seconds: float = 4.0) -> bool:
       门签名 (755,600,820) 几分钟不变、扫场全在"受阻"，因为每次扫场又把它对准那扇门。
       只转 120° 仍会在门附近打转；必须转身 + 走开，物理上离开那块地方。
     """
-    log.info("转身离开 %r（约 180° + 走 %.0f 秒）", "装饰门", seconds)
-    _turn_ctx("retreat_turn", "search", 1.45)
+    # ★ 2026-11-29 21:0x（作者裁定 A）：贴着装饰门**不掉头**，直接重置位置。
+    log.info("贴着装饰门 ⇒ 直接重置位置（不再掉头 180°）")
+    try:
+        _reset_position_closed(timeout=90.0)
+    except Exception as exc:                 # noqa: BLE001
+        log.warning("装饰门脱困：重置异常 %s: %s", type(exc).__name__, exc)
     time.sleep(0.3)
     # ★ 2026-11-28 18:0x（审计 ① 项）：原来"走完就算走开了"，没有任何验证。
     #   实测存在"转身后仍贴门、几秒后又被扫场对准同一扇门"的情形 ⇒ 必须验"真的动了"。
