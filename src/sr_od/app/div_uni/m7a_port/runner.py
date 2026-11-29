@@ -2900,6 +2900,11 @@ def _orientation_reload(self) -> bool:
         return False
 
 
+#: ⚠️ 临时开关（作者 2026-11-29 11:4x 要求先屏蔽攻击以验证逻辑）。
+#: False = **不点左键平A**（只走位/只观察）；要恢复攻击改成 True。
+ATTACK_ENABLED = False
+
+
 def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
     """照 M7A 开怪：直走找「Z」→ 再贴近 1.5 秒 → 左键平 A 两下。
 
@@ -2944,6 +2949,10 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
                 continue
             log.info("开怪：Z=%s 名牌=%s ⇒ 平 A 两次（第 %d 轮）", saw_z, _see_enemy(), round_i + 1)
             _decide("engage", z=saw_z, round=round_i + 1)
+            if not ATTACK_ENABLED:
+                log.info("⚠ ATTACK_ENABLED=False ⇒ 跳过平A（验证逻辑模式）")
+                _decide("engage", z=saw_z, round=round_i + 1, attack="skipped")
+                continue
             # 左键平 A（先把光标挪到画面中部，避免点到 UI）
             for _ in range(5):
                 auto.mouse_move(960, 540)
