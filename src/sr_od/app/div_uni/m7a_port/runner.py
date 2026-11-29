@@ -3431,8 +3431,15 @@ def _our_battle_stage(self):
 
     # ★★ 2026-11-28 15:5x **M7A 的开怪方式**：不看怪物，直接"直走找 Z + 平 A×2"。
     #   原来的 enemy.png 顶部名牌判据保留在后面做兜底。
+    # ★ 2026-11-29 14:3x（作者：首领区只有一个怪，就是首领，打完就可以去开门）：
+    #   打完首领后状态机会**再次**进入战斗区分支，原来会重新"找怪 6 轮"（约 50 秒空转），
+    #   表现出来就是"清完场还在乱走"。现在用 _cleared_area 记住已清场的区域，直接找门。
+    _cleared = getattr(self, "_cleared_area", None) == str(_stage_key())
+    if _cleared:
+        log.info("本区域已清场（首领已击败）⇒ 直接找门，不再开怪")
+        _decide("battle_stage", phase="cleared_skip_engage")
     try:
-        if _battle_engage_by_z(self):
+        if (not _cleared) and _battle_engage_by_z(self):
             _done = _wait_battle_end(self)
             _dismiss_panels(self, max_seconds=25.0)
             if not _done:

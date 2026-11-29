@@ -64,7 +64,10 @@ def _mutate(src: str, kind: str) -> str | None:
 
     if kind == "order_reversed":
         # 交换：把 _walk_f_gated 的调用移到 _battle_engage_by_z 之前
-        m1 = src.find("    try:\n        if _battle_engage_by_z(self):")
+        # 锚点随代码演进：现在开怪调用前多了 `_cleared` 判断
+        m1 = src.find("        if (not _cleared) and _battle_engage_by_z(self):")
+        if m1 < 0:
+            m1 = src.find("        if _battle_engage_by_z(self):")
         m2 = src.find("    try:\n        if _walk_f_gated(")
         if m1 < 0 or m2 < 0 or m1 > m2:
             return None
