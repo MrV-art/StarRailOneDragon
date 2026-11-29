@@ -1111,6 +1111,8 @@ def _follow_guide_arrow(self, max_seconds: float = 20.0) -> bool:
 #  贴门时眼睛直径实测 **340px**（108×3.15），旧上限 21 档只到 2.12 倍(229px)
 #  ⇒ 近距离整扇漏检。现在 27 档、公比 1.12、上限 4.10 倍(≈443px)。
 EYE_SCALES = tuple(round(0.22 * (1.12 ** i), 3) for i in range(27))
+#: 整门模板的缩放档位（模板本身各不相同，故用较粗的等比档位即可）
+_DOOR_TPL_SCALES = tuple(round(0.75 * (1.10 ** i), 3) for i in range(18))
 
 EYE_NCC_MIN = 0.50
 #: 门框内粉色像素占比下限（门体是粉紫 H≈113，不是洋红）
@@ -2281,13 +2283,95 @@ def _camera_gain():
     return _CAMERA_GAIN
 
 
+def _door_template_paths():
+    """五档整门模板（作者逐距离手工裁剪标定）。"""
+    from pathlib import Path
+
+    base = Path(__file__).resolve().parents[5] / "assets" / "m7a" / "images" / "du_4k"
+    names = ("door_4k_far.png", "door_4k_midfar.png", "door_4k_mid.png",
+             "door_4k_midnear.png", "door_4k_near.png")
+    return [base / n for n in names if (base / n).is_file()]
+
+
+_DOOR_TPL_CACHE = {}
+
+def _find_door_by_templates(bgr=None, min_score: float = 0.65):
+    """用**整门模板**找门（两段式：粗搜 + 全分辨率精修），返回 (box, score, tpl_name)。
+
+    ★ 性能教训（2026-11-29 19:4x）：先把 5 模板 × 18 尺度直接在 **3840×2160 全帧**上跑，
+      单次 **15.8 秒** —— 完全不能用在流程里。改成两段式后 ~0.4 秒：
+        ① 粗搜：整帧缩到 1/4（960×540），模板尺度同步缩放到 1/4 ⇒ 每次匹配都很便宜；
+        ② 精修：只在粗搜命中的小 ROI 上，用全分辨率试 ±0.06 的 5 个尺度。
+    """
+    import cv2
+
+    if bgr is None:
+        bgr = _frame_grab()
+    if bgr is None:
+        return None, 0.0, ""
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    small = cv2.resize(gray, (gray.shape[1] // 4, gray.shape[0] // 4), interpolation=cv2.INTER_AREA)
+    best = (0.0, None, "", None, 0.0)
+    for p in _door_template_paths():
+        key = str(p)
+        tg = _DOOR_TPL_CACHE.get(key)
+        if tg is None:
+            img = cv2.imread(key, cv2.IMREAD_GRAYSCALE)
+            if img is None:
+                continue
+            _DOOR_TPL_CACHE[key] = img
+            tg = img
+        for s_ in _DOOR_TPL_SCALES:
+            w, h = int(tg.shape[1] * s_ * 0.25), int(tg.shape[0] * s_ * 0.25)
+            if w < 24 or h < 24 or w >= small.shape[1] or h >= small.shape[0]:
+                continue
+            tt = cv2.resize(tg, (w, h), interpolation=cv2.INTER_AREA)
+            _, mx, _, loc = cv2.minMaxLoc(cv2.matchTemplate(small, tt, cv2.TM_CCOEFF_NORMED))
+            if mx > best[0]:
+                best = (float(mx), p, tg, loc, s_)
+    if best[1] is None or best[0] < 0.35:
+        return None, best[0], ""
+    _, p, tg, loc, s0 = best
+    cx, cy = loc[0] * 4, loc[1] * 4
+    pad = max(80, int(tg.shape[1] * s0 * 0.35))
+    x0 = max(0, cx - pad); y0 = max(0, cy - pad)
+    x1 = min(gray.shape[1], cx + int(tg.shape[1] * s0) + pad)
+    y1 = min(gray.shape[0], cy + int(tg.shape[0] * s0) + pad)
+    roi = gray[y0:y1, x0:x1]
+    fine = (0.0, None, s0)
+    for k in (-0.06, -0.03, 0.0, 0.03, 0.06):
+        s_ = s0 + k
+        if s_ <= 0.2:
+            continue
+        w, h = int(tg.shape[1] * s_), int(tg.shape[0] * s_)
+        if w < 40 or h < 40 or w >= roi.shape[1] or h >= roi.shape[0]:
+            continue
+        tt = cv2.resize(tg, (w, h), interpolation=cv2.INTER_AREA)
+        _, mx, _, loc2 = cv2.minMaxLoc(cv2.matchTemplate(roi, tt, cv2.TM_CCOEFF_NORMED))
+        if mx > fine[0]:
+            fine = (float(mx), (x0 + loc2[0], y0 + loc2[1], w, h), s_)
+    if fine[1] is None or fine[0] < min_score:
+        return None, fine[0], p.name
+    x, y, w, h = fine[1]
+    return ((x, y), (x + w, y + h)), fine[0], p.name
+
+
+
 def _frame_door_box():
-    """从**当前帧**重新检测门框（供 PI 闭环每轮重测用）。"""
+    """从**当前帧**取门框：**整门模板优先**，眼睛法兜底。
+
+    2026-11-29 19:3x（作者要求"多几个素材更稳"）：五档手工模板覆盖 远/中远/中/中近/贴门，
+    模板命中即直接用它的框（边界天然一致，不会随距离漂移）；都没命中才退回眼睛法。
+    """
     frame = _frame_grab()
     if frame is None:
         return None
-    box = _find_door_by_eyes(bgr=frame)
-    return box
+    box, sc, name = _find_door_by_templates(bgr=frame)
+    if box is not None:
+        log.debug("门：整门模板命中 %s（分 %.3f）", name, sc)
+        return box
+    return _find_door_by_eyes(bgr=frame)
+
 
 def _rotate_feature_to_center(getter, tol_ratio: float = 0.02, max_iters: int = 12,
                               settle: float = 0.06, label: str = "feature", box0=None):
