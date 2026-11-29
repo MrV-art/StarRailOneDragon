@@ -3930,132 +3930,33 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS) -> bool:
     return _terminal("BLOCKED", False)
 
 
-
 def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> bool:
-    """过区：**系统搜门**（原地转一圈 → 前压换位置 → 再转），找到就走进去。
+    """过区：**统一走 I7 过门链**（作者 2026-11-29 裁定 A）。
 
-    01:14 离线问诊结论（tools/m7a_oracle.py）：卡住那帧 M7A 自己也判"没门"
-    （door 0.53 / YOLO door None），所以这里要的不是更聪明的判据，而是**有组织地搜索**。
+    ★ 原来这里是一串 5 层旧兜底（逐扇排除 5×7s → 闭环绕向 18s → 直走+重进 3×12s
+      → 对准区域标签 → 盲走 20s），r100 实测在"奖励区、门只有背面"时原地空转 91 秒。
+      作者口径：「找不到门的正面就应该直接去重置位置」。
+      现在只调 `_exit_door_strict()`：判门 → SEARCH 2 圈 → FINE 居中 → 走近 → F
+      → 面板链 → 验阶段；失败自己重置 1 次，仍不行返回 BLOCKED。
     """
-
-    # ★★★ 2026-11-29 14:5x（作者口径：清场后最多转一圈就有门，找不到就重置位置）：
-    #   首领区清场后只走"转一圈 → 按 F → 重置位置"这条路，**不放任漫游**（会卡角落）。
-    if _is_area_cleared(_cleared_key_of(_stage_key())):
-        if _exit_door_strict():
-            return True
-        log.warning("清场后严格找门失败 ⇒ 本区不漫游，上报 blocked")
+    res = _exit_door_strict()
+    if res == "EXIT_PASSED":
+        log.info("过门链成功：已过区")
+        return True
+    if res == "ENEMY_SEEN":
+        log.info("过门链终态=ENEMY_SEEN ⇒ 交回上层开怪")
+        _decide("advance_after_battle", result="enemy_seen")
         return False
-
-    # ★★★ 2026-11-28 08:2x 先**逐扇排除候选门**（装饰门不出 F；真门 3 米内必出 F）
-    try:
-        if _try_exit_candidates(self, max_candidates=5, per_try=7.0):
-            log.info("逐扇排除候选门 ⇒ 已过区")
-            return True
-    except Exception as exc:                 # noqa: BLE001
-        log.warning("exit_candidates 异常：%s: %s", type(exc).__name__, exc)
-
-    # ★★★ 2026-11-28 07:5x 若**看得到门**，先闭环绕向（M7A 的 aim+bias）；
-    #      朝正前方直走在"门在侧方"时会从门边走过（实机帧 000009→000013 已证）。
-    try:
-        if _any_door_box(self) is not None:
-            log.info("战后看到门 ⇒ 先闭环绕向（边转边走，F 提示为闸门）")
-            if _steer_until_f(self, max_seconds=18.0):
-                return True
-    except Exception as exc:                 # noqa: BLE001
-        log.warning("战后闭环绕向异常：%s: %s", type(exc).__name__, exc)
-
-    # ★★★ 2026-11-28 04:1x 由实机录像标定出的**最忠实的 M7A 过区方式**：直走 + F 轮询，
-    #      走不到就重置位置（重进后角色面向出口）。比任何"找门/认标签"都简单可靠，放最前。
-    try:
-        if _exit_by_walk_and_reenter(self, tries=3, walk_seconds=12.0):
-            log.info("照 M7A 方式（直走+重置位置）已过区")
-            return True
-    except Exception as exc:                 # noqa: BLE001
-        log.warning("exit_by_walk_and_reenter 异常：%s: %s", type(exc).__name__, exc)
-
-    # ★★ 2026-11-27 22:5x **M7A 的正解**（3rdparty/Auto_Simulated_Universe/diver.py::portal_opening_days）：
-    #   它根本不"找门"——而是 OCR 世界里「XX（区域）」的**悬浮标签**，把标签中心对准屏幕中心
-    #   （|bias|<=50px），再按住 W 一路走过去，途中轮询 F 提示进门。这才是第一性做法。
-    try:
-        if _pass_portal(self, desired=None, tries=2):
-            log.info("按 M7A 方式（对准区域标签走过去）已过区")
-            return True
-    except Exception as exc:                 # noqa: BLE001
-        log.warning("pass_portal 异常：%s: %s", type(exc).__name__, exc)
-
-    # ★ 2026-11-26 03:0x：出口是粉色「随意门」，门前 F 标签直接写「随意门」。
-    #   比"补走 + 长距扫场撞墙"高效得多，所以放在最前面。
-    try:
-        if _find_random_door(self):
-            log.info("已进入随意门 ⇒ 交给主循环处理「选择下一站」")
-            return True
-        # 环视没找到 ⇒ 逐个门候选"走过去 + 标签确认"
-        # 2026-11-29 11:4x: 门只有一扇且必在前方, 不再逐个试候选/拉黑, 改为直走+只按白名单F (M7A 做法)
-        if WALK_F_BLIND_FALLBACK and _walk_f_gated(20.0):
-            log.info("门候选尝试成功 ⇒ 交给主循环处理「选择下一站」")
-            return True
-    except Exception as exc:                 # noqa: BLE001
-        log.warning("找随意门/门候选异常：%s: %s", type(exc).__name__, exc)
-
-    key0 = _stage_key()
-
-    def advanced() -> bool:
-        k = _stage_key()
-        return k is not None and key0 is not None and k != key0
-
-    def door_visible() -> bool:
-        return _door_box(self) is not None
-
-    # ★ 2026-11-24 13:00 实机：战斗区清完后门只在视野里闪一下就跟丢，
-    #   3 个位置×8 方向都找不到；而这类区域的门通常在走廊尽头 ⇒ 先沿当前朝向前压 20 秒。
-    if advanced():
-        return True
-    # 2026-11-29 12:3x 审查发现6：这段"20 秒盲走找门"就是作者要求去掉的兜底，
-    #   原来只是把上一处调用点改成 `and False`，这里原样还在 ⇒ 一并删除，交给上层判定。
-    log.info("没找到门 ⇒ 不再盲走兜底（WALK_F_BLIND_FALLBACK=False），上报上层")
-    _decide("find_door", result="no_candidate")
-    if advanced():
-        log.info("前压后阶段已变：%r → %r", before, _stage_text())
-        return True
-
-    for pos in range(3):
-        for step in range(8):
-            if advanced():
-                log.info("阶段已推进：%r → %r", before, _stage_text())
-                return True
-            # ★ 2026-11-24 23:42：这里原来只看"有门框"就冲过去，结果被**场景装饰门**
-            #   骗了无数次（角色站到门上也没有 F 提示）。真出口必须同时有 F 提示或门图标。
-            if door_visible() and (_f_prompt() or _door_icon()):
-                log.info("位置%d 第%d步看到门（有 F/门图标）⇒ 对齐并走进去", pos + 1, step + 1)
-                if _walk_into_door(self, before):
-                    return True
-                deadline = time.monotonic() + max_wait
-                while time.monotonic() < deadline:
-                    if advanced():
-                        return True
-                    time.sleep(1.0)
-            _turn_ctx("after_battle_find_door", "search", 0.18)                 # 约 30°；8 步≈一圈
-            time.sleep(0.2)
-        if advanced():
-            return True
-        log.info("位置%d 整圈没找到门 ⇒ 前压换位置（%d/3）", pos + 1, pos + 1)
-        _walk(8.0, sprint=True, stop_on_enemy=False)
-        if advanced():
-            log.info("前压后阶段已变：%r → %r", before, _stage_text())
-            return True
-    return advanced()
+    log.warning("过门链终态=%s ⇒ 本区不再漫游，上报 blocked", res)
+    _decide("advance_after_battle", result=str(res))
+    return False
 
 
-# ---------------------------------------------------------------- 战斗区主流程
-# ============ M7A 的开怪方式（不识别怪物，只看底部「Z」提示）============
-#: 底部「Z」提示的匹配中心（归一化，取自 ASU diver.py:1126 的 (0.5771, 0.9546)）
-Z_CENTER = (0.5771, 0.9546)
-#: 搜索窗大小 = ASU 的 mask_z.jpg 尺寸（310x40），按 1920x1080 归一化
-Z_WINDOW = (310 / 1920, 40 / 1080)
-#: ASU 原码阈值 0.96
+
+#: 开怪用的「Z」模板与阈值（2026-11-29 从被删的旧兜底块里**恢复**：
+#  上次我用正则整段替换 `_ours_advance_after_battle` 时，把夹在两个函数之间的
+#  这两个模块级常量一起删掉了 ⇒ ruff F821。教训：按函数替换会吃掉函数之间的常量。）
 Z_THRESHOLD = 0.96
-#: ★ 2026-11-28 16:1x 实机踩坑：compat 把 `./assets/<其它>/X` 映射成 `<repo>/assets/m7a/<其它>/X`，
-#:   这里不能再多写一层 m7a（会拼成 assets/m7a/m7a/asud/… 读不到模板）。
 Z_TEMPLATE = "./assets/asud/imgs/divergent/z.jpg"
 
 
@@ -4480,7 +4381,7 @@ def _our_battle_stage(self):
         log.info("开怪：已盲走 %.0f 秒仍无名牌 ⇒ 判定本区无活怪（清场）", 20.0)
         _decide("battle_stage", phase="cleared_by_walk_budget")
         _mark_area_cleared(_cleared_key_of(_stage_key()))
-    if _exit_door_strict():
+    if _exit_door_strict() == "EXIT_PASSED":   # ★ 必须比字符串（"BLOCKED" 也 truthy）
         return
 
     # ① 兜底：当前朝向就看到敌人名牌 ⇒ 边走边打

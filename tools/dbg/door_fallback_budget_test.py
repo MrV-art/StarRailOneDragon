@@ -48,6 +48,21 @@ def _check_event_area() -> list[str]:
     return out
 
 
+def _check_truthiness() -> list[str]:
+    """R6：`_exit_door_strict()` 返回的是**字符串终态**，不许直接当真值用。
+
+    由来：它返回 "EXIT_PASSED"/"ENEMY_SEEN"/"BLOCKED"，而 `if _exit_door_strict():`
+    对 "BLOCKED" 也是真 ⇒ 把"失败上报"当成"成功过区"（2026-11-29 自查发现两处）。
+    """
+    src = (ROOT / "src" / "sr_od" / "app" / "div_uni" / "m7a_port" / "runner.py").read_text(encoding="utf-8")
+    out: list[str] = []
+    for i, ln in enumerate(src.splitlines(), 1):
+        t = ln.strip()
+        if t.startswith("if _exit_door_strict():") or t.startswith("return _exit_door_strict()"):
+            out.append(f"runner.py:{i} 把 _exit_door_strict() 当真值用（应比较 == \"EXIT_PASSED\"）")
+    return out
+
+
 def main() -> int:
     tree = ast.parse(TARGET.read_text(encoding="utf-8"))
     src = TARGET.read_text(encoding="utf-8")
@@ -59,6 +74,7 @@ def main() -> int:
     body_src = ast.get_source_segment(src, fn) or ""
     bad: list[str] = []
     bad.extend(_check_event_area())
+    bad.extend(_check_truthiness())
 
     # R1 禁止的兜底
     for name in sorted(FORBIDDEN):
