@@ -1540,8 +1540,10 @@ def _walk_f_gated(seconds: float, key0=None) -> str:
                     lab = _prompt_label() or ""
                 except Exception:            # noqa: BLE001
                     lab = ""
-                # ② 只对「随意门 / 结束 / 退出」这类按 F（马桶/游戏机/调试台不按）
-                if _should_press_f(lab) or (not lab):
+                # ② 纯白名单：只对 F_PRESS_WHITELIST 里的标签按 F。
+                #    ★ 2026-11-29 11:2x：去掉 `or (not lab)` —— 读不到标签也按 F
+                #      与白名单制冲突（宁可这轮不按，下一轮 0.2s 后再读）。
+                if _should_press_f(lab):
                     log.info("直走途中 F「%s」⇒ 立刻按 F + S0.2 + F（M7A 原文顺序）", lab or "(无标签)")
                     auto.press_key("f")                       # ③ 马上按
                     time.sleep(0.15)
