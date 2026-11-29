@@ -3096,12 +3096,15 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
             #   由上层"朝名牌走"重新定位。绝不把"空点两下"当成开怪。
             if not saw_z and not _see_enemy():
                 if _probe_enemy_by_z():
+                    # ★ 2026-11-29 11:4x 修 r64 实测 bug：探针 True 却仍然 skip=no_target
+                    #   （_decide/continue 写在 if/else 之外 ⇒ 无条件跳过）⇒ 现在 True 就置 saw_z，走攻击段
                     log.info("开怪第 %d 轮：Z 探针确认有敌人 ⇒ 继续贴近", round_i + 1)
+                    saw_z = True
                 else:
                     log.info("开怪第 %d 轮：既无 Z 也无敌人名牌、Z 探针也没反应 ⇒ 不空按，回头找怪", round_i + 1)
-                _decide("engage", z=saw_z, round=round_i + 1, skip="no_target")
-                time.sleep(0.5)
-                continue
+                    _decide("engage", z=saw_z, round=round_i + 1, skip="no_target")
+                    time.sleep(0.5)
+                    continue
             log.info("开怪：Z=%s 名牌=%s ⇒ 平 A 两次（第 %d 轮）", saw_z, _see_enemy(), round_i + 1)
             _decide("engage", z=saw_z, round=round_i + 1)
             if not ATTACK_ENABLED:
