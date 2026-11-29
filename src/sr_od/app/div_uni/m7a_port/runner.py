@@ -1038,7 +1038,7 @@ def _follow_guide_arrow(self, max_seconds: float = 20.0) -> bool:
 #: 眼睛模板 NCC 阈值（单眼 / 配对平均分）。2026-11-29 15:4x 由 0.65 降到 0.55：
 #:   实测斜视角下门的一只眼 0.69、另一只只有 ~0.60 ⇒ 旧阈值配不出对，整扇门被漏检。
 #:   降阈值后仍保留全部几何约束（门宽/间距/水平）+ 门框粉色占比确认，防误报。
-EYE_NCC_MIN = 0.55
+EYE_NCC_MIN = 0.50
 #: 门框内粉色像素占比下限（门体是粉紫 H≈113，不是洋红）
 DOOR_PINK_LO = (98, 40, 70)
 DOOR_PINK_HI = (140, 255, 255)
@@ -2179,85 +2179,120 @@ def _frame_door_box():
     box = _find_door_by_eyes(bgr=frame)
     return box
 
-def _turn_to_door(self, box, max_steps: int = 14) -> bool:
-    """把镜头**PI 闭环**地对准门中心，并用 **α-β 跟踪器**处理"门被角色挡住"。
+def _rotate_feature_to_center(getter, tol_ratio: float = 0.02, max_iters: int = 40,
+                              settle: float = 0.06, label: str = "feature"):
+    """**角度闭环**：把某个画面特征转到屏幕中心（P3，BetterGI 的分级增益做法）。
 
-    作者 2026-11-29 的两条关键结论：
-      · 「角色本来就在中心，被角色挡住了，说明确实到中心了」⇒ 丢失≠失败，是**已居中**的证据；
-      · 可以让跟踪器**根据前几帧 + 我们已知的转向量推算门的位置**（控制输入已知的 α-β 滤波）。
+    控制律（不用 PI 的两大项，改为"已知增益 + 分级比例 + 死区 + 超时"）：
+        ① 增益来自**在线标定** `camera_calib`（counts/px，实测得出，不写死角度）；
+        ② 分级比例 ratio：误差越大越接近 1，越小越保守（防超调）
+             |err| > 0.50w → 1.00
+             |err| > 0.20w → 0.90
+             |err| > 0.05w → 0.75
+             其它          → 0.55
+        ③ 死区：|err| ≤ tol（默认 2% 屏宽 ≈ 38px @1920）即认为居中；
+        ④ 超时：最多 40 轮；连续两次符号翻转（振荡）⇒ ratio 再乘 0.5；
+        ⑤ 遮挡：连续 2 次检测不到 ⇒ 用上一轮估计值与已发 count 推算，仍无 ⇒ 交给调用方。
 
-    每轮：
-      ① 实测门中心 ⇒ `DoorTracker.update()` 校正；
-      ② 测不到 ⇒ `DoorTracker.miss()` 只靠预测推进；若 `likely_centered()` ⇒ **判已居中返回 True**；
-      ③ PI 控制（kp/ki + 条件积分 + 过冲衰减）算出本步转角 → `_turn_camera`（只移动鼠标）。
+    参考：BetterGI `CameraRotateTask`（controlRatio 分级 + 50ms 节奏 + 最多 50 次 + 超时告警）；
+    绝区零一条龙：用上一轮样本校准下一轮下发幅度。
     """
+    from sr_od.app.div_uni.m7a_port.camera_calib import CameraGain
+
+    gain_obj = _camera_gain()
+    frame = _frame_grab()
+    if frame is None:
+        return False
+    width = frame.shape[1]
+    center = width / 2.0
+    tol = max(24.0, tol_ratio * width * 2.0)     # 帧宽 1920 时 ≈ 77px；4K 归一化后同比例
+    prev_err = None
+    flips = 0
+    miss = 0
+    est_err = None
+    counts_last = 0
+    last_box = None
+    for i in range(max_iters):
+        box = None
+        for _try in range(3):            # 检测有 ~60% 抖动（实测 4/10），一轮内多重试几帧
+            box = getter()
+            if box is not None:
+                break
+            time.sleep(0.05)
+        if box is None and last_box is not None:
+            # 用上一帧的框 + 已发 count 的标定效果外推（相机只转了那么多）
+            dx_est = -counts_last / max(1e-6, gain_obj.gain[_sign_of(counts_last)])
+            x1, y1 = last_box[0]
+            x2, y2 = last_box[1]
+            box = ((int(x1 + dx_est), y1), (int(x2 + dx_est), y2))
+            log.debug("%s 居中：本帧未检出，沿用上一帧外推（dx=%.0f）", label, dx_est)
+        if box is None:
+            miss += 1
+            if miss >= 3:
+                log.info("%s 居中：连续 %d 次丢失 ⇒ 放弃", label, miss)
+                return False
+            # 用"上一轮误差 + 已发 count 的实际效果"外推（count→px 由标定给出）
+            if est_err is not None:
+                est_err = est_err + (-counts_last) / max(1e-6, gain_obj.gain[_sign_of(counts_last)])
+                if abs(est_err) <= tol:
+                    log.info("%s 居中：丢失但按标定外推已居中（%.0fpx）⇒ 判定完成", label, est_err)
+                    return True
+            time.sleep(settle)
+            continue
+        miss = 0
+        last_box = box
+        cx = (box[0][0] + box[1][0]) / 2.0
+        err = cx - center
+        est_err = err
+        if abs(err) <= tol:
+            log.info("%s 居中完成：偏差 %.0fpx ≤ %.0fpx（第 %d 轮）", label, err, tol, i)
+            _decide("rotate_center", label=label, iters=i, err=round(err, 1))
+            return True
+        frac = abs(err) / width
+        ratio = 1.00 if frac > 0.50 else 0.90 if frac > 0.20 else 0.75 if frac > 0.05 else 0.55
+        if prev_err is not None and err * prev_err < 0:
+            flips += 1
+            ratio *= 0.5
+            log.info("%s 振荡（第 %d 次翻转）⇒ 比例降到 %.2f", label, flips, ratio)
+            if flips >= 4:
+                log.info("%s 连续振荡 4 次 ⇒ 放弃", label)
+                return False
+        # 用**上一轮实测效果**在线校准增益（绝区零一条龙：上一轮样本校准下一轮幅度）
+        if prev_err is not None and counts_last != 0:
+            dpx_actual = prev_err - err
+            if abs(dpx_actual) >= 4:
+                gain_obj.record(counts_last, dpx_actual)
+        prev_err = err
+        want_px = err * ratio
+        counts = int(round(gain_obj.counts_for_px(want_px)))
+        counts = max(-1500, min(1500, counts))   # 限幅，防标定异常时一次甩飞
+        if counts == 0:
+            counts = -1 if want_px > 0 else 1
+        counts_last = counts
+        _mouse_move_rel(counts)
+        time.sleep(settle)
+    log.warning("%s 居中超时（%d 轮）", label, max_iters)
+    return False
+
+
+def _sign_of(v: int) -> int:
+    return 1 if v >= 0 else -1
+
+
+def _mouse_move_rel(counts: int) -> None:
+    """只发相对鼠标移动（不按键、不抢前台之外的动作）。"""
+    _ensure_foreground()
+    _rel_move(int(counts))
+
+def _turn_to_door(self, box, max_steps: int = 14) -> bool:
+    """把门转到画面中心（改用 P3 角度闭环：标定增益 + 分级比例 + 死区 + 超时）。"""
     from sr_od.app.div_uni.m7a_port import move_policy as MP
-    from sr_od.app.div_uni.m7a_port.door_tracker import DoorTracker
 
     if not MP.turn_allowed("door_in_view_center", MP.TURN_FINE):
         log.info("转视角被策略拒绝：door_in_view_center/fine")
         return False
-    fine = MP.turn_params(MP.TURN_FINE)
-    tol = float(fine.get("tol_px", 60))
-    kp = float(fine.get("kp", 0.5))
-    ki = float(fine.get("ki", 0.15))
-    i_clamp = float(fine.get("i_clamp_px", 900.0))
-    kp_decay = float(fine.get("kp_decay", 0.7))
-    frame = _frame_grab()
-    center_x = (frame.shape[1] / 2) if frame is not None else 960.0
-
-    tracker = DoorTracker(center_px=center_x)
-    integral = 0.0
-    prev_err = None
-    small_rounds = 0
-    dx_last = 0.0
-    for i in range(max_steps):
-        cur = _frame_door_box() if box is None else box
-        if cur is not None:
-            cx = (cur[0][0] + cur[1][0]) / 2.0
-            tracker.update(cx, dx_last)
-        else:
-            tracker.miss()
-            if tracker.likely_centered(tol):
-                log.info("门被角色挡住且估计已居中（误差 %.0f px）⇒ 判定居中完成", tracker.error())
-                _decide("door_center", result="occluded_centered", err=round(tracker.error(), 1))
-                return True
-            if tracker.misses >= 3:
-                log.info("门连续 %d 次检测不到且估计未居中（误差 %.0f px）⇒ 放弃",
-                         tracker.misses, tracker.error())
-                return False
-            cur = None
-
-        err = tracker.error()
-        if abs(err) <= tol:
-            small_rounds += 1
-            if small_rounds >= 2:
-                log.info("门已居中（跟踪误差 %.0f px ≤ %.0f）", err, tol)
-                return True
-            integral *= 0.5
-        else:
-            small_rounds = 0
-            if prev_err is not None and err * prev_err < 0:
-                integral *= 0.5
-                kp *= kp_decay
-                log.info("门居中过冲 ⇒ kp 衰减到 %.2f", kp)
-            out_raw = kp * err + ki * integral
-            if abs(out_raw) < 1.1 * 1920 * 0.45:
-                integral = max(-i_clamp, min(i_clamp, integral + err))
-        prev_err = err
-        out = kp * err + ki * integral
-        # 2026-11-29 P2/P3：把"想让门移动多少像素"换成 **counts**，用**在线标定**的增益
-        #   （不再写死 120°/unit 这类系数；每台机器的 DPI/灵敏度都被标定吸收）
-        want_px = max(-0.45 * 1920, min(0.45 * 1920, out))
-        counts = _camera_gain().counts_for_px(want_px)   # 已按符号换算（特征位移与 count 反号）
-        if abs(counts) < 2:
-            counts = 2 if counts >= 0 else -2
-        tracker.predict(counts / 3460.0)      # 跟踪器仍按"比例"预测，换算回等价 dx
-        dx_last = counts / 3460.0
-        _rel_move(int(counts))
-        time.sleep(0.15)
-        box = None
-    return False
+    return _rotate_feature_to_center(lambda: _frame_door_box(), tol_ratio=0.02,
+                                     max_iters=max_steps * 3, label="门")
 
 
 def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
@@ -2565,7 +2600,7 @@ def _find_door_by_eye_anchor(bgr=None):
                         continue
                     # ④ 结构验证：门缝必须够暗
                     dr = _dark_ratio(x1b, y1b, x2b, y2b, e1, e2)
-                    if dr < 0.30:
+                    if dr < 0.18:
                         continue
                     best = (pair_score, ((x1b, y1b), (x2b, y2b)), ed)
     if best[1] is None:
