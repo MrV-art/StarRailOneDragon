@@ -2229,7 +2229,7 @@ def _frame_door_box():
     return box
 
 def _rotate_feature_to_center(getter, tol_ratio: float = 0.02, max_iters: int = 40,
-                              settle: float = 0.06, label: str = "feature"):
+                              settle: float = 0.06, label: str = "feature", box0=None):
     """**角度闭环**：把某个画面特征转到屏幕中心（P3，BetterGI 的分级增益做法）。
 
     控制律（不用 PI 的两大项，改为"已知增益 + 分级比例 + 死区 + 超时"）：
@@ -2260,7 +2260,12 @@ def _rotate_feature_to_center(getter, tol_ratio: float = 0.02, max_iters: int = 
     miss = 0
     est_err = None
     counts_last = 0
-    last_box = None
+    # ★ 2026-11-29 17:2x（r84 实测）：调用方**刚检测到**这扇门（宽 270px）却进来就"未收敛"，
+    #   因为本函数从空缓存起步、检测又是 35% 命中率 ⇒ 第 0 轮就连丢 3 次直接放弃。
+    #   ⇒ 用调用方给的初始框做种子（last_box / est_err 都初始化），第 0 轮就能动作。
+    last_box = box0
+    if box0 is not None:
+        est_err = (box0[0][0] + box0[1][0]) / 2.0 - (frame.shape[1] / 2.0)
     for i in range(max_iters):
         box = None
         for _try in range(8):            # 实测单帧命中率仅 ~35%，一轮内多试几帧（0.05s 间隔）
@@ -2344,7 +2349,7 @@ def _turn_to_door(self, box, max_steps: int = 14) -> bool:
     if not MP.turn_allowed("door_in_view_center", MP.TURN_FINE):
         log.info("转视角被策略拒绝：door_in_view_center/fine")
         return False
-    return _rotate_feature_to_center(lambda: _frame_door_box(), tol_ratio=0.02,
+    return _rotate_feature_to_center(lambda: _frame_door_box(), box0=box, tol_ratio=0.02,
                                      max_iters=max_steps * 3, label="门")
 
 
