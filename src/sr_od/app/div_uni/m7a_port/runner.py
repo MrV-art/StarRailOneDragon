@@ -3341,8 +3341,10 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
                 time.sleep(0.1)
             # 2026-11-29 13:0x：**只在真的看到目标时**才贴近 1.5 秒。
             #   原来无条件贴 2 秒 ⇒ 每轮 3+2=5 秒高速位移，看起来"一直往前走没有停顿"。
-            if saw_z:
-                time.sleep(1.5)
+            # ★ 2026-11-29 13:5x（作者实测：走到怪身侧才攻击）：
+            #   原来检测到名牌后**仍固定前进 1.5 秒**（走速约 2.5m/s ⇒ 再走 3~4 米），
+            #   正好走到怪物侧面才出手。现在**看到就停、立刻攻击**，
+            #   没进战才由下面的"攻击-前进"循环一小步一小步逼近。
             auto.press_key_up("w")
             auto.press_key_up("shift")
             # ★ 2026-11-28 23:3x（作者：所有怪必打；r46 实测 Z=False 空按 9 次、一分钟没伤到怪）：
@@ -3379,6 +3381,12 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
                 if key0 is not None and (k is None or k != key0):
                     log.info("开怪成功：阶段行变化（%r → %r）", key0, _stage_text())
                     return True
+                # 没进战 ⇒ 朝目标再走**一小步**（0.4s≈1米）后重试，
+                # 而不是像以前那样先盲冲 1.5 秒（会冲过头到怪侧面/背后）。
+                auto.press_key_down("w")
+                time.sleep(0.4)
+                auto.press_key_up("w")
+                time.sleep(0.1)
             time.sleep(0.8)
     finally:
         auto.press_key_up("w")
