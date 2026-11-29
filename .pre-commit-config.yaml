@@ -45,3 +45,14 @@ repos:
         entry: S:/_PROGRAM_Python/python.exe -m pytest tests -q
         language: system
         pass_filenames: false
+
+      # ⑥ 截图契约（作者 2026-11-29 要求"尺寸/颜色错误要有机制保证"）
+      #    静态：_frame_grab 必须走 frame_contract、不许 cv2.resize 静默放大、
+      #          契约模块必须用 DwmGetWindowAttribute 取物理尺寸；
+      #    运行期另有一道：每进程首次抓帧做 mss vs PIL 双通道颜色交叉校验（差 >8 告警）。
+      - id: screenshot-contract
+        name: 截图契约（尺寸/颜色不许再错）
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/screenshot_contract_test.py
+        language: system
+        pass_filenames: false
+        always_run: true

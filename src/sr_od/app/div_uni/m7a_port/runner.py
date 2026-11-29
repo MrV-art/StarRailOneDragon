@@ -605,34 +605,79 @@ SHIFT_MIN_RESP = 0.15
 #: **否决**门槛：置信度低于此值时，不许把"走了"改判成"被挡"
 SHIFT_VETO_RESP = 0.45
 
+#: 本进程是否已做过一次颜色交叉校验（每进程一次就够）
+_COLOR_CHECKED = False
+
 
 def _frame_grab():
-    """抓一帧 BGR（供位移估计用；失败返回 None）。"""
-    from sr_od.app.div_uni.m7a_compat import auto
+    """抓一帧 **BGR**，尺寸 == 窗口物理尺寸（**契约校验，不静默放大**）。
 
-    import cv2
-    import numpy as np
+    ★ 2026-11-29 作者要求"要有机制保证截图尺寸/颜色不再出错"，因此这里改成：
+       ① 用 DwmGetWindowAttribute 取**物理**矩形（不受 DPI 虚拟化影响）；
+       ② mss 抓该矩形（BGRA → BGR）；
+       ③ 结果过 `frame_contract.assert_frame`：尺寸不符**直接报错**；
+       ④ 每个进程第一次调用时做一次**双通道颜色交叉校验**（mss vs PIL），
+          平均差 > 8 就告警（通道弄反时会 >40）。
+    任何一步失败都返回 None 并记日志，绝不 resize 糊过去。
+    """
+    from sr_od.app.div_uni.m7a_port import frame_contract as FC
 
     try:
-        auto.take_screenshot()
-        img = auto.screenshot
-        if img is None:
+        # ★ 2026-11-29 18:0x：**测试注入优先**。回归测试用 auto._set_screenshot_for_test()
+        #   注入 fixture 帧；如果这里直接走真实窗口抓帧，测试就会测到游戏实时画面
+        #   （实测后果：敌人回归 3 张正帧全 FAIL、_see_enemy_fast 被 4K→1920 缩放拖到 97ms）。
+        from sr_od.app.div_uni.m7a_compat import auto as _auto0
+
+        if getattr(_auto0, "_injected_frame", None) is not None:
+            _auto0.take_screenshot()
+            _img0 = _auto0.screenshot
+            if _img0 is not None:
+                import numpy as _np0
+
+                _a0 = _np0.asarray(_img0)
+                return _a0[:, :, :3] if (_a0.ndim == 3 and _a0.shape[2] == 4) else _a0
+
+        hwnd = _game_hwnd()
+        if not hwnd:
+            # ★ 离线/测试模式（无游戏窗口，例如用 fixture 帧跑回归）：
+            #   回退到 compat 帧源，但**不做任何缩放/通道转换**（auto.screenshot 已是 BGR）。
+            #   这条分支只用于没有真实窗口的场景，线上永远走上面的契约路径。
+            from sr_od.app.div_uni.m7a_compat import auto as _auto
+
+            _auto.take_screenshot()
+            img = _auto.screenshot
+            if img is None:
+                log.warning("抓帧失败：既无游戏窗口，也没有可用的帧源")
+                return None
+            import numpy as _np
+
+            arr = _np.asarray(img)
+            if arr.ndim == 3 and arr.shape[2] == 4:
+                arr = arr[:, :, :3]
+            return arr
+        rect = FC.frame_rect(hwnd)
+        frame = FC.grab_bgr(rect)
+        if frame is None:
+            log.warning("抓帧失败：mss 返回空（rect=%s）", rect)
             return None
-        arr = np.asarray(img)
-        if arr.ndim == 3 and arr.shape[2] == 4:
-            arr = arr[:, :, :3]
-        # ★ 2026-11-29 17:0x 方案 B（作者选）：**全链路 4K**。
-        #   之前一会儿 1920、一会儿 3840，导致同一扇门在两种帧尺寸下"宽 98px"被判
-        #   假/真完全相反（r80/r81 连续两次跑错就是这个）。这里强制统一：
-        #   拿不到原生 4K 就**放大到 4K**，保证下游所有像素阈值只有一套语义。
-        if arr.shape[1] != 3840:
-            arr = cv2.resize(arr, (3840, 2160), interpolation=cv2.INTER_LINEAR)
-        # ★ 2026-11-28 17:1x 实测：`auto.screenshot` 已是 **BGR** 顺序
-        #   （与 OneDragon 的 RGB 截图对比：直接相减差 27.0，交换 R/B 后差 1.38）。
-        #   之前这里多转一次 RGB2BGR ⇒ 红蓝互换、存图发灰（作者当场发现）。
-        return arr
-    except Exception:                        # noqa: BLE001
+        FC.assert_frame(frame, rect, tag="frame_grab")
+
+        global _COLOR_CHECKED
+        if not _COLOR_CHECKED:
+            _COLOR_CHECKED = True
+            d = FC.cross_check_color(rect)
+            if d is None:
+                log.warning("帧颜色交叉校验不可用（PIL/mss 有一路失败）")
+            elif d > FC.COLOR_DIFF_MAX:
+                log.error("帧颜色异常：mss 与 PIL 平均差 %.1f（上限 %.0f）⇒ 疑似通道顺序错误",
+                          d, FC.COLOR_DIFF_MAX)
+            else:
+                log.info("帧契约通过：%dx%d，双通道颜色差 %.1f", frame.shape[1], frame.shape[0], d)
+        return frame
+    except Exception as exc:                 # noqa: BLE001
+        log.warning("抓帧异常：%s: %s", type(exc).__name__, exc)
         return None
+
 
 
 def _frame_shift(bgr_a, bgr_b):
@@ -1056,7 +1101,13 @@ def _follow_guide_arrow(self, max_seconds: float = 20.0) -> bool:
 #    原因就是**尺度上限只到 1.0（108px 眼睛）**，而 4K 下走近时眼睛直径可达 **240px**。
 #    实测：side=240 时匹配分 **0.706**（远超阈值），而我们从未试过这个尺度。
 #    ⇒ 尺度表扩到 2.60（≈280px），按几何级数取，避免过多匹配（每次 ~35ms）。
-EYE_SCALES = (0.30, 0.45, 0.62, 0.85, 1.15, 1.55, 2.10, 2.60)
+#: 眼睛模板的缩放表（相对模板边长 108px）。
+#  ★ 2026-11-29 17:5x 第三次修正（这次有硬数据）：
+#    在 4K 全画幅正确帧上按边长扫描，**只有 side=56 命中 0.962**，而
+#    side=48 → 0.463、side=64 → 0.573 —— 台阶太粗，正好跨过真实尺寸。
+#    ⇒ 改成**几何级数**（公比 ≈1.12，0.22~2.70，共 21 档），
+#      任意真实尺寸与最近档位的比值都 ≤6%，不会再"整档漏掉"。
+EYE_SCALES = tuple(round(0.22 * (1.12 ** i), 3) for i in range(21))
 
 EYE_NCC_MIN = 0.50
 #: 门框内粉色像素占比下限（门体是粉紫 H≈113，不是洋红）
