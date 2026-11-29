@@ -15,6 +15,15 @@
 import argparse
 import subprocess
 import sys
+
+# 本机控制台是 GBK(936)：子进程输出里带 •/✓ 等字符会让本脚本 print 时崩掉（实测过），
+# 所以先把自己两个流设成 utf-8 + errors=replace。
+for _st in (sys.stdout, sys.stderr):
+    try:
+        _st.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:                        # noqa: BLE001
+        pass
+
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]

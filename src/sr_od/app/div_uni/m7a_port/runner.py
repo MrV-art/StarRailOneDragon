@@ -102,8 +102,8 @@ def ensure_ready(controller, *, enter_run: bool = True, retries: int = 2) -> boo
     #   ⇒ ESC 退不出去 ⇒ ensure_ready 连试 3 次全失败（每次 ~2 分钟）。入口前先尝试关面板。
     try:
         _dismiss_event_panel(max_seconds=3.0)
-    except Exception:                    # noqa: BLE001
-        pass
+    except Exception as exc:                    # noqa: BLE001
+        log.debug('ensure_ready 忽略异常', exc)
 
     from sr_od.app.div_uni.m7a_compat import screen
 
@@ -415,8 +415,8 @@ def _native_scale() -> float:
             w = right - left
             NATIVE_SCALE = (w / 1920.0) if w > 0 else 1.0
             return NATIVE_SCALE
-    except Exception:                        # noqa: BLE001
-        pass
+    except Exception as exc:                        # noqa: BLE001
+        log.debug('_native_scale 忽略异常', exc)
     NATIVE_SCALE = 1.0
     return NATIVE_SCALE
 
@@ -605,8 +605,8 @@ def _walk_checked(seconds: float, sprint: bool = True, min_diff: float = 0.6) ->
                 d = max(d, 1.0)              # 正向加分：确实平移了
             elif _resp >= SHIFT_VETO_RESP:
                 d = min(d, 0.4)              # 高置信否决：确实没动
-    except Exception:                        # noqa: BLE001
-        pass
+    except Exception as exc:                        # noqa: BLE001
+        log.debug('_walk_checked 忽略异常', exc)
     ok = d >= min_diff
     _decide("walk", seconds=round(seconds, 2), moved=ok, diff=round(d, 2),
             dx=round(_dx, 1), dy=round(_dy, 1), resp=round(_resp, 2))
@@ -691,7 +691,8 @@ def _ocr_text_boxes(crop) -> list:
     for box, (text, _conf) in (auto.ocr_result or []):
         try:
             tl, br = auto.calculate_text_position(box, False)
-        except Exception:                    # noqa: BLE001
+        except Exception as exc:                    # noqa: BLE001
+            log.debug('_ocr_text_boxes 跳过异常项', exc)
             continue
         cx = (tl[0] + br[0]) // 2
         cy = (tl[1] + br[1]) // 2
@@ -1064,8 +1065,8 @@ def _wait_battle_end(self, max_seconds: float = 420.0) -> bool:
             log.info("阶段图标已恢复但仍看到敌人名牌（%.0fs）⇒ 继续打，不打完不走", elapsed)
             try:
                 _walk(1.5, sprint=False, stop_on_enemy=False)
-            except Exception:                # noqa: BLE001
-                pass
+            except Exception as exc:                # noqa: BLE001
+                log.debug('_wait_battle_end 忽略异常', exc)
             time.sleep(0.5)
             continue
         if self.check_click_close() or self.check_title() or self.check_auto_battle():
@@ -1274,8 +1275,8 @@ def _f_prompt_stable(checks: int = 3, interval: float = 0.25) -> bool:
         try:
             if _f_prompt():
                 hits += 1
-        except Exception:                      # noqa: BLE001
-            pass
+        except Exception as exc:                      # noqa: BLE001
+            log.debug('_f_prompt_stable 忽略异常', exc)
         time.sleep(interval)
     return hits >= max(1, checks - 1)
 
@@ -1297,8 +1298,8 @@ def _strafe_step(seconds: float = 1.4, direction: str = "d") -> None:
         try:
             auto.press_key_up(direction)
             auto.press_key_up("w")
-        except Exception:                    # noqa: BLE001
-            pass
+        except Exception as exc:                    # noqa: BLE001
+            log.debug('_strafe_step 忽略异常', exc)
 
 
 # ===================== 目标闭环：以「阶段推进」为唯一目标（2026-11-28 19:4x）=====================
@@ -1331,8 +1332,8 @@ def _observe_for_advance(self) -> dict:
     try:
         f_ok = bool(_f_prompt())
         label = (_prompt_label() or "") if f_ok else ""
-    except Exception:                        # noqa: BLE001
-        pass
+    except Exception as exc:                        # noqa: BLE001
+        log.debug('_observe_for_advance 忽略异常', exc)
     box = None
     width = 0
     try:
@@ -1343,8 +1344,8 @@ def _observe_for_advance(self) -> dict:
     panel = False
     try:
         panel = bool(_panel_prompt_present())
-    except Exception:                        # noqa: BLE001
-        pass
+    except Exception as exc:                        # noqa: BLE001
+        log.debug('_observe_for_advance 忽略异常', exc)
     return {
         "stage": _stage_key(),
         "panel": panel,
@@ -1602,8 +1603,8 @@ def _walk_f_gated(seconds: float, key0=None) -> str:
                     log.info("F「%s」不是随意门 ⇒ 不按，侧移避开", lab)
                     try:
                         _strafe_checked("d", 0.4)
-                    except Exception:            # noqa: BLE001
-                        pass
+                    except Exception as exc:            # noqa: BLE001
+                        log.debug('_walk_f_gated 忽略异常', exc)
                 auto.press_key_down("w")
                 continue
             sig = _screen_sig()
@@ -2214,8 +2215,8 @@ def _find_door_by_eyes(bgr=None, min_d: int = 0, max_d: int = 0):
             _tb, _td, _ts = _find_eyes_by_template(bgr=bgr)
             if _tb is not None:
                 return _tb
-        except Exception:                    # noqa: BLE001
-            pass
+        except Exception as exc:                    # noqa: BLE001
+            log.debug('_find_door_by_eyes 忽略异常', exc)
 
     # 1080p 标定的眼睛直径范围 [16, 260] ⇒ 按**这一帧**的尺度换算
     if not min_d:
@@ -2534,8 +2535,8 @@ def _world_text_blocks(clean: bool = False, bgr=None) -> list[tuple[int, int]]:
                 mask[mm] = 0
             else:
                 mask[mm[:h] if mm.shape[0] >= h else np.pad(mm, ((0, h - mm.shape[0]), (0, 0)))] = 0
-    except Exception:                        # noqa: BLE001
-        pass
+    except Exception as exc:                        # noqa: BLE001
+        log.debug('_world_text_blocks 忽略异常', exc)
 
     mask = cv2.dilate(mask, np.ones((8, 55), np.uint8), iterations=1)
     mask = cv2.erode(mask, np.ones((6, 40), np.uint8), iterations=2)
@@ -2880,8 +2881,8 @@ def _check_divergent_z() -> bool:
     try:
         if not _see_enemy(fast_only=True):
             return False
-    except Exception:                        # noqa: BLE001
-        pass
+    except Exception as exc:                        # noqa: BLE001
+        log.debug('_check_divergent_z 忽略异常', exc)
     try:
         auto.take_screenshot()
         auto.perform_ocr()
@@ -2893,7 +2894,8 @@ def _check_divergent_z() -> bool:
             continue
         try:
             tl, br = auto.calculate_text_position(b, False)
-        except Exception:                    # noqa: BLE001
+        except Exception as exc:                    # noqa: BLE001
+            log.debug('_check_divergent_z 跳过异常项', exc)
             continue
         if tl[1] > 0.22 * 1080:              # 只在顶部 22% 内算名牌
             continue
@@ -2905,7 +2907,8 @@ def _check_divergent_z() -> bool:
             if auto.find_element(Z_TEMPLATE, "image", Z_THRESHOLD, crop=crop):
                 log.info("Z 命中：名牌左侧 (%d,%d) 附近", tl[0], tl[1])
                 return True
-        except Exception:                    # noqa: BLE001
+        except Exception as exc:                    # noqa: BLE001
+            log.debug('_check_divergent_z 跳过异常项', exc)
             continue
     return False
 
@@ -3008,7 +3011,8 @@ def _close_enemy_info() -> bool:
     for act in ("z", "esc"):
         try:
             auto.press_key(act)
-        except Exception:                    # noqa: BLE001
+        except Exception as exc:                    # noqa: BLE001
+            log.debug('_close_enemy_info 跳过异常项', exc)
             continue
         time.sleep(0.6)
         if not _enemy_info_open():
@@ -3020,8 +3024,8 @@ def _close_enemy_info() -> bool:
         k = _native_scale() or 1.0
         _sendinput_click(int(60 * k), int(30 * k))
         time.sleep(0.6)
-    except Exception:                        # noqa: BLE001
-        pass
+    except Exception as exc:                        # noqa: BLE001
+        log.debug('_close_enemy_info 忽略异常', exc)
     ok = not _enemy_info_open()
     _decide("close_enemy_info", by="click_x", ok=ok)
     return ok
@@ -3067,8 +3071,8 @@ def _probe_enemy_by_z() -> bool:
     # 无论结果如何都要把面板关掉（否则阶段行被挡、后续全乱）
     try:
         _close_enemy_info()
-    except Exception:                        # noqa: BLE001
-        pass
+    except Exception as exc:                        # noqa: BLE001
+        log.debug('_probe_enemy_by_z 忽略异常', exc)
     return ok
 
 
@@ -3111,8 +3115,8 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
                     _sig_before = _screen_sig()
                     try:
                         auto.press_key("z")
-                    except Exception:                    # noqa: BLE001
-                        pass
+                    except Exception as exc:                    # noqa: BLE001
+                        log.debug('_battle_engage_by_z 忽略异常', exc)
                     time.sleep(0.45)
                     _d_now = _sig_diff(_sig_before, _screen_sig())
                     if _d_now > 0.3 and _enemy_info_open():
@@ -3174,8 +3178,8 @@ def _left_click() -> None:
     try:
         from sr_od.app.div_uni.m7a_port.asud import _io
         _io.click()
-    except Exception:                        # noqa: BLE001
-        pass
+    except Exception as exc:                        # noqa: BLE001
+        log.debug('_left_click 忽略异常', exc)
 
 
 def _our_battle_stage(self):
@@ -3378,7 +3382,8 @@ def _interact_candidates(self) -> list:
                 target={"model_path": "./assets/model/divergent.onnx",
                         "names": ["door", "event"], "target_class": cls},
                 find_type="yolo_with_multiple_targets", threshold=0.2)
-        except Exception:                    # noqa: BLE001
+        except Exception as exc:                    # noqa: BLE001
+            log.debug('_interact_candidates 跳过异常项', exc)
             continue
         for b in (got or []):
             out.append(b)
@@ -3528,8 +3533,8 @@ def _dismiss_panels_fast(max_rounds: int = 8, wait: float = 0.25) -> bool:
             fr = _frame_grab()
             if fr is not None:
                 fh, fw = fr.shape[:2]
-        except Exception:                    # noqa: BLE001
-            pass
+        except Exception as exc:                    # noqa: BLE001
+            log.debug('_dismiss_panels_fast 忽略异常', exc)
         k = _native_scale() or 1.0
         px = int(fw * PANEL_SAFE_POINT[0] * k)
         py = int(fh * PANEL_SAFE_POINT[1] * k)
@@ -3553,15 +3558,15 @@ def _panel_prompt_present() -> bool:
     try:
         if _band_bright_ratio() <= PANEL_BAND_MIN_RATIO:
             return False                     # 明显没有提示，直接判"不在"
-    except Exception:                        # noqa: BLE001
-        pass
+    except Exception as exc:                        # noqa: BLE001
+        log.debug('_panel_prompt_present 忽略异常', exc)
     # ② 窄带 OCR（≈200ms）
     try:
         txt = _ocr_line(PANEL_PROMPT_CROP) or ""
         if any(t in txt for t in PANEL_PROMPT_TEXTS):
             return True
-    except Exception:                        # noqa: BLE001
-        pass
+    except Exception as exc:                        # noqa: BLE001
+        log.debug('_panel_prompt_present 忽略异常', exc)
     # ★ 实测：`_find_text_pos` 每条文本走一次全屏 OCR（1.6s × 4 = 6.4s！）。
     #   改成**一次** perform_ocr 扫全部结果，最多 1.6s。
     try:
@@ -3573,8 +3578,8 @@ def _panel_prompt_present() -> bool:
             t = txt or ""
             if any(p in t for p in PANEL_PROMPT_TEXTS):
                 return True
-    except Exception:                        # noqa: BLE001
-        pass
+    except Exception as exc:                        # noqa: BLE001
+        log.debug('_panel_prompt_present 忽略异常', exc)
     return False
 
 
@@ -3648,8 +3653,8 @@ def _dismiss_panels(self, max_seconds: float = 25.0) -> bool:
                     hit = True
                     handled = True
                     break
-            except Exception:                 # noqa: BLE001
-                pass
+            except Exception as exc:                 # noqa: BLE001
+                log.debug('_dismiss_panels 忽略异常', exc)
         if hit:
             idle = 0
             time.sleep(0.8)
@@ -3743,7 +3748,8 @@ def _find_text_pos(target: str, min_y: float = 0.45):
             continue
         try:
             tl, br = auto.calculate_text_position(box, False)
-        except Exception:                    # noqa: BLE001
+        except Exception as exc:                    # noqa: BLE001
+            log.debug('_find_text_pos 跳过异常项', exc)
             continue
         cx, cy = (tl[0] + br[0]) // 2, (tl[1] + br[1]) // 2
         if cy < min_y * 1080:
@@ -3794,8 +3800,8 @@ def _handle_choice_page() -> bool:
             p = CH.save_reference(_frame_grab() or frame, tag="mark")
             if p:
                 log.info("已存带标参考帧：%s", p)
-        except Exception:                    # noqa: BLE001
-            pass
+        except Exception as exc:                    # noqa: BLE001
+            log.debug('_handle_choice_page 忽略异常', exc)
     cx, cy = CH.card_point(frame, idx)
     kx, ky = CH.confirm_point(frame)
     _left_click_at(cx, cy)
@@ -3859,8 +3865,8 @@ def _handle_event_ui(max_pages: int = 12) -> bool:
                         now = ""
                         try:
                             now = (auto.get_single_line_text(crop=EVENT_CHOICE_CROP, max_retries=1) or "").strip()
-                        except Exception:    # noqa: BLE001
-                            pass
+                        except Exception as exc:    # noqa: BLE001
+                            log.debug('_verify_confirm 忽略异常', exc)
                         if _stage_text():
                             return True, "阶段行已恢复"
                         if now and now != _t:
@@ -4045,7 +4051,8 @@ def _is_station_select() -> bool:
     for crop in (STATION_SELECT_CROP, STATION_BOTTOM_CROP):
         try:
             txt = auto.get_single_line_text(crop=crop, max_retries=1) or ""
-        except Exception:                    # noqa: BLE001
+        except Exception as exc:                    # noqa: BLE001
+            log.debug('_is_station_select 跳过异常项', exc)
             continue
         if ("站点卡" in txt) or ("选择下一站" in txt) or ("重抽" in txt):
             return True
@@ -4211,7 +4218,8 @@ def _click_first_event_option() -> bool:
             continue
         try:
             tl, br = auto.calculate_text_position(b, False)
-        except Exception:                    # noqa: BLE001
+        except Exception as exc:                    # noqa: BLE001
+            log.debug('_click_first_event_option 跳过异常项', exc)
             continue
         cands.append(((tl[1] + br[1]) // 2, (tl[0] + br[0]) // 2, t[:20]))
     if len(cands) < 2:
@@ -4293,12 +4301,12 @@ def _click_confirm_icon(margin: float = 0.85) -> bool:
     _decide("event_confirm_icon", score=round(float(mx), 3))
     try:
         auto.click(cx, cy) if hasattr(auto, "click") else None
-    except Exception:                        # noqa: BLE001
-        pass
+    except Exception as exc:                        # noqa: BLE001
+        log.debug('_click_confirm_icon 忽略异常', exc)
     try:
         _left_click_at(cx, cy)
-    except Exception:                        # noqa: BLE001
-        pass
+    except Exception as exc:                        # noqa: BLE001
+        log.debug('_click_confirm_icon 忽略异常', exc)
     return True
 
 
@@ -4868,8 +4876,8 @@ def _explore_for_targets(self, max_seconds: float = 150.0, leg_seconds: float = 
                 _moved_legs += 1
             else:
                 _blocked_legs += 1
-        except Exception:                    # noqa: BLE001
-            pass
+        except Exception as exc:                    # noqa: BLE001
+            log.debug('f_prompt 忽略异常', exc)
         _turn_camera(0.62 * turn_dir)
         turn_dir = -turn_dir
         time.sleep(0.3)
@@ -5030,8 +5038,8 @@ def _notify_human(subject: str, detail: str, *, force: bool = False) -> bool:
     finally:
         try:
             _decide("notify_human", subject=subject, ok=ok, forced=force)
-        except Exception:                    # noqa: BLE001
-            pass
+        except Exception as exc:                    # noqa: BLE001
+            log.debug('_notify_human 忽略异常', exc)
     return ok
 
 
@@ -5075,8 +5083,8 @@ def _screen_kind() -> str:
     try:
         if _f_prompt() and "差分宇宙" in (_prompt_label() or ""):
             return "terminal"
-    except Exception:                        # noqa: BLE001
-        pass
+    except Exception as exc:                        # noqa: BLE001
+        log.debug('_screen_kind 忽略异常', exc)
     return "unknown"
 
 
@@ -5096,7 +5104,8 @@ def _click_reset_button(text: str, crop) -> bool:
         if text in (t or ""):
             try:
                 tl, br = auto.calculate_text_position(box, False)
-            except Exception:                # noqa: BLE001
+            except Exception as exc:                # noqa: BLE001
+                log.debug('_click_reset_button 跳过异常项', exc)
                 continue
             cx, cy = (tl[0] + br[0]) // 2, (tl[1] + br[1]) // 2
             if not (x1 <= cx <= x2 and y1 <= cy <= y2):
@@ -5528,8 +5537,8 @@ def run_divergent_universe(controller,
         if backend is not None:
             try:
                 backend.release_all_keys("run_divergent_universe 收尾")
-            except Exception:                   # noqa: BLE001
-                pass
+            except Exception as exc:                   # noqa: BLE001
+                log.debug('run_divergent_universe 忽略异常', exc)
         bridge.uninstall_bridge()
         try:
             entry.install_entry_hook(False)
