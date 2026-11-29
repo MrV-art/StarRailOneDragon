@@ -1362,6 +1362,11 @@ def _observe_for_advance(self) -> dict:
 #: 未列入的一律不进（药箱/阮•梅/造物调试台…），要用请先给实测证据。
 F_PRESS_WHITELIST = ("随意门", "事件", "战利品", "结束", "退出")
 
+#: ⚠️ 盲走 20 秒的"找门兜底"开关（作者 2026-11-29 12:0x：「干脆直接把兜底去掉」）。
+#: False = 战斗/首领区开怪失败后**不再盲走找门**，直接上报，由上层决定归位重试。
+#: 理由：盲走会掩盖真实问题（r60/r62 都是靠它"看起来在动"），也不符合"观察-决策-验证"闭环。
+WALK_F_BLIND_FALLBACK = False
+
 
 def _should_press_f(label: str) -> bool:
     """**该不该按 F** 的唯一判据（按标签白名单，不按颜色/形状/距离）。
@@ -2775,7 +2780,7 @@ def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> boo
             return True
         # 环视没找到 ⇒ 逐个门候选"走过去 + 标签确认"
         # 2026-11-29 11:4x: 门只有一扇且必在前方, 不再逐个试候选/拉黑, 改为直走+只按白名单F (M7A 做法)
-        if _walk_f_gated(20.0):
+        if WALK_F_BLIND_FALLBACK and _walk_f_gated(20.0):
             log.info("门候选尝试成功 ⇒ 交给主循环处理「选择下一站」")
             return True
     except Exception as exc:                 # noqa: BLE001
@@ -3253,7 +3258,7 @@ def _our_battle_stage(self):
 
     # ①.6 逐个门候选试（YOLO 候选 + F 标签确认；夜景区靠这条）
     # 2026-11-29 11:4x: 门只有一扇且必在前方, 不再逐个试候选/拉黑, 改为直走+只按白名单F (M7A 做法)
-    if _walk_f_gated(20.0):
+    if WALK_F_BLIND_FALLBACK and _walk_f_gated(20.0):
         log.info("门候选尝试成功 ⇒ 交给主循环处理「选择下一站」")
         return
 
