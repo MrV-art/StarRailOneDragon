@@ -1212,7 +1212,7 @@ def _press_f_series(key0=None) -> bool:
     _decide("press_f", phase="press", label=_label)
     auto.press_key("f")
     none_streak = 0
-    for _ in range(7):
+    for _ in range(14):   # ★ 2026-11-29 08:5x：事件长文页 7 次点不完（r52 实测 7 次后误判 PANEL_GATE_STUCK），放宽到 14
         time.sleep(0.5)
         # ① 先看是否弹出**事件面板**（右上角关闭按钮）—— 这是"交互成功但需要关面板"
         try:
