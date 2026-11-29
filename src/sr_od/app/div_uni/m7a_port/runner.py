@@ -6261,14 +6261,59 @@ RESET_ACTION_GAP = 0.8
 
 
 def _ocr_line(crop) -> str:
-    """小裁剪单行 OCR（失败返回空串）。"""
+    """小裁剪单行 OCR（失败返回空串，**但会打出异常**）。
+
+    ★ 2026-11-30（作者要求）：原来 `except Exception: return ""` 把病因全吞了 ——
+      探测进程里三个裁剪都返回空串，`_screen_kind()` 因此恒为 unknown，
+      却看不到任何异常信息。现在异常一律打 warning（带类型），空结果也 debug 一行。
+    """
     from sr_od.app.div_uni.m7a_compat import auto
 
     try:
         auto.take_screenshot()
-        return (auto.get_single_line_text(crop=crop, max_retries=1) or "").strip()
-    except Exception:                        # noqa: BLE001
+    except Exception as exc:                 # noqa: BLE001
+        log.warning("_ocr_line 截图失败 %s: %s（crop=%r）", type(exc).__name__, exc, crop)
         return ""
+    try:
+        txt = (auto.get_single_line_text(crop=crop, max_retries=1) or "").strip()
+    except Exception as exc:                 # noqa: BLE001
+        log.warning("_ocr_line OCR 失败 %s: %s（crop=%r）", type(exc).__name__, exc, crop)
+        return ""
+    if not txt:
+        log.debug("_ocr_line 空结果（crop=%r）", crop)
+    return txt
+
+
+def _ocr_region_has(crop, keywords) -> bool:
+    """区域里是否有任一关键词（走**全屏 OCR + 区域过滤**，不用单行裁剪）。
+
+    ★ 2026-11-30 实测：`get_single_line_text(crop=大区域)` 在"区域里有好几行文字"时
+      直接返回空串（暂停面板的宽区里同时有「暂离」「结束并结算」「第三位面(1/4)」），
+      所以 `_screen_kind()` 永远判不出 pause。改成和 `_click_reset_button` 同源的
+      "全屏 OCR + 中心点落在区域内 + 关键词包含"。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    try:
+        auto.take_screenshot()
+        auto.perform_ocr()
+    except Exception as exc:                 # noqa: BLE001
+        log.warning("_ocr_region_has 取图/OCR 失败 %s: %s", type(exc).__name__, exc)
+        return False
+    x1, y1 = int(crop[0] * 1920), int(crop[1] * 1080)
+    x2, y2 = x1 + int(crop[2] * 1920), y1 + int(crop[3] * 1080)
+    for box, (txt, _sc) in (auto.ocr_result or []):
+        t = txt or ""
+        if not any(k in t for k in keywords):
+            continue
+        try:
+            tl, br = auto.calculate_text_position(box, False)
+        except Exception:                    # noqa: BLE001
+            continue
+        cx, cy = (tl[0] + br[0]) // 2, (tl[1] + br[1]) // 2
+        if x1 <= cx <= x2 and y1 <= cy <= y2:
+            return True
+    return False
 
 
 def _screen_kind() -> str:
@@ -6280,8 +6325,7 @@ def _screen_kind() -> str:
     # ★★ 2026-11-29 22:4x（作者裁定 C）：**暂停面板必须先判**。
     #   差分宇宙的「週期演算」overlay 是半透明遮罩，**左上阶段行依然可见** ——
     #   原来先判阶段行 ⇒ 永远返回 in_run ⇒ 永远不去点「暂离」，只会反复按 ESC。
-    _ptxt = _ocr_line(RESET_CROP_PAUSE_WIDE)
-    if "暂离" in _ptxt or "结束并结算" in _ptxt:
+    if _ocr_region_has(RESET_CROP_PAUSE_WIDE, ("暂离", "结束并结算")):
         return "pause"
     stage = _ocr_line(RESET_CROP_STAGE)
     if "/" in stage and any(ch.isdigit() for ch in stage):
