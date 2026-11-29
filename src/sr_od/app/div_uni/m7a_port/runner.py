@@ -2246,7 +2246,7 @@ def _rotate_feature_to_center(getter, tol_ratio: float = 0.02, max_iters: int = 
     last_box = None
     for i in range(max_iters):
         box = None
-        for _try in range(3):            # 检测有 ~60% 抖动（实测 4/10），一轮内多重试几帧
+        for _try in range(8):            # 实测单帧命中率仅 ~35%，一轮内多试几帧（0.05s 间隔）
             box = getter()
             if box is not None:
                 break
@@ -3494,10 +3494,18 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS) -> bool:
 
     # ② 看到门 ⇒ 走过去（approach_door 属于允许走位的场景），途中出现 F 就按
     if box is not None:
-        try:
-            _turn_to_door(box)
-        except Exception as exc:             # noqa: BLE001
-            log.debug("清场找门：居中失败 %s", exc)
+        _ok_center = False
+        for _attempt in range(2):
+            try:
+                _ok_center = bool(_turn_to_door(box))
+            except Exception as exc:         # noqa: BLE001
+                log.debug("清场找门：居中失败 %s", exc)
+                _ok_center = False
+            log.info("清场找门：居中第 %d 次 → %s", _attempt + 1, "已居中" if _ok_center else "未收敛")
+            if _ok_center or _attempt == 1:
+                break
+            # 未收敛：重抓门框再试一次（检测抖动很常见）
+            box = _frame_door_box() or box
         try:
             if _walk_f_gated(8.0, key0) == "f_pressed":
                 return True
