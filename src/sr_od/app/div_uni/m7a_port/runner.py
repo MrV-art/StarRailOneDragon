@@ -2977,6 +2977,27 @@ def _exit_by_walk_and_reenter(self, tries: int = 3, walk_seconds: float = 12.0) 
     return False
 
 
+def _turn_guarded(reason: str, scope: str, times: int = 1) -> int:
+    """**受控转视角**：所有转视角都必须走这里（策略见 move_policy.TURN_POLICY）。
+
+    返回实际转动次数。未登记/不允许 ⇒ 一次都不转，并记 decision（fail-closed）。
+    """
+    from sr_od.app.div_uni.m7a_port import move_policy as MP
+
+    if not MP.turn_allowed(reason, scope):
+        log.info("转视角被策略拒绝：场景=%s 等级=%s", reason, scope)
+        _decide("turn_camera", reason=reason, scope=scope, allowed=False)
+        return 0
+    params = MP.turn_params(scope)
+    n = max(1, min(int(times), int(params.get("max_times", 1))))
+    dx = float(params.get("dx_ratio", 0.14))
+    for _ in range(n):
+        _turn_camera(dx)
+        time.sleep(0.2)
+    _decide("turn_camera", reason=reason, scope=scope, times=n)
+    return n
+
+
 def _exit_door_strict(turns: int = 8) -> bool:
     """**清场后的严格找门**（作者 2026-11-29 定稿）：
     「打完首领，最多转一圈就必然能找到睁眼的门；找不到直接重置位置也能看见」。
@@ -3005,8 +3026,7 @@ def _exit_door_strict(turns: int = 8) -> bool:
         if _try_press():
             log.info("清场找门：转 %d 步命中并过区", i)
             return True
-        _turn_camera(0.62)                   # ≈45°
-        time.sleep(0.25)
+        _turn_guarded("after_battle_find_door", "search")
     log.info("清场找门：转一圈没找到「随意门」⇒ 重置位置（重进后门在前方）")
 
     # ② 重置位置（作者口径：重置后必然看得见）
@@ -3020,14 +3040,12 @@ def _exit_door_strict(turns: int = 8) -> bool:
     for _ in range(turns):
         if _try_press():
             return True
-        _turn_camera(0.62)
-        time.sleep(0.2)
+        _turn_guarded("after_battle_find_door", "search")
     # ④ 再转一圈（重置后朝向可能不同）
     for i in range(turns):
         if _try_press():
             return True
-        _turn_camera(0.62)
-        time.sleep(0.2)
+        _turn_guarded("after_battle_find_door", "search")
     log.warning("清场找门：转一圈 + 重置后仍未找到「随意门」⇒ 报 blocked，不漫游")
     _decide("exit_door_strict", result="blocked")
     return False

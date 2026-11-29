@@ -71,6 +71,14 @@ def main() -> int:
         if strict is None:
             print("  X 找不到函数 _exit_door_strict")
             return 1
+        # 第五条（作者 2026-11-29）：转视角必须走 _turn_guarded（两级策略），不许裸调
+        raw_turns = [c.lineno for c in ast.walk(strict)
+                     if isinstance(c, ast.Call) and getattr(c.func, "id", None) == "_turn_camera"]
+        if raw_turns:
+            print(f"  X _exit_door_strict 里出现 _turn_camera 裸调用（行 {raw_turns}）"
+                  "：必须走 _turn_guarded（两级策略 FINE/SEARCH）")
+            return 1
+
         walkers = {c.func.id for c in ast.walk(strict)
                    if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
                    and c.func.id in ("_walk_f_gated", "_walk_until_f_or_stage", "_long_sweep")}
@@ -89,6 +97,7 @@ def main() -> int:
 
         print(f"  OK 顺序断言通过：{BEFORE} 行{a} < {AFTER} 行{b}（先开怪后找门）")
         print("  OK 战斗区无转视角找怪")
+        print("  OK 清场找门转视角走 _turn_guarded（无裸调用）")
         print("  OK 清场找门无走位调用（只允许 转视角/按F/重置）")
         return 0
 
