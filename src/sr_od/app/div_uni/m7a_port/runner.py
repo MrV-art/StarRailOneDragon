@@ -1362,6 +1362,15 @@ def _observe_for_advance(self) -> dict:
 #:   · 事件   —— 事件交互（超验之镜、剑术练习 实测）
 #:   · 战利品 / 结束 / 退出 —— 拾取与结算/离场（作者 2026-11-29 11:3x 明确列为白名单）
 #: 未列入的一律不进（药箱/阮•梅/造物调试台…），要用请先给实测证据。
+def _note_door_try(sig) -> None:
+    """记录「这扇门候选已试过」（供冷却判断用）。
+
+    2026-11-29 12:2x ruff F821：调用点在 2677 行，但同名函数只作为**局部闭包**存在
+      于另一个方法内部 ⇒ 运行时 NameError。补模块级实现（幂等，只记日志）。
+    """
+    log.info("门候选已试：sig=%r", sig)
+
+
 F_PRESS_WHITELIST = ("随意门", "事件", "战利品", "结束", "退出")
 
 #: ⚠️ 盲走 20 秒的"找门兜底"开关（作者 2026-11-29 12:0x：「干脆直接把兜底去掉」）。
@@ -3031,9 +3040,9 @@ def _probe_enemy_by_z() -> bool:
     try:
         auto.take_screenshot()
         before = _screen_sig()
-        txt0 = auto.get_single_line_text(crop=(0.0, 0.0, 1.0, 0.35), max_retries=1) or ""
+        auto.get_single_line_text(crop=(0.0, 0.0, 1.0, 0.35), max_retries=1) or ""
     except Exception:                        # noqa: BLE001
-        before, txt0 = None, ""
+        before, _txt0 = None, ""
     try:
         auto.press_key("z")
     except Exception:                        # noqa: BLE001
@@ -3050,7 +3059,7 @@ def _probe_enemy_by_z() -> bool:
     #   ⇒ 探针几乎永远 True ⇒ 开怪闸门形同虚设。
     #   现在只认**文字**：顶部读到「敌方信息 / 敌人信息」才算弹出（这才是 Z 的真实效果）。
     hit = any(k in (txt1 or "") for k in ("敌方信息", "敌人信息"))
-    changed = before is not None and _sig_diff(before, after)
+    before is not None and _sig_diff(before, after)
     ok = bool(hit)
     _decide("z_probe", text=txt1[:24], changed=round(float(_sig_diff(before, after)), 2) if before is not None else None, ok=ok)
     log.info("Z 探针：%s（text=%r changed=%s）", "有敌人" if ok else "无反应", txt1[:18],
