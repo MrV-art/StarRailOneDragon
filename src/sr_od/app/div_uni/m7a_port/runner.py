@@ -3813,163 +3813,122 @@ def _approach_door_until_f(max_seconds: float = 12.0):
             pass
     return "timeout"
 
-
 def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS) -> bool:
-    """**清场后的严格找门**（作者 2026-11-29 定稿）：
-    「打完首领，最多转一圈就必然能找到睁眼的门；找不到直接重置位置也能看见」。
+    """**过门唯一入口**（I7 规格 v1，2026-11-29 作者逐条确认）。
 
-    关键修正（2026-11-29 16:2x）：**转圈找的是"门"本身（眼睛模板），不是 F 提示** ——
-    F 提示只有贴近门才出现，站在远处转圈永远等不到 F（r76 就是这样转一圈后误判"没门"）。
-    找到门之后：PI 居中 → 走过去（approach_door 允许走位）→ 出现 F 就按 → 验阶段键。
+    设计意图（作者原话）：「不管是旋转 2 圈扫描，还是居中扫描，在找不到的时候都重置位置」。
+    作者拍板：① 重置 **1 次**；② SEARCH 扫 **2 圈**；③ **居中不收敛也算找不到**；④ 步长 **9°/步 × 80 步**；
+    ⑤ 重置后仍无门 ⇒ **BLOCKED**（不许再扫）。
 
-    只允许三种动作：**原地转视角 → 按 F → 重置位置**；不放任漫游。
-    返回 True = 已按 F 且阶段键变化（真过区）；False = 都没成。
+    状态机（终态只有三个）：
+        M1 判门 → 有门 ⇒ M3(FINE)
+        M2 SEARCH 2 圈（9°/步、每步检测、命中即停）→ 2 圈无门 ⇒ R
+        M3 FINE 居中（`_turn_to_door`，死区 60px、≤14 轮）→ 不收敛 ⇒ R
+        M4 走近（`_approach_door_until_f`，≤20s，边走边查 F）→ 20s 无 F ⇒ R；遇敌 ⇒ 交回开怪
+        M5 面板链 + 验阶段 → 阶段变了 ⇒ EXIT_PASSED；没变 ⇒ R
+        R  重置位置（**只 1 次**）→ 重进后判门：有 ⇒ M3；无 ⇒ BLOCKED
+
+    **禁止**（`door-fallback-budget` 闸门静态检查）：`_long_sweep` / `_try_exit_candidates`
+    / `_exit_by_walk_and_reenter` / 盲走扫场。这些是 r99 空转 150 秒的来源。
     """
     key0 = _stage_key()
+    _resets = 0
+    _search_step_deg = 9.0
+    _search_steps = 80          # 9° × 80 = 720° = 2 圈
+    _decide("door_v2", phase="enter", search_steps=_search_steps, step_deg=_search_step_deg)
 
-    def _press_if_door_label() -> bool:
+    def _terminal(name: str, ok: bool) -> bool:
+        log.info("过门终态 = %s", name)
+        _decide("door_v2", terminal=name, ok=ok, resets=_resets)
+        return ok
+
+    def _judge_door():
+        """M1：原地判门（一次抓帧，模板优先/眼睛兜底）。"""
         try:
-            lab = _prompt_label() or ""
-        except Exception:                    # noqa: BLE001
-            lab = ""
-        if not _should_press_f(lab):
-            return False
-        log.info("清场找门：F 提示=%r ⇒ 按 F", lab)
-        return bool(_press_f_series(key0))
-
-    # ① 原地转一圈，用**视觉**找门（眼睛模板）
-    box = None
-    _probe = _frame_grab()
-    _frame_w = _probe.shape[1] if _probe is not None else 3840
-    _min_w = int(0.03 * _frame_w)          # 4K 下 ≈115px；只在循环外算一次（抓帧很贵）
-    for i in range(turns):
-        # ★ 关键：**一次抓帧**同时给"门框 + 眼径"用（原来又调 _frame_door_box 又调
-        #   _frame_grab ⇒ 热循环里两次抓帧，被 latency_lint/hot_loop_test 判为违规）。
-        _frame = _frame_grab()
-        box, _ed = (None, 0.0)
-        if _frame is not None:
-            try:
-                _tb, _ed, _ts = _find_eyes_by_template(bgr=_frame)
-                box = _tb
-            except Exception:            # noqa: BLE001
-                box, _ed = None, 0.0
-            if box is None:
-                try:
-                    _ab, _aed, _as = _find_door_by_eye_anchor(bgr=_frame)
-                    if _ab is not None:
-                        box, _ed = _ab, _aed
-                except Exception:        # noqa: BLE001
-                    pass
-        if box is not None:
-            _w = box[1][0] - box[0][0]
-            # 2026-11-29 16:3x（r79 实测）：宽 98px 的"门"是假阳性，走过去是幻影 ⇒ 白走 8 秒再重置。
-            #   ★ 2026-11-29 16:5x 二次修正：原来 reject 分支后面**无条件 break**，
-            #     即使判定为假门也跳出了扫描循环（r80 实测"转 3 步看到门(98px) 然后就去重置"）。
-            #     现在：假门 ⇒ box=None **继续转**，只有真门才 break。
-            # 相对判据：门宽应 ≥ 2.0 倍眼径（两眼皮距就有 1.0~2.6 倍，门比那更宽）
-            _too_narrow = (_ed > 0 and _w < 2.0 * _ed) or (_w < _min_w)
-            if not _door_box_plausible(box, _frame.shape[1], _frame.shape[0]):
-                log.info("清场找门：第 %d 步框位置不合理（贴边/HUD区）⇒ 继续扫", i)
-                _decide("exit_door_reject", reason="implausible_roi",
-                        box=[list(box[0]), list(box[1])])
-                box = None
-            elif _too_narrow:
-                log.info("清场找门：第 %d 步疑似假门（宽 %d px < %d）⇒ 继续扫", i, _w, _min_w)
-                _decide("exit_door_reject", width=_w, min_width=_min_w)
-                box = None
-            else:
-                # 审查修正①（2026-11-29 19:3x）：眼睛命中后再用**整门模板确认一次**
-                #   （只做 1 次，约 0.7s；不能每步都做，144 步会跑到 100 秒）。
-                #   两者中心差 < 0.5 个门宽 ⇒ 认为是同一扇门；模板没命中就只做记录、不否决
-                #   （远距离/斜视时模板会退化，眼睛更可靠）。
-                _tbox, _tsc, _tname = _find_door_by_templates(bgr=_frame)
-                if _tbox is not None:
-                    _ecx = (box[0][0] + box[1][0]) / 2.0
-                    _etcx = (_tbox[0][0] + _tbox[1][0]) / 2.0
-                    _agree = abs(_ecx - _etcx) < 0.5 * _w
-                    _decide("door_confirm", tpl=_tname, score=round(_tsc, 3), agree=_agree)
-                    if _agree:
-                        box = _tbox          # 用模板框（边界更准）
-                        _w = box[1][0] - box[0][0]
-                log.info("清场找门：转 %d 步看到门（宽 %d px，模板确认=%s）",
-                         i, _w, _tname if _tbox is not None else "无")
-                _decide("exit_door_strict", phase="door_seen", turn=i)
-                break
-        if _press_if_door_label():
-            return True
-        if i and i % 12 == 0:
-            log.info("清场找门：已转 %d 步（约 %d 度，目标 2 圈）", i, int(i * 5))
-        _turn_ctx("after_battle_find_door", "search", _DOOR_SCAN_STEP)   # 实测 ≈5°/步
-        time.sleep(_DOOR_SCAN_SETTLE)
-
-    # ② 看到门 ⇒ 走过去（approach_door 属于允许走位的场景），途中出现 F 就按
-    if box is not None:
-        _ok_center = False
-        for _attempt in range(2):
-            try:
-                _ok_center = bool(_turn_to_door(box))
-            except Exception as exc:         # noqa: BLE001
-                log.debug("清场找门：居中失败 %s", exc)
-                _ok_center = False
-            log.info("清场找门：居中第 %d 次 → %s", _attempt + 1, "已居中" if _ok_center else "未收敛")
-            if _ok_center or _attempt == 1:
-                break
-            # 未收敛：重抓门框再试一次（检测抖动很常见）
-            box = _frame_door_box() or box
-        try:
-            # 作者 2026-11-29 19:5x：**看到门就直接往前走**（不再用像素差版的 _walk_f_gated）
-            _walk_res = _approach_door_until_f(12.0)
-            if _walk_res == "f_pressed":
-                return True
-            if _walk_res == "enemy_seen":
-                # 审查修正②（2026-11-29 19:3x）：路上出现敌人名牌 ⇒ **交回上层开怪**
-                #   （作者规则：所有怪必打）。原来会继续往下走并重置，把找到的门也丢了。
-                log.info("清场找门：走向门途中看到敌人 ⇒ 交回上层开怪（不重置）")
-                _decide("exit_door_strict", phase="enemy_on_the_way")
-                return False
+            return _frame_door_box()
         except Exception as exc:             # noqa: BLE001
-            log.warning("清场找门：走向门异常 %s: %s", type(exc).__name__, exc)
-        # 走一段后再试一次按 F（可能贴得还不够）
-        if _press_if_door_label():
-            return True
-        # 审查修正③（2026-11-29 19:3x）：**找到门但没过去** ⇒ 再试一轮居中+走，
-        #   而不是直接重置（重置要 25 秒，而门就在眼前）。两轮都不行才落到重置。
-        for _retry in range(2):
-            _b = _frame_door_box()
-            if _b is None:
-                break
-            try:
-                _turn_to_door(_b)
-            except Exception:                # noqa: BLE001
-                pass
-            if _walk_f_gated(6.0, key0) == "f_pressed":
-                return True
-            if _press_if_door_label():
-                return True
-        log.info("清场找门：找到门但两轮都没过去 ⇒ 才重置")
-        _decide("exit_door_strict", phase="door_found_not_passed")
+            log.warning("判门异常 %s: %s", type(exc).__name__, exc)
+            return None
 
-    # ③ 转完一圈（或走到也失败）仍没门 ⇒ 重置位置，重进后门在前方
-    log.info("清场找门：一圈没找到「睁眼的门」⇒ 重置位置（重进后门在前方）")
-    try:
-        _reset_position_closed(timeout=90.0)
-    except Exception as exc:                 # noqa: BLE001
-        log.warning("清场找门：重置位置异常 %s: %s", type(exc).__name__, exc)
+    def _search_two_rounds():
+        """M2：SEARCH 转 2 圈，每步检测，命中即停。"""
+        for i in range(_search_steps):
+            _turn_ctx("after_battle_find_door", "search", _search_step_deg / 120.0)
+            time.sleep(0.28)
+            box = _judge_door()
+            if box is not None:
+                log.info("SEARCH 第 %d/%d 步命中门 %r", i + 1, _search_steps, box)
+                _decide("door_v2", phase="search_hit", step=i + 1)
+                return box
+            if (i + 1) % 20 == 0:
+                log.info("SEARCH：已转 %d/%d 步（%d 度 ≈ %.1f 圈）",
+                         i + 1, _search_steps, int((i + 1) * _search_step_deg),
+                         (i + 1) * _search_step_deg / 360.0)
+        return None
 
-    # ④ 重进后再看：正面找门 → 走过去 → 按 F
-    box2 = _frame_door_box()
-    if box2 is not None:
+    def _center_and_pass(box):
+        """M3+M4+M5：居中 → 走近 → 按 F → 面板链 → 验阶段。返回 True/False/None(遇敌)。"""
         try:
-            _turn_to_door(box2)
-        except Exception:                    # noqa: BLE001
-            pass
-    if _walk_f_gated(5.0, _stage_key()) == "f_pressed":
-        return True
-    if _press_if_door_label():
-        return True
-    log.warning("清场找门：重置后仍没找到「睁眼的门」⇒ 报 blocked，不漫游")
-    _decide("exit_door_strict", result="blocked")
-    return False
+            centered = bool(_turn_to_door(box))
+        except Exception as exc:             # noqa: BLE001
+            log.warning("居中异常 %s: %s", type(exc).__name__, exc)
+            centered = False
+        if not centered:
+            log.info("FINE 居中未收敛（作者口径：也算'找不到'）⇒ 走重置")
+            _decide("door_v2", phase="center_failed")
+            return False
+        res = _approach_door_until_f(20.0)
+        if res == "enemy_seen":
+            log.info("走近途中遇敌 ⇒ 交回上层开怪（不算失败）")
+            _decide("door_v2", phase="enemy_on_the_way")
+            return None
+        if res != "f_pressed":
+            log.info("走近失败（%s）⇒ 走重置", res)
+            _decide("door_v2", phase="approach_failed", result=res)
+            return False
+        _handle_panels_until_stage()
+        k1 = _stage_key()
+        if k1 is not None and key0 is not None and _progress_key(k1) != _progress_key(key0):
+            log.info("过门成功：阶段 %r → %r", _stage_text(), _stage_text())
+            return True
+        log.info("按 F 后面板链走完但阶段没变 ⇒ 走重置")
+        _decide("door_v2", phase="stage_unchanged", key0=list(key0 or ()), key1=list(k1 or ()))
+        return False
+
+    box = _judge_door()
+    if box is None:
+        log.info("原地无门 ⇒ SEARCH 转 2 圈（9°×80）")
+        box = _search_two_rounds()
+    if box is not None:
+        r = _center_and_pass(box)
+        if r is True:
+            return _terminal("EXIT_PASSED", True)
+        if r is None:
+            return _terminal("ENEMY_SEEN", False)
+
+    # ---- R：重置位置（只允许 1 次）----
+    if _resets < 1:
+        _resets += 1
+        log.info("找不到门 ⇒ 重置位置（第 %d/1 次，暂离重进约 25s）", _resets)
+        _decide("door_v2", phase="reset", count=_resets)
+        try:
+            _reset_position_closed(timeout=90.0)
+        except Exception as exc:             # noqa: BLE001
+            log.warning("重置异常 %s: %s", type(exc).__name__, exc)
+        time.sleep(1.0)
+        box2 = _judge_door()
+        if box2 is not None:
+            log.info("重置后门在视野内 ⇒ 直接居中（不再扫描）")
+            _decide("door_v2", phase="after_reset_door")
+            r2 = _center_and_pass(box2)
+            if r2 is True:
+                return _terminal("EXIT_PASSED_AFTER_RESET", True)
+            if r2 is None:
+                return _terminal("ENEMY_SEEN", False)
+        return _terminal("BLOCKED", False)
+
+    return _terminal("BLOCKED", False)
+
 
 
 def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> bool:

@@ -1,0 +1,87 @@
+# -*- coding: utf-8 -*-
+"""L7：**找门兜底预算检查**（保护意图 I7）。
+
+意图（作者原话）：「不管是旋转 2 圈扫描，还是居中扫描，在找不到的时候都重置位置」。
+作者拍板：重置 1 次 / SEARCH 2 圈 / 居中不收敛也算找不到 / 步长 9°×80 步 / 重置后无门 ⇒ BLOCKED。
+
+r99 的教训：一圈没有之后还去「逐扇排除候选门 → 盲走 → 扫场」，131 秒白烧，最后还没重置。
+所以本闸门静态锁死：
+
+  R1  `_exit_door_strict` 体内**不许**调用 `_long_sweep` / `_try_exit_candidates`
+      / `_exit_by_walk_and_reenter` / `_blind_walk_and_poll_f`（一次都不行）；
+  R2  体内必须**同时**出现 `_reset_position_closed` 与 `"BLOCKED"`（有重置、有终态）；
+  R3  重置次数必须被限制为 1：出现 `_resets < 1` 之类的常量比较（防止有人改成 3 次/无限次）；
+  R4  SEARCH 必须是 9°/步 × 80 步（2 圈）：常量里能查到时校验，防止被悄悄改回小步长空转。
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+TARGET = ROOT / "src" / "sr_od" / "app" / "div_uni" / "m7a_port" / "runner.py"
+
+FORBIDDEN = {"_long_sweep", "_try_exit_candidates", "_exit_by_walk_and_reenter",
+             "_blind_walk_and_poll_f"}
+FUNC = "_exit_door_strict"
+
+
+def main() -> int:
+    tree = ast.parse(TARGET.read_text(encoding="utf-8"))
+    src = TARGET.read_text(encoding="utf-8")
+    fn = next((n for n in ast.walk(tree)
+               if isinstance(n, ast.FunctionDef) and n.name == FUNC), None)
+    if fn is None:
+        print(f"  X 找不到函数 {FUNC}（改名了？闸门需要同步更新）")
+        return 1
+    body_src = ast.get_source_segment(src, fn) or ""
+    bad: list[str] = []
+
+    # R1 禁止的兜底
+    for name in sorted(FORBIDDEN):
+        if re.search(rf"\b{name}\s*\(", body_src):
+            bad.append(f"{FUNC} 里调用了禁止的兜底 {name}()（I7：一圈没有就重置，不许扫场/盲走）")
+
+    # R2 必须既有重置又有 BLOCKED 终态
+    if "_reset_position_closed(" not in body_src:
+        bad.append(f"{FUNC} 里没有 _reset_position_closed（I7 要求找不到就重置）")
+    if "BLOCKED" not in body_src:
+        bad.append(f"{FUNC} 里没有 BLOCKED 终态（重置后仍无门必须停下来报 blocked）")
+
+    # R3 重置上限必须是 1
+    m = re.search(r"_resets\s*<\s*(\d+)", body_src)
+    if not m:
+        bad.append(f"{FUNC} 里找不到 '_resets < N' 的重置上限（防止无限重置）")
+    elif int(m.group(1)) != 1:
+        bad.append(f"{FUNC} 的重置上限是 {m.group(1)}，作者只批准 1 次")
+
+    # R4 SEARCH 步长/步数
+    m_step = re.search(r"_search_step_deg\s*=\s*([\d.]+)", body_src)
+    m_cnt = re.search(r"_search_steps\s*=\s*(\d+)", body_src)
+    if not m_step or not m_cnt:
+        bad.append(f"{FUNC} 里找不到 _search_step_deg / _search_steps")
+    else:
+        step, cnt = float(m_step.group(1)), int(m_cnt.group(1))
+        if abs(step - 9.0) > 0.01:
+            bad.append(f"SEARCH 步长是 {step}°，作者定的是 9°（门角宽 15~20°，步长过大/过小都不对）")
+        if cnt != 80:
+            bad.append(f"SEARCH 步数是 {cnt}，9°×80=720°=2 圈，作者定的是 80")
+        if abs(step * cnt - 720.0) > 1.0:
+            bad.append(f"SEARCH 总角度 {step * cnt}° ≠ 720°（2 圈）")
+
+    if bad:
+        for b in bad:
+            print(f"  X {b}")
+        print("  结果：FAIL")
+        return 1
+    print(f"  OK {FUNC}：无禁止兜底、有重置(≤1 次)与 BLOCKED 终态、SEARCH = 9°×80 = 720°(2 圈)")
+    print("  结果：PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.exit(main())

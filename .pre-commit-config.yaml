@@ -107,3 +107,10 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      # ⑬ 找门兜底预算（I7）：一圈没有就重置，禁止扫场/盲走
+      - id: door-budget
+        name: 找门兜底预算（I7）
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/door_fallback_budget_test.py
+        language: system
+        pass_filenames: false
+        always_run: true
