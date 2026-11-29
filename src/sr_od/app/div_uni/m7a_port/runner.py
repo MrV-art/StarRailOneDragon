@@ -6248,6 +6248,10 @@ def _notify_human(subject: str, detail: str, *, force: bool = False) -> bool:
 #: 各界面判据的裁剪区（都用**小裁剪 + 单行 OCR**，比全屏 OCR 快 3~5 倍）
 RESET_CROP_STAGE = (0.00, 0.00, 0.30, 0.07)    # 阶段行「（4/13）第一位面-首领」
 RESET_CROP_PAUSE = (0.58, 0.79, 0.30, 0.08)    # 暂停面板「暂离」（实测 @1349,895）
+#: ★ 2026-11-29 22:4x（作者裁定 C）：差分宇宙的暂停面板是「週期演算」overlay，
+#:   它的「暂离」实测在 y≈0.757（2646,1634 / 3840,2160），**落在上面那个裁剪区外** ⇒
+#:   原来既判不出 pause、也点不到按钮。这里给一个覆盖两种面板的宽区。
+RESET_CROP_PAUSE_WIDE = (0.55, 0.65, 0.42, 0.30)
 RESET_CROP_RESUME = (0.20, 0.64, 0.34, 0.08)   # 模式选择「继续进度」（实测 @587,754）
 RESET_CROP_START = (0.70, 0.86, 0.28, 0.10)    # 模式选择「开始游戏」（实测 @1587,960）
 #: 轮询间隔：闭环靠"看到变化"推进，不靠 sleep
@@ -6273,6 +6277,12 @@ def _screen_kind() -> str:
     ★ 闭环的基础：**先认清自己在哪，再决定按什么**。每个判据都是小裁剪 OCR，
       ~150-250ms；三个裁剪加起来也比一次全屏 OCR 快。
     """
+    # ★★ 2026-11-29 22:4x（作者裁定 C）：**暂停面板必须先判**。
+    #   差分宇宙的「週期演算」overlay 是半透明遮罩，**左上阶段行依然可见** ——
+    #   原来先判阶段行 ⇒ 永远返回 in_run ⇒ 永远不去点「暂离」，只会反复按 ESC。
+    _ptxt = _ocr_line(RESET_CROP_PAUSE_WIDE)
+    if "暂离" in _ptxt or "结束并结算" in _ptxt:
+        return "pause"
     stage = _ocr_line(RESET_CROP_STAGE)
     if "/" in stage and any(ch.isdigit() for ch in stage):
         return "in_run"
@@ -6390,7 +6400,7 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
 
         elif kind == "pause":
             if _act_allowed():
-                if not _click_reset_button("暂离", RESET_CROP_PAUSE):
+                if not _click_reset_button("暂离", RESET_CROP_PAUSE_WIDE):
                     _send_key_raw("esc", up=False); time.sleep(0.05); _send_key_raw("esc", up=True)        # 面板没读到就再开一次
                     acts["esc"] += 1
                 else:
