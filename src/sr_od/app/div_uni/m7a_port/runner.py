@@ -1112,11 +1112,11 @@ def _scan_enemy_by_turning(max_steps: int = 0, dx_ratio: float = 0.14) -> bool:
       （r48 实测：转身 10 步≈200° 才看到名牌，然后一路被挡）。
       ⇒ 只允许 ±2 步（≈±40°）微调，转不到就说明怪不在附近，交给上层"向前走"。
     """
-    if _see_enemy():
+    if _see_enemy_fast():
         return True
     for i in range(max_steps):
         _turn_camera(dx_ratio if i % 2 == 0 else -dx_ratio * 2)
-        if _see_enemy():
+        if _see_enemy_fast():
             log.info("小范围转身 %d 步后看到敌人名牌", i + 1)
             return True
     return False
@@ -2031,6 +2031,7 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
                 time.sleep(0.5)
             if not _door_box(self):
                 log.info("走门：门框已丢 ⇒ 改为连续前进 + 轮询 F")
+                # latency-ok: 一次性收尾动作，不在高频采样循环里
                 return _walk_until_f_or_stage(self, max_seconds=10.0)
             continue
 
@@ -3256,9 +3257,9 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
                     log.info("走位中看到敌人名牌（模板 9ms）⇒ 立刻停下（第 %d 轮）", round_i + 1)
                     _decide("engage_see_enemy", round=round_i + 1)
                     break
-                if _check_divergent_z():
-                    saw_z = True
-                    break
+                # 2026-11-29 13:2x：删掉 _check_divergent_z()（它会走 OCR 路径），
+                #   名牌模板 9ms 已覆盖"有目标"这个语义。
+                pass
                 if time.monotonic() >= _z_next:
                     _z_next = time.monotonic() + 1.2
                     # ★ 2026-11-29 11:5x 修"不动"：原来每次按 Z 后都做一次 OCR 面板检测
@@ -3301,7 +3302,7 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
                     _decide("engage", z=saw_z, round=round_i + 1, skip="no_target")
                     time.sleep(0.5)
                     continue
-            log.info("开怪：Z=%s 名牌=%s ⇒ 平 A 两次（第 %d 轮）", saw_z, _see_enemy(fast_only=True), round_i + 1)
+            log.info("开怪：Z=%s 名牌=%s ⇒ 平 A 两次（第 %d 轮）", saw_z, _see_enemy_fast(), round_i + 1)
             _decide("engage", z=saw_z, round=round_i + 1)
             if not _check_attack_enabled():
                 log.info("⚠ ATTACK_ENABLED=False ⇒ 跳过平A（验证逻辑模式）")
@@ -5008,11 +5009,12 @@ def _explore_for_targets(self, max_seconds: float = 150.0, leg_seconds: float = 
                     auto.press_key_down("w")
                     auto.press_key_down("shift")
                     continue
-                if _see_enemy():
+                if _see_enemy_fast():
                     auto.press_key_up("w")
                     auto.press_key_up("shift")
                     log.info("巡逻中看到敌人名牌 ⇒ 边走边打")
                     if _approach_and_attack(self):
+                        # latency-ok: 已经确认看到名牌后的**一次性**等待，不是采样循环
                         _done2 = _wait_battle_end(self)
                         _dismiss_panels(self, max_seconds=25.0)   # 选祝福等
                         if not _done2:

@@ -93,7 +93,9 @@ def main() -> int:
         return 0 if ok else 1
 
     print("[3/4] 回归：advance_loop_test")
+    ok &= _run([py, str(ROOT / "tools" / "dbg" / "latency_lint.py")])
     ok &= _run([py, str(ROOT / "tools" / "dbg" / "advance_loop_test.py")])
+    ok &= _run([py, str(ROOT / "tools" / "dbg" / "hot_loop_test.py")])
     ok &= _run([py, str(ROOT / "tools" / "dbg" / "enemy_detect_test.py")])
     print("[4/4] 回归：loop_smoke")
     ok &= _run([py, str(ROOT / "tools" / "dbg" / "loop_smoke.py")])
