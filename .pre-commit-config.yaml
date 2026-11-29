@@ -82,3 +82,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      # ⑩ 按键通道（L3）：游戏按键必须带扫描码（原始 SendInput）
+      #    结论来源：pynput/btn_press 注入的事件无扫描码 ⇒ 崩铁忽略（实测按住 W 2.5s 角色不动，
+      #    同一位置换带 SCANCODE 的 SendInput 则门框 187→244→413）。详见脚本头注释。
+      - id: key-channel
+        name: 按键通道（游戏按键必须带扫描码）
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/key_channel_test.py
+        language: system
+        pass_filenames: false
+        always_run: true
