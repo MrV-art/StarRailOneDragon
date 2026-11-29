@@ -4335,7 +4335,7 @@ def _our_battle_stage(self):
       v3 转身扫描 + 边走边打 → 实机 21:30 / 12:47 两次成功（第 1~3 步就进战斗）
       v4 加"撞墙转身"与"连续前进+F 轮询"
       v5（本版）清完的区域**既没敌人也没门也没事件**（18:06 取证：4 个朝向全空），
-         说明目标不在搜索半径内 ⇒ 用 **_explore_for_targets 网格巡逻**兜住：
+         说明目标不在搜索半径内 ⇒ 改为**统一过门链**（找不到就重置，不再漫游）：
          一段段走 + 每段转 90°（左右交替），途中遇到门/敌人/F/阶段推进立刻处理。
     """
     before = _stage_text()
@@ -4447,8 +4447,10 @@ def _our_battle_stage(self):
         log.info("门候选尝试成功 ⇒ 交给主循环处理「选择下一站」")
         return
 
-    # ② 主路径：网格巡逻（同时覆盖"找残余敌人 / 找门 / 找 F 交互"）
-    if _explore_for_targets(self, max_seconds=90.0, leg_seconds=6.0):
+    # ② 主路径：**统一走 I7 过门链**（作者 2026-11-29 裁定 A）
+    #   ★ 原先是"网格巡逻 90 秒"（每段走 6 秒 + 转 90°，内含 _long_sweep）——
+    #     已删除：属"放任漫游/扫场"，与「找不到门正面就直接重置」冲突。
+    if _exit_door_strict() == "EXIT_PASSED":
         return
 
     # ②.5 巡逻也没结果 ⇒ 再环视一次找「随意门」（出口判据比门框可靠）
@@ -5923,149 +5925,6 @@ def _long_sweep(self, seconds_per_dir: float = 25.0, directions: int = 4) -> boo
         _turn_ctx("no_target_area", "search", 0.62)
         time.sleep(0.3)
     return False
-
-
-def _explore_for_targets(self, max_seconds: float = 150.0, leg_seconds: float = 5.0) -> bool:
-    """网格巡逻：一段段走 + 每段结束转 90°，途中处理"门/F/战斗/阶段推进"。
-
-    为什么需要（2026-11-24 18:06 实机取证）：1/13 战斗区清完后，
-    4 个朝向**既没有敌人名牌、也没有门框、也没有事件**（detect_events 全空），
-    而 HUD 仍是 0/1 —— 说明出口/残余目标不在我们当前的搜索半径内。
-    之前的"原地转一圈 + 前压 20 秒 + 3 个位置"覆盖太浅，所以改成**连续走格子**：
-      * 每段走 leg_seconds（其中每隔 0.3 秒：查 F 提示 → 查门框 → 查阶段推进，并点一次攻击）
-      * 看到门就对齐走进去；看到 F 就按；看到敌人名牌就朝它边走边打
-      * 每段结束转 90°（左右交替，避免总朝一侧兜圈）
-    """
-    from sr_od.app.div_uni.m7a_compat import auto
-
-    key0 = _stage_key()
-    started = time.monotonic()
-    turn_dir = 1.0
-    _visual_next = time.monotonic() + 2.0      # 视觉找门的节流（每 ~2 秒一次）
-
-    def advanced() -> bool:
-        k = _stage_key()
-        return k is not None and key0 is not None and k != key0
-
-    def f_prompt() -> bool:
-        # ★ 2026-11-25 19:4x：原来只查旧模板 DOOR_F_TEMPLATE —— 它在本机 4K 归一化帧上只有
-        #   0.888（阈值 0.9）⇒ 这里永远"看不到 F 提示"（长距扫场 20 秒从未命中就是这么来的）。
-        #   改用 _f_prompt()（新旧模板取或，M1 回归 13/13 验证）。
-        return _f_prompt()
-
-    _decide("patrol", phase="start", max_seconds=max_seconds, leg_seconds=leg_seconds)
-    # 覆盖统计：每段开始时记一次画面签名，段尾比较 —— 用来区分"走了"还是"被挡住原地转"
-    _leg_sig = _screen_sig()
-    _moved_legs = 0
-    _blocked_legs = 0
-    legs = 0
-    while time.monotonic() - started < max_seconds:
-        legs += 1
-        log.info("巡逻第 %d 段（已 %.0fs / %.0fs）", legs, time.monotonic() - started, max_seconds)
-        _leg_sig = _screen_sig()
-        # ★ 2026-11-27 18:1x：先看有没有**指路箭头**（▸▸▸）—— 有就朝它走，
-        #   这是"游戏自己给的推荐方向"，比随机巡逻靠谱。
-        try:
-            if _find_guide_arrow() is not None:
-                log.info("看到指路箭头 ⇒ 先跟箭头走一段")
-                if _follow_guide_arrow(self, max_seconds=12.0):
-                    return True
-        except Exception as exc:             # noqa: BLE001
-            log.debug("跟箭头失败：%s: %s", type(exc).__name__, exc)
-        leg_deadline = time.monotonic() + leg_seconds
-        auto.press_key_down("w")
-        auto.press_key_down("shift")
-        try:
-            while time.monotonic() < leg_deadline:
-                time.sleep(0.3)
-                # ★ 模态面板优先（选祝福等）：处理掉就立刻回主循环重新判定阶段
-                if _dismiss_panels(self, max_seconds=3.0):
-                    log.info("巡逻中处理了模态面板 ⇒ 回主循环重新判定")
-                    return True
-                # ★ 2026-11-26 03:2x：巡逻中**每 ~2 秒**做一次视觉找门。
-                #   夜景区 F 提示要很近才亮，只靠"看到 F"永远发现不了远处的门。
-                if time.monotonic() >= _visual_next:
-                    _visual_next = time.monotonic() + 2.0
-                    vbox = _find_random_door_visual()
-                    if vbox is not None:
-                        auto.press_key_up("w")
-                        auto.press_key_up("shift")
-                        log.info("巡逻中**视觉**找到「随意门」⇒ 转向接近")
-                        _turn_to_door(vbox, max_steps=3)
-                        if _approach_door_checked(self, vbox, key0, max_seconds=15.0):
-                            return True
-                        auto.press_key_down("w")
-                        auto.press_key_down("shift")
-                if advanced():
-                    log.info("巡逻中阶段已推进：%r → %r", key0, _stage_text())
-                    return True
-                if f_prompt():
-                    auto.press_key_up("w")
-                    auto.press_key_up("shift")
-                    log.info("巡逻中发现 F 提示 ⇒ 按 F")
-                    if _press_f_series(key0):
-                        return True
-                    auto.press_key_down("w")
-                    auto.press_key_down("shift")
-                    continue
-                box = _door_box(self)
-                if box and not _ev_handled(box):
-                    # ★ 2026-11-26 03:2x 修正：原来要求"看到门的同时就有 F/门图标"，
-                    #   夜里离门远时 F 还没亮 ⇒ 永远进不去。改成**走过去 + 标签确认**：
-                    #   接近过程中只有在标签读到「随意门」时才按 F；读出来不是就拉黑。
-                    auto.press_key_up("w")
-                    auto.press_key_up("shift")
-                    (x1, _y1), (x2, _y2) = box
-                    log.info("巡逻中看到门候选（cx=%d）⇒ 标签确认式接近", (x1 + x2) // 2)
-                    _turn_to_door(box, max_steps=2)
-                    if _approach_door_checked(self, box, key0, max_seconds=12.0):
-                        return True
-                    _mark_ev(box)
-                    log.info("该候选不是「随意门」⇒ 拉黑，继续巡逻")
-                    auto.press_key_down("w")
-                    auto.press_key_down("shift")
-                    continue
-                if _see_enemy_fast():
-                    auto.press_key_up("w")
-                    auto.press_key_up("shift")
-                    log.info("巡逻中看到敌人名牌 ⇒ 边走边打")
-                    if _approach_and_attack(self):
-                        # latency-ok: 已经确认看到名牌后的**一次性**等待，不是采样循环
-                        _done2 = _wait_battle_end(self)
-                        _dismiss_panels(self, max_seconds=25.0)   # 选祝福等
-                        if not _done2:
-                            log.info("巡逻：战斗未确认打完 ⇒ 继续清怪")
-                            continue
-                        if advanced():
-                            return True
-                    auto.press_key_down("w")
-                    auto.press_key_down("shift")
-                    continue
-                (_check_attack_enabled() and auto.mouse_click(960, 520))      # 边走边打（维持与 M7A 相同的战斗触发方式）
-        finally:
-            auto.press_key_up("w")
-            auto.press_key_up("shift")
-        # 一段结束：先量这一段的实际位移，再转 90°
-        try:
-            if _sig_diff(_leg_sig, _screen_sig()) > 1.0:
-                _moved_legs += 1
-            else:
-                _blocked_legs += 1
-        except Exception as exc:                    # noqa: BLE001
-            log.debug('f_prompt 忽略异常', exc)
-        _turn_ctx("no_target_area", "search", 0.62 * turn_dir)
-        turn_dir = -turn_dir
-        time.sleep(0.3)
-    log.warning("巡逻 %.0f 秒仍未推进（%d 段）⇒ 补 15 秒连续走", max_seconds, legs)
-    _decide("patrol", phase="end", result="stagnated", legs=legs,
-            moved_legs=_moved_legs, blocked_legs=_blocked_legs,
-            seconds=time.monotonic() - started)
-    if _walk_until_f_or_stage(self, max_seconds=15.0):
-        return True
-    log.info("补走无果 ⇒ 长距扫场（4 方向 × 25 秒）")
-    if _long_sweep(self):
-        return True
-    return advanced()
 
 
 def _our_stage_finish(self) -> None:

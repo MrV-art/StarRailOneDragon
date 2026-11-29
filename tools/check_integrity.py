@@ -47,7 +47,7 @@ RUNNER_FUNCS = [
     "_walk_until_f_or_stage", "_turn_to_door", "_walk_into_door",
     # 区域流程
     "_ours_advance_after_battle", "_our_battle_stage", "_dismiss_panels",
-    "_explore_for_targets", "_long_sweep", "_our_event_stage", "_our_stage_finish",
+    "_long_sweep", "_our_event_stage", "_our_stage_finish",
     # 主循环与对外入口
     "_our_loop", "run_divergent_universe", "dry_run",
 ]
