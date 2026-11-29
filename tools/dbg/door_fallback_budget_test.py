@@ -29,6 +29,25 @@ FORBIDDEN = {"_long_sweep", "_try_exit_candidates", "_exit_by_walk_and_reenter",
 FUNC = "_exit_door_strict"
 
 
+def _check_event_area() -> list[str]:
+    """R5：事件区/奖励区必须交给统一过门链，不许自己扫场/盲走/逐扇排除。"""
+    import re as _re
+
+    p = (ROOT / "src" / "sr_od" / "app" / "div_uni" / "m7a_port" / "runner.py")
+    src = p.read_text(encoding="utf-8")
+    m = _re.search(r"(?ms)^def _our_event_stage\(.*?(?=^def )", src)
+    out: list[str] = []
+    if not m:
+        return ["找不到 _our_event_stage（事件区 handler）"]
+    body = m.group(0)
+    for bad in FORBIDDEN:
+        if bad + "(" in body:
+            out.append(f"事件区 handler 里仍调用 {bad}()（I7 要求统一走 _exit_door_strict）")
+    if "_exit_door_strict(" not in body:
+        out.append("事件区 handler 没有调用 _exit_door_strict()（I7 要求统一入口）")
+    return out
+
+
 def main() -> int:
     tree = ast.parse(TARGET.read_text(encoding="utf-8"))
     src = TARGET.read_text(encoding="utf-8")
@@ -39,6 +58,7 @@ def main() -> int:
         return 1
     body_src = ast.get_source_segment(src, fn) or ""
     bad: list[str] = []
+    bad.extend(_check_event_area())
 
     # R1 禁止的兜底
     for name in sorted(FORBIDDEN):

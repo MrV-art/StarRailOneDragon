@@ -5991,37 +5991,23 @@ def _our_event_stage(self) -> None:
     if _orientation_reload(self):
         key0 = _stage_key() or key0
 
-    log.warning("事件区 3 轮未成 ⇒ 先逐扇排除候选门（装饰门不出 F），再直走/重置")
+    # ★★ 2026-11-29 21:2x（作者裁定 A）：事件区/奖励区**不再自己兜底**，
+    #   统一交给 I7 规格的 _exit_door_strict：判门 → SEARCH 2 圈 → FINE 居中 →
+    #   走近 → F → 面板链 → 验阶段；找不到就**重置位置（1 次）**，仍没有 ⇒ BLOCKED。
+    #   作者口径：「它在这里找不到门的正面就应该直接去重置位置」
+    #   实测依据（2026-11-29 21:1x）：奖励区那扇门是**背面**，眼睛法 score=0.000、
+    #   整门模板 0.390（<0.65）⇒ 检测器本来就正确判"没有门"，是旧兜底在原地空转 90 秒。
+    log.warning("事件区 3 轮未成 ⇒ 交给 I7 统一过门链（找不到门正面就重置，不再逐扇排除/盲走/扫场）")
     try:
-        if _try_exit_candidates(self, max_candidates=5, per_try=7.0):
-            log.info("事件区：逐扇排除候选门 ⇒ 已过区")
-            return
-    except Exception as exc:                 # noqa: BLE001
-        log.warning("事件区 exit_candidates 异常：%s: %s", type(exc).__name__, exc)
-    log.warning("事件区 逐扇排除也没成 ⇒ 再照 M7A 直走+F轮询（走不通就重置位置）")
-    try:
-        if _exit_by_walk_and_reenter(self, tries=3, walk_seconds=12.0):
-            log.info("事件区：直走+重置位置 已过区")
-            return
-    except Exception as exc:                 # noqa: BLE001
-        log.warning("事件区 exit_by_walk_and_reenter 异常：%s: %s", type(exc).__name__, exc)
-    log.warning("事件区 直走也没成 ⇒ 再按 M7A 方式对准区域标签走过去，最后看随意门")
-    # ★★ 2026-11-27 22:5x 同上：M7A 的 portal_opening_days 才是正解（OCR 区域标签 → 对准 → 走过去）
-    try:
-        if _pass_portal(self, desired=None, tries=1):
-            log.info("事件区：按 M7A 方式对准区域标签走过去 ⇒ 已过区")
-            return
-    except Exception as exc:                 # noqa: BLE001
-        log.warning("事件区 pass_portal 异常：%s: %s", type(exc).__name__, exc)
-    # ★ 2026-11-26 02:0x：出口就是粉色的「随意门」，站在门前 F 标签直接写「随意门」。
-    #   比"长距扫场 + 撞墙"高效得多（扫场是撞墙才发现的最后手段）。
-    if _find_random_door(self):
-        log.info("已进入随意门 ⇒ 交给主循环处理「选择下一站」")
+        _res = _exit_door_strict()
+    except Exception as exc:                     # noqa: BLE001
+        log.warning("事件区：过门链异常 %s: %s", type(exc).__name__, exc)
+        _res = "BLOCKED"
+    log.info("事件区：过门链终态 = %s", _res)
+    if _res == "EXIT_PASSED":
         return
-    if _long_sweep(self, seconds_per_dir=20.0, directions=3):
-        return
-    # ★ 20:1x：扫场也失败 ⇒ 走固定脱困（不依赖画面差度量）
-    _retreat_to_entrance(self)
+    _decide("event_area_exit", result=_res)
+    return
 
 def _long_sweep(self, seconds_per_dir: float = 25.0, directions: int = 4) -> bool:
     """长距离扫场：每个方向**连续走 25 秒**（期间轮询 F），四方向覆盖大区域。
