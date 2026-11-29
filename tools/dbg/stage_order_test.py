@@ -81,7 +81,10 @@ def main() -> int:
 
         walkers = {c.func.id for c in ast.walk(strict)
                    if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
-                   and c.func.id in ("_walk_f_gated", "_walk_until_f_or_stage", "_long_sweep")}
+                   # 2026-11-29 16:6x 作者：看到门要**走过去**才算正常（approach_door 允许走位）；
+                   #   所以 _walk_f_gated 放行，只禁漫游/扫场/转圈找怪这三类。
+                   and c.func.id in ("_walk_until_f_or_stage", "_long_sweep",
+                                     "_explore_for_targets", "_scan_enemy_by_turning")}
         if walkers:
             print(f"  X 清场找门里出现走位调用：{sorted(walkers)}"
                   "（作者规则：非必要不要按方向键，会走进角落卡死）")

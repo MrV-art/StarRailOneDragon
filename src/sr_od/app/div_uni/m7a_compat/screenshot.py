@@ -120,22 +120,38 @@ class Screenshot:
         if not found:
             return False
 
-        hwnd = found[0]
-        try:
-            left, top, right, bottom = win32gui.GetWindowRect(hwnd)
-            # 尽量用客户区（去掉标题栏/边框），游戏一般是无边框全屏，两者一致
+        # ★ 2026-11-29 16:5x 实测：同标题会出现**多个窗口**（当时 4 个：
+        #   2822474 / 123538034 / 983334 / 20709660，都是一个 pid 的 Unity 窗口）。
+        #   旧代码取 found[0]，正好取到一个取不到画面的"鬼窗口" ⇒ take_screenshot
+        #   报「未找到游戏窗口」。现在按**客户区面积最大**挑真正那个。
+        best = None
+        for hwnd in found:
             try:
-                client = win32gui.GetClientRect(hwnd)
-                origin = win32gui.ClientToScreen(hwnd, (0, 0))
-                left, top = origin
-                right, bottom = origin[0] + client[2], origin[1] + client[3]
+                if win32gui.IsIconic(hwnd):
+                    continue
+                left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+                try:
+                    client = win32gui.GetClientRect(hwnd)
+                    origin = win32gui.ClientToScreen(hwnd, (0, 0))
+                    left, top = origin
+                    right, bottom = origin[0] + client[2], origin[1] + client[3]
+                except Exception:
+                    pass
+                w, h = int(right - left), int(bottom - top)
+                if w < 320 or h < 200:          # 鬼窗口/零尺寸，跳过
+                    continue
+                area = w * h
+                if best is None or area > best[0]:
+                    best = (area, hwnd, left, top, w, h)
             except Exception:
-                pass
-            return Window(title, hwnd, int(left), int(top),
-                          int(right - left), int(bottom - top))
-        except Exception as exc:
-            log.error("读取窗口区域失败：%s", exc)
+                continue
+        if best is None:
+            log.warning("标题匹配到 %d 个窗口，但没有可用尺寸的（全部过小或最小化）", len(found))
             return False
+        _area, hwnd, left, top, w, h = best
+        if len(found) > 1:
+            log.info("同标题窗口 %d 个 ⇒ 选客户区最大的 hwnd=%s (%dx%d)", len(found), hwnd, w, h)
+        return Window(title, hwnd, int(left), int(top), int(w), int(h))
 
     @staticmethod
     def get_window_region(window):
@@ -190,6 +206,59 @@ class Screenshot:
         with mss.mss() as sct:
             shot = sct.grab(region)
             return Image.frombytes("RGB", shot.size, shot.rgb)
+
+    @staticmethod
+    def _make_dpi_aware():
+        """声明 per-monitor DPI 感知 —— 否则 Win32/mss 都会被虚拟化。
+
+        ★ 2026-11-29 16:5x 实测：不声明时 3840×2160 的窗口被报成 1920×1080，
+          mss 只截到**屏幕左上四分之一**，于是所有"画面对不上/转视角无效"都是假的。
+        """
+        try:
+            import ctypes
+
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except Exception:
+            try:
+                ctypes.windll.user32.SetProcessDPIAware()
+            except Exception:
+                pass
+
+    @staticmethod
+    def capture_native(title):
+        """**按原生分辨率**截整窗（4K 就返回 3840×2160），作者 2026-11-29 要求不再归一化。
+
+        返回 ``(np.ndarray BGR, (w, h))`` 或 ``None``。
+        """
+        import numpy as np
+
+        Screenshot._make_dpi_aware()
+        window = Screenshot.get_window(title)
+        if not window:
+            return None
+        left, top, width, height = int(window.left), int(window.top), int(window.width), int(window.height)
+        if width <= 0 or height <= 0:
+            return None
+        region = {"left": left, "top": top, "width": width, "height": height}
+        img = None
+        try:
+            import mss
+
+            with mss.mss() as sct:
+                shot = sct.grab(region)
+                arr = np.asarray(shot)          # BGRA
+                img = arr[:, :, :3].copy()      # BGR
+        except Exception:
+            img = None
+        if img is None:
+            try:
+                from PIL import ImageGrab
+
+                pil = ImageGrab.grab(bbox=(left, top, left + width, top + height), all_screens=True)
+                img = np.asarray(pil.convert("RGB"))[:, :, ::-1].copy()
+            except Exception:
+                return None
+        return img, (width, height)
 
     @staticmethod
     def take_screenshot(title, crop=(0, 0, 1, 1), use_background_screenshot=None,

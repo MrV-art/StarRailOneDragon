@@ -1046,6 +1046,80 @@ DOOR_PINK_MIN_RATIO = 0.12
 
 _REL_PX_PER_DEG = 40.0
 
+def _game_hwnd():
+    """取**真正的**游戏窗口句柄。
+
+    ★ 2026-11-29 16:5x 实测：同标题会出现 5 个窗口（同一个 pid）：
+        hwnd=123538034  3840x2160   ← 真正渲染的那个
+        hwnd=2822474      131x36    ← 鬼窗口（像标题条）
+        hwnd=983334/20709660/33686912  0x0 ← 鬼窗口
+      旧实现取第一个匹配 ⇒ 前台被抢到**鬼窗口**上，游戏收不到任何输入
+      （SendInput 成功返回 1，但画面纹丝不动 —— 相位相关位移恒为 0）。
+      现在按**客户区面积最大**挑。
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    u = ctypes.windll.user32
+    found = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+    def _cb(hwnd, _l):
+        try:
+            n = u.GetWindowTextLengthW(hwnd)
+            if not n:
+                return True
+            buf = ctypes.create_unicode_buffer(n + 1)
+            u.GetWindowTextW(hwnd, buf, n + 1)
+            if "星穹铁道" not in buf.value:
+                return True
+            if not u.IsWindowVisible(hwnd):
+                return True
+            r = wintypes.RECT()
+            u.GetWindowRect(hwnd, ctypes.byref(r))
+            w, h = r.right - r.left, r.bottom - r.top
+            if w >= 640 and h >= 360:
+                found.append((w * h, hwnd))
+        except Exception:                    # noqa: BLE001
+            pass
+        return True
+
+    u.EnumWindows(_cb, 0)
+    if not found:
+        return 0
+    found.sort(reverse=True)
+    return found[0][1]
+
+
+def _ensure_foreground() -> bool:
+    """确保游戏在前台 —— **发送任何输入前必须过这一关**。
+
+    ★ 2026-11-29 16:3x 根因：作者开了别的页面盖住游戏后，r76 那一整轮"转一圈找门"
+      转了 **23 次**（日志里 turn_camera 决策 8+15 条）却一次都没转出画面变化 ——
+      因为 **游戏不在前台，SendInput 的鼠标移动全发给了别的窗口**。
+      截图不需要前台（所以画面照常能抓、能识别），但输入必须前台。
+    """
+    import ctypes
+
+    u = ctypes.windll.user32
+    hwnd = _game_hwnd()
+    if not hwnd:
+        return False
+    if u.GetForegroundWindow() == hwnd:
+        return True
+    u.ShowWindow(hwnd, 9)          # SW_RESTORE
+    u.keybd_event(0x12, 0, 0, 0)   # 合成 ALT，绕过前台锁
+    u.SetForegroundWindow(hwnd)
+    u.keybd_event(0x12, 0, 2, 0)
+    for _ in range(10):
+        if u.GetForegroundWindow() == hwnd:
+            log.info("已把游戏窗口切回前台")
+            return True
+        u.SetForegroundWindow(hwnd)
+        time.sleep(0.05)
+    log.warning("前台切换失败：游戏窗口不是前台，输入可能无效")
+    return False
+
 
 def _rel_move(dx_px: int, dy_px: int = 0, steps: int = 30) -> None:
     """**只移动鼠标**（不按任何键）转视角 —— 星铁默认鼠标移动即转镜头。
@@ -1140,6 +1214,8 @@ def _turn_camera(dx_ratio: float = 0.14, duration: float = 0.35) -> None:
       ``duration`` 仅为兼容旧签名保留，不再使用（相对位移的节奏由 steps 控制）。
     """
     deg = float(dx_ratio) * 120.0
+    # 2026-11-29 16:3x：输入前必须确保游戏在前台（否则鼠标移动发给了别的窗口，白转）
+    _ensure_foreground()
     # 2026-11-29 15:1x 作者纠正：转视角只移动鼠标，**不许按左键**（左键=攻击）
     _rel_move(int(deg * _REL_PX_PER_DEG))
 
@@ -2452,6 +2528,9 @@ def _find_door_by_eye_anchor(bgr=None):
                     pair_score = (s1 + mx2) / 2.0
                     if pair_score <= best[0]:
                         continue
+                    # 眼径合理性（与严格配对同一门槛）：ed=10px 这种必然是误报
+                    if not (0.008 * fw <= ed <= 0.09 * fw):
+                        continue
                     gap = math.hypot(e1[1] - e2[1], e1[2] - e2[2])
                     if not (1.0 * ed <= gap <= 2.8 * ed):
                         continue
@@ -3243,56 +3322,88 @@ def _turn_guarded(reason: str, scope: str, times: int = 1) -> int:
     _decide("turn_camera", reason=reason, scope=scope, times=n)
     return n
 
+#: 找门时的"单步转角"（0.15 ≈ 18°）与最大步数（20 步 ≈ 360°）。
+#  ★ 2026-11-29 16:4x 作者指出「我明明看着视角在转、门也扫过不止一次」⇒ 根因是**采样步长**：
+#    旧实现每步转 74°，而一扇门在屏幕上只占约 15~20° 视角 —— 74° 的采样间隔会**整个跳过**它。
+#    采样定理：采样间隔必须小于目标角宽。18° < 门角宽 ⇒ 一圈内至少命中 1~2 次。
+#  ★ 2026-11-29 16:5x 作者：「那你转那么快干啥，赶着投胎啊」⇒ 放慢：
+#    单步 0.08（≈10°，比门的角宽 15~20° 小得多，不会跨过它）+ 每步停 0.30s 等画面稳定，
+#    36 步 ≈ 360°。整圈约 20 秒，但**每一步都稳**，不会因为转太快糊掉或跳帧。
+_DOOR_SCAN_STEP = 0.08
+_DOOR_SCAN_STEPS = 36
+_DOOR_SCAN_SETTLE = 0.30
 
-def _exit_door_strict(turns: int = 8) -> bool:
+
+def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS) -> bool:
     """**清场后的严格找门**（作者 2026-11-29 定稿）：
     「打完首领，最多转一圈就必然能找到睁眼的门；找不到直接重置位置也能看见」。
-    所以只允许三种动作：**原地转一圈 → 按 F → 重置位置**；**绝不放任走路漫游**
-    （漫游会走到角落卡死，这是实机反复出现的现象）。
 
-    返回 True = 已按 F 且阶段键变化（真过区）；False = 都没成，交给上层报 blocked。
+    关键修正（2026-11-29 16:2x）：**转圈找的是"门"本身（眼睛模板），不是 F 提示** ——
+    F 提示只有贴近门才出现，站在远处转圈永远等不到 F（r76 就是这样转一圈后误判"没门"）。
+    找到门之后：PI 居中 → 走过去（approach_door 允许走位）→ 出现 F 就按 → 验阶段键。
+
+    只允许三种动作：**原地转视角 → 按 F → 重置位置**；不放任漫游。
+    返回 True = 已按 F 且阶段键变化（真过区）；False = 都没成。
     """
     key0 = _stage_key()
 
-    def _try_press() -> bool:
-        """当前视野里有「随意门」F 提示就按，并按阶段键验证。"""
+    def _press_if_door_label() -> bool:
         try:
             lab = _prompt_label() or ""
         except Exception:                    # noqa: BLE001
             lab = ""
         if not _should_press_f(lab):
             return False
-        log.info("清场找门：F 提示=%r ⇒ 按 F（M7A 顺序 F+S+F）", lab)
-        if _press_f_series(key0):
-            return True
-        return False
+        log.info("清场找门：F 提示=%r ⇒ 按 F", lab)
+        return bool(_press_f_series(key0))
 
-    # ① 原地转一圈
+    # ① 原地转一圈，用**视觉**找门（眼睛模板）
+    box = None
     for i in range(turns):
-        if _try_press():
-            log.info("清场找门：转 %d 步命中并过区", i)
+        box = _frame_door_box()
+        if box is not None:
+            log.info("清场找门：转 %d 步看到门（宽 %d px）", i, box[1][0] - box[0][0])
+            _decide("exit_door_strict", phase="door_seen", turn=i)
+            break
+        if _press_if_door_label():
             return True
-        _turn_guarded("after_battle_find_door", "search")
-    log.info("清场找门：转一圈没找到「随意门」⇒ 重置位置（重进后门在前方）")
+        _turn_ctx("after_battle_find_door", "search", _DOOR_SCAN_STEP)   # ≈10°/步
+        time.sleep(_DOOR_SCAN_SETTLE)
 
-    # ② 重置位置（作者口径：重置后必然看得见）
+    # ② 看到门 ⇒ 走过去（approach_door 属于允许走位的场景），途中出现 F 就按
+    if box is not None:
+        try:
+            _turn_to_door(box)
+        except Exception as exc:             # noqa: BLE001
+            log.debug("清场找门：居中失败 %s", exc)
+        try:
+            if _walk_f_gated(8.0, key0) == "f_pressed":
+                return True
+        except Exception as exc:             # noqa: BLE001
+            log.warning("清场找门：走向门异常 %s: %s", type(exc).__name__, exc)
+        # 走一段后再试一次按 F（可能贴得还不够）
+        if _press_if_door_label():
+            return True
+
+    # ③ 转完一圈（或走到也失败）仍没门 ⇒ 重置位置，重进后门在前方
+    log.info("清场找门：一圈没找到「睁眼的门」⇒ 重置位置（重进后门在前方）")
     try:
         _reset_position_closed(timeout=90.0)
     except Exception as exc:                 # noqa: BLE001
         log.warning("清场找门：重置位置异常 %s: %s", type(exc).__name__, exc)
 
-    # ③ 重进后**不按方向键**（作者 2026-11-29：非必要不要按方向键，按了就会走进角落）：
-    #   只转视角看、只按 F。真门重置后就在前方，F 提示会自己出现。
-    for _ in range(turns):
-        if _try_press():
-            return True
-        _turn_guarded("after_battle_find_door", "search")
-    # ④ 再转一圈（重置后朝向可能不同）
-    for i in range(turns):
-        if _try_press():
-            return True
-        _turn_guarded("after_battle_find_door", "search")
-    log.warning("清场找门：转一圈 + 重置后仍未找到「随意门」⇒ 报 blocked，不漫游")
+    # ④ 重进后再看：正面找门 → 走过去 → 按 F
+    box2 = _frame_door_box()
+    if box2 is not None:
+        try:
+            _turn_to_door(box2)
+        except Exception:                    # noqa: BLE001
+            pass
+    if _walk_f_gated(5.0, _stage_key()) == "f_pressed":
+        return True
+    if _press_if_door_label():
+        return True
+    log.warning("清场找门：重置后仍没找到「睁眼的门」⇒ 报 blocked，不漫游")
     _decide("exit_door_strict", result="blocked")
     return False
 

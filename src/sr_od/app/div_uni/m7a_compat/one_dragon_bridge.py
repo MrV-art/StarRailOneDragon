@@ -271,7 +271,43 @@ def make_frame_provider(controller) -> Callable:
     from PIL import Image
 
     def provider(title, crop=(0, 0, 1, 1)):
-        frame = controller.get_screenshot()
+        # ★ 2026-11-29 16:5x 作者要求：**不要归一化到 1920，按原生 4K 取帧**（精度不丢）。
+        #   OneDragon 的 get_screenshot() 会降到 1920×1080；这里优先用原生整窗截图，
+        #   只有原生截图失败时才回退到 controller。
+        frame = None
+        try:
+            from .screenshot import Screenshot
+
+            native = Screenshot.capture_native(title)
+            if native is not None:
+                frame = native[0]
+        except Exception as exc:            # noqa: BLE001
+            log.debug("原生截图失败，回退 controller：%s", exc)
+        if frame is None:
+            frame = controller.get_screenshot()
+        if frame is None:
+            # ★ 2026-11-29 16:5x 兜底：OneDragon 的 get_screenshot() 有时返回 None
+            #   （实测：同标题有 4 个 Unity 窗口时它绑到了取不到画面的那个，
+            #     is_game_window_ready 仍 True ⇒ 症状是"能识别、但截图报未找到游戏窗口"）。
+            #   这里直接用 compat 自己的 mss 抓取兜住，避免整条流程因为窗口绑定而瘫掉。
+            try:
+                from .screenshot import Screenshot
+
+                saved = Screenshot._frame_provider
+                Screenshot._frame_provider = None
+                try:
+                    res = Screenshot.take_screenshot(title, crop=(0, 0, 1, 1))
+                finally:
+                    Screenshot._frame_provider = saved
+                if res:
+                    img = res[0]
+                    # 注意：不要在这里 import numpy —— 会让 np 变成局部名，
+                    # 函数后面用到 np 的地方直接 UnboundLocalError（刚踩过）。
+                    frame_bgr = np.asarray(img)[:, :, ::-1]
+                    log.debug("controller.get_screenshot() 为空 ⇒ 用 mss 兜底抓到 %s", frame_bgr.shape)
+                    frame = frame_bgr
+            except Exception as exc:         # noqa: BLE001
+                log.debug("mss 兜底失败：%s", exc)
         if frame is None:
             return None
         if not isinstance(frame, np.ndarray):
