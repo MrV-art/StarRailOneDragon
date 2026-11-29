@@ -55,12 +55,22 @@ MOVE_POLICY: dict[str, dict] = {
         "max_seconds": 25.0,
         "note": "商店不需要和商人交互，直接走到门",
     },
+    # 转视角（不是方向键，但同样要收敛）
+    "turn_camera_for_door": {
+        "allowed": True,
+        "max_turns": 8,
+        "note": "清场找门时原地转一圈（45°×8，作者 2026-11-29）",
+    },
+    "turn_camera_search_enemy": {
+        "allowed": False,
+        "note": "战斗区怪一定在初始位置正前方 ⇒ 非必要不转视角（作者 2026-11-29）",
+    },
     # B1 脱困
     "unstick": {
         "allowed": True,
         "max_times": 3,
         "step_seconds": 0.4,
-        "note": "被挡后侧移/后退最多 3 次",
+        "note": "被挡后侧移/后退最多 3 次（仅门/事件路径；战斗区不会撞墙）",
     },
     # B3 楼梯：可以走，不需要特殊处理
     "climb_stairs": {

@@ -78,7 +78,17 @@ def main() -> int:
             print(f"  X 清场找门里出现走位调用：{sorted(walkers)}"
                   "（作者规则：非必要不要按方向键，会走进角落卡死）")
             return 1
+        # 第四条（2026-11-29 作者）：战斗区**非必要不转视角** —— 怪一定在初始正前方
+        turn_hits = [n.lineno for n in ast.walk(fn)
+                     if isinstance(n, ast.Call)
+                     and getattr(n.func, "id", None) == "_scan_enemy_by_turning"]
+        if turn_hits:
+            print(f"  X 战斗区仍在转视角找怪（行 {turn_hits}）"
+                  "：作者规则=怪一定在初始位置正前方，非必要不转视角")
+            return 1
+
         print(f"  OK 顺序断言通过：{BEFORE} 行{a} < {AFTER} 行{b}（先开怪后找门）")
+        print("  OK 战斗区无转视角找怪")
         print("  OK 清场找门无走位调用（只允许 转视角/按F/重置）")
         return 0
 

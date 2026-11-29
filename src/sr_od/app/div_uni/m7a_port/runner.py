@@ -3586,7 +3586,9 @@ def _our_battle_stage(self):
         return
 
     # ① 兜底：当前朝向就看到敌人名牌 ⇒ 边走边打
-    if _see_enemy() or _scan_enemy_by_turning():
+    #   2026-11-29 14:4x（作者：打怪区的怪**一定在初始位置正前方**，非必要不转视角）：
+    #   去掉 _scan_enemy_by_turning() —— 战斗区不靠转圈找怪。
+    if _see_enemy():
         log.info("看到敌人名牌 ⇒ 朝该方向边走边打")
         if _approach_and_attack(self, max_steps=10):
             _done = _wait_battle_end(self)
