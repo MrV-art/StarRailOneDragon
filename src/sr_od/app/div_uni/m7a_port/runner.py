@@ -1035,6 +1035,15 @@ def _follow_guide_arrow(self, max_seconds: float = 20.0) -> bool:
 
 
 #: 相对拖拽标定：**400px ≈ 10°**（2026-11-26 02:0x 实测：dx=+400 让事件框 cx 443→241）
+#: 眼睛模板 NCC 阈值（单眼 / 配对平均分）。2026-11-29 15:4x 由 0.65 降到 0.55：
+#:   实测斜视角下门的一只眼 0.69、另一只只有 ~0.60 ⇒ 旧阈值配不出对，整扇门被漏检。
+#:   降阈值后仍保留全部几何约束（门宽/间距/水平）+ 门框粉色占比确认，防误报。
+EYE_NCC_MIN = 0.55
+#: 门框内粉色像素占比下限（门体是粉紫 H≈113，不是洋红）
+DOOR_PINK_LO = (98, 40, 70)
+DOOR_PINK_HI = (140, 255, 255)
+DOOR_PINK_MIN_RATIO = 0.12
+
 _REL_PX_PER_DEG = 40.0
 
 
@@ -2318,6 +2327,129 @@ def _load_eye_tpl(scale: float):
 TEXT_BLOCK_ROWS_FALLBACK = 420
 
 
+def _find_door_by_eye_anchor(bgr=None):
+    """**眼睛锚定 + 相似变换 + 结构验证**找门（作者 2026-11-29 选的 B 方案）。
+
+    动机：斜视角下两只眼分数不对称（实测 0.69 / 0.60），"必须同时过阈值"的配对会整扇漏掉。
+    做法（线性代数 + 结构闸门）：
+      ① 找出所有眼睛峰（阈值放宽到 0.45），取最强的一个当**锚点眼**；
+      ② 以它为中心，按"另一只眼在距离 d、偏角 θ"做**相似变换假设**（d 取 1.2~2.6 倍眼径，
+         θ 取 ±25°），只在预测位置附近的小窗口里重匹配 ⇒ 用几何先验把弱峰捞回来；
+      ③ 得到双眼后算中点/间距 → 推出门框（沿用 DOOR_W_PER_EYE 等常量）；
+      ④ **结构验证**：两只眼之间应有门的深色竖条（门缝）⇒ 在中缝竖条上采样，
+         要求"暗像素（V<120）占比 ≥ 30%"，否则不算门（防止两只白点凑巧匹配）。
+    返回 (box, score, ed) 或 (None, 0.0, 0.0)。
+    """
+    import math
+
+    import cv2
+    import numpy as np
+
+    if bgr is None:
+        bgr = _frame_grab()
+    if bgr is None:
+        return None, 0.0, 0.0
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    fh, fw = gray.shape[:2]
+    frame_rel = fw / 3840.0
+    from pathlib import Path as _P
+
+    tpl_p = _P(__file__).resolve().parents[5] / "assets" / "m7a" / "images" / "du_4k" / "eye_4k.png"
+    tpl = cv2.imread(str(tpl_p), cv2.IMREAD_GRAYSCALE) if tpl_p.is_file() else None
+    if tpl is None:
+        return None, 0.0, 0.0
+
+    # ① 收集所有峰（按分数降序，带 side）
+    peaks = []
+    for base in (0.30, 0.36, 0.42, 0.48, 0.55, 0.62, 0.72, 0.85, 1.0):
+        side = int(round(tpl.shape[1] * base * frame_rel))
+        if side < 12 or side >= min(fh, fw):
+            continue
+        tt = cv2.resize(tpl, (side, side), interpolation=cv2.INTER_AREA)
+        res = cv2.matchTemplate(gray, tt, cv2.TM_CCOEFF_NORMED)
+        work = res.copy()
+        for _ in range(3):
+            _, mx, _, loc = cv2.minMaxLoc(work)
+            if mx < 0.45:
+                break
+            peaks.append((float(mx), loc[0] + side / 2.0, loc[1] + side / 2.0, side))
+            x0 = max(0, loc[0] - side // 2); x1 = min(work.shape[1], loc[0] + side // 2)
+            y0 = max(0, loc[1] - side // 2); y1 = min(work.shape[0], loc[1] + side // 2)
+            work[y0:y1, x0:x1] = -1.0
+    if not peaks:
+        return None, 0.0, 0.0
+    peaks.sort(key=lambda p: -p[0])
+
+    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+
+    def _dark_ratio(x1b, y1b, x2b, y2b, eye1, eye2) -> float:
+        """门缝（两眼中间那条深色竖条）的暗像素占比。"""
+        mx_ = int((eye1[1] + eye2[1]) / 2.0)
+        top = int(min(eye1[2], eye2[2]))
+        half = max(3, int(eye1[3] * 0.12))
+        y0 = max(0, top + int(eye1[3] * 0.35))
+        y1 = min(fh - 1, y0 + int(eye1[3] * 1.4))
+        strip = hsv[y0:y1, max(0, mx_ - half):min(fw, mx_ + half)]
+        if strip.size == 0:
+            return 0.0
+        v = strip[:, :, 2]
+        return float((v < 120).mean())
+
+    # ② 以每个强峰为锚点，做相似变换假设找第二只眼
+    best = (0.0, None, 0.0)
+    for s1, x1, y1, side1 in peaks[:4]:
+        ed = side1 * EYE_CIRCLE_IN_TPL
+        for d_mul in (1.6, 1.2, 2.0, 2.4):
+            d = d_mul * ed
+            for deg in (-25, -15, -8, 0, 8, 15, 25):
+                for sgn in (1, -1):
+                    rad = math.radians(deg)
+                    dx = sgn * d * math.cos(rad)
+                    dy = d * math.sin(rad)
+                    px, py = x1 + dx, y1 + dy
+                    if not (0 <= px < fw and 0 <= py < fh):
+                        continue
+                    side2 = side1
+                    half = max(6, int(side2 * 0.75))
+                    rx0 = int(max(0, px - half)); rx1 = int(min(fw, px + half))
+                    ry0 = int(max(0, py - half)); ry1 = int(min(fh, py + half))
+                    if rx1 - rx0 < side2 or ry1 - ry0 < side2:
+                        continue
+                    sub = gray[ry0:ry1, rx0:rx1]
+                    tt = cv2.resize(tpl, (side2, side2), interpolation=cv2.INTER_AREA)
+                    res = cv2.matchTemplate(sub, tt, cv2.TM_CCOEFF_NORMED)
+                    _, mx2, _, loc2 = cv2.minMaxLoc(res)
+                    if mx2 < 0.45:
+                        continue
+                    e1 = (s1, x1, y1, side1)
+                    e2 = (float(mx2), rx0 + loc2[0] + side2 / 2.0,
+                          ry0 + loc2[1] + side2 / 2.0, side2)
+                    pair_score = (s1 + mx2) / 2.0
+                    if pair_score <= best[0]:
+                        continue
+                    gap = math.hypot(e1[1] - e2[1], e1[2] - e2[2])
+                    if not (1.0 * ed <= gap <= 2.8 * ed):
+                        continue
+                    if abs(e1[2] - e2[2]) > 0.35 * ed:
+                        continue
+                    bw = DOOR_W_PER_EYE * ed
+                    bh = DOOR_H_PER_EYE * ed
+                    mx_ = (e1[1] + e2[1]) / 2.0
+                    my_ = (e1[2] + e2[2]) / 2.0
+                    x1b = int(max(0, mx_ - bw / 2.0)); x2b = int(min(fw - 1, mx_ + bw / 2.0))
+                    y1b = int(max(0, my_ - EYE_Y_IN_DOOR * bh)); y2b = int(min(fh - 1, y1b + bh))
+                    if x2b - x1b < 12 or y2b - y1b < 12:
+                        continue
+                    # ④ 结构验证：门缝必须够暗
+                    dr = _dark_ratio(x1b, y1b, x2b, y2b, e1, e2)
+                    if dr < 0.30:
+                        continue
+                    best = (pair_score, ((x1b, y1b), (x2b, y2b)), ed)
+    if best[1] is None:
+        return None, 0.0, 0.0
+    return best[1], best[2], best[0]
+
+
 def _find_eyes_by_template(bgr=None):
     """用**4K 眼球模板**找随意门（主判据，2026-11-28 21:x 起）。
 
@@ -2371,7 +2503,7 @@ def _find_eyes_by_template(bgr=None):
         work = res.copy()
         for _ in range(6):
             _, mx, _, loc = cv2.minMaxLoc(work)
-            if mx < 0.65:
+            if mx < EYE_NCC_MIN:
                 break
             peaks.append((mx, loc[0] + side / 2.0, loc[1] + side / 2.0))
             x0 = max(0, loc[0] - side // 2)
@@ -2383,7 +2515,7 @@ def _find_eyes_by_template(bgr=None):
                 s1, x1, y1 = peaks[i]
                 s2, x2, y2 = peaks[j]
                 sc = (s1 + s2) / 2.0
-                if sc < 0.65 or sc <= best[0]:
+                if sc < EYE_NCC_MIN or sc <= best[0]:   # 配对平均分阈值（已随 EYE_NCC_MIN 下调）
                     continue
                 ed = side * EYE_CIRCLE_IN_TPL
                 if not (0.008 * fw <= ed <= 0.09 * fw):
@@ -2513,6 +2645,12 @@ def _find_door_by_eyes(bgr=None, min_d: int = 0, max_d: int = 0):
             _tb, _td, _ts = _find_eyes_by_template(bgr=bgr)
             if _tb is not None:
                 return _tb
+            # 2026-11-29 15:5x（作者选的 B 方案）：严格配对失败 ⇒ 锚点眼+相似变换+门缝验证再捞一次
+            _ab, _ad, _as = _find_door_by_eye_anchor(bgr=bgr)
+            if _ab is not None:
+                log.info("门：严格配对未过 ⇒ 锚点眼+相似变换命中（分 %.3f, ed=%.1f）", _as, _ad)
+                _decide("door_eye_anchor", score=round(_as, 3), ed=round(_ad, 1))
+                return _ab
         except Exception as exc:                    # noqa: BLE001
             log.debug('_find_door_by_eyes 忽略异常', exc)
 
