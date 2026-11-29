@@ -64,7 +64,10 @@ def _mutate(src: str, kind: str) -> str | None:
 
     if kind == "order_reversed":
         # 变异：把"清场找门"的调用塞到开怪**之前**（等价于"先找门后开怪"）
-        anchor = "    _cleared = _is_area_cleared(str(_stage_key()))"
+        # 2026-11-29 16:4x：清场判定改用 _cleared_key_of 规整（位面 OCR 会抖动），锚点跟随
+        anchor = "    _cleared = _is_area_cleared(_cleared_key_of(_stage_key()))"
+        if anchor not in src:
+            anchor = "    _cleared = _is_area_cleared(str(_stage_key()))"
         if anchor not in src:
             return None
         return src.replace(anchor, "    if _exit_door_strict():\n        return\n" + anchor, 1)

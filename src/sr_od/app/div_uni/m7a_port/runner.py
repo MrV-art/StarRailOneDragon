@@ -1861,6 +1861,7 @@ def _cleared_path():
 def _mark_area_cleared(key: str) -> None:
     """登记"这个区域已清场"（内存 + 落盘）。"""
     global _CLEARED_AREA
+    key = _cleared_key_of(key)
     _CLEARED_AREA = key
     try:
         _cleared_path().write_text(key, encoding="utf-8")
@@ -1869,16 +1870,32 @@ def _mark_area_cleared(key: str) -> None:
         log.warning("清场标记落盘失败：%s", exc)
 
 
+def _cleared_key_of(key) -> str:
+    """把区域键规整成"清场判定"用的形式：**去掉位面位**。
+
+    ★ 2026-11-29 16:3x r79 实测：同一条阶段行 OCR 交替给出「第一位面/第二位面」
+      （那是个装饰字符），导致 ('9','13','一','首领') 与 ('9','13','二','首领')
+      被当成两个区域 ⇒ 已清场的首领会**再盲走 20 秒开怪**。
+      清场判定只关心 "进度 + 区域类型"，位面不参与。
+    """
+    parts = list(key) if isinstance(key, (list, tuple)) else str(key).replace("(", "").replace(")", "").split(",")
+    parts = [str(p).strip().strip("'\"") for p in parts]
+    if len(parts) >= 4:
+        return f"{parts[0]}/{parts[1]}|{parts[3]}"
+    return str(key)
+
+
 def _is_area_cleared(key: str) -> bool:
     """该区域是否已清场（内存或磁盘）。"""
     global _CLEARED_AREA
-    if _CLEARED_AREA == key:
+    key = _cleared_key_of(key)
+    if _cleared_key_of(_CLEARED_AREA) == key if _CLEARED_AREA else False:
         return True
     try:
         disk = _cleared_path().read_text(encoding="utf-8").strip()
     except Exception:                        # noqa: BLE001
         disk = ""
-    if disk and disk == key:
+    if disk and _cleared_key_of(disk) == key:
         _CLEARED_AREA = key
         return True
     return False
@@ -3418,7 +3435,16 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS) -> bool:
     for i in range(turns):
         box = _frame_door_box()
         if box is not None:
-            log.info("清场找门：转 %d 步看到门（宽 %d px）", i, box[1][0] - box[0][0])
+            _w = box[1][0] - box[0][0]
+            # 2026-11-29 16:3x（r79 实测）：宽 98px 的"门"是假阳性，走过去是幻影 ⇒ 白走 8 秒再重置。
+            #   4K 下正常距离的门宽 ≥ 屏宽 3%（≈115px）；更窄的当噪声，继续扫。
+            _min_w = int(0.03 * (_frame_grab().shape[1] if _frame_grab() is not None else 3840))
+            if _w < _min_w:
+                log.info("清场找门：第 %d 步疑似假门（宽 %d px < %d）⇒ 继续扫", i, _w, _min_w)
+                _decide("exit_door_reject", width=_w, min_width=_min_w)
+                box = None
+            else:
+                log.info("清场找门：转 %d 步看到门（宽 %d px）", i, _w)
             _decide("exit_door_strict", phase="door_seen", turn=i)
             break
         if _press_if_door_label():
@@ -3473,7 +3499,7 @@ def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> boo
 
     # ★★★ 2026-11-29 14:5x（作者口径：清场后最多转一圈就有门，找不到就重置位置）：
     #   首领区清场后只走"转一圈 → 按 F → 重置位置"这条路，**不放任漫游**（会卡角落）。
-    if _is_area_cleared(str(_stage_key())):
+    if _is_area_cleared(_cleared_key_of(_stage_key())):
         if _exit_door_strict():
             return True
         log.warning("清场后严格找门失败 ⇒ 本区不漫游，上报 blocked")
@@ -3987,7 +4013,7 @@ def _our_battle_stage(self):
     # ★ 2026-11-29 14:3x（作者：首领区只有一个怪，就是首领，打完就可以去开门）：
     #   打完首领后状态机会**再次**进入战斗区分支，原来会重新"找怪 6 轮"（约 50 秒空转），
     #   表现出来就是"清完场还在乱走"。现在用 _cleared_area 记住已清场的区域，直接找门。
-    _cleared = _is_area_cleared(str(_stage_key()))
+    _cleared = _is_area_cleared(_cleared_key_of(_stage_key()))
     if _cleared:
         log.info("本区域已清场（首领已击败）⇒ 直接找门，不再开怪")
         _decide("battle_stage", phase="cleared_skip_engage")
@@ -4000,7 +4026,7 @@ def _our_battle_stage(self):
                 time.sleep(1.0)
                 return
             log.info("战斗结束 ⇒ 走向随意门")
-            _mark_area_cleared(str(_stage_key()))   # 登记清场（内存+落盘），重启也不丢
+            _mark_area_cleared(_cleared_key_of(_stage_key()))   # 登记清场（内存+落盘），重启也不丢
             if _ours_advance_after_battle(self, before):
                 return
             before = _stage_text() or before
@@ -4012,7 +4038,7 @@ def _our_battle_stage(self):
     if not _cleared:
         log.info("开怪：已盲走 %.0f 秒仍无名牌 ⇒ 判定本区无活怪（清场）", 20.0)
         _decide("battle_stage", phase="cleared_by_walk_budget")
-        _mark_area_cleared(str(_stage_key()))
+        _mark_area_cleared(_cleared_key_of(_stage_key()))
     if _exit_door_strict():
         return
 
@@ -4029,7 +4055,7 @@ def _our_battle_stage(self):
                 time.sleep(1.0)
                 return
             log.info("战斗结束 ⇒ 走向随意门")
-            _mark_area_cleared(str(_stage_key()))   # 登记清场（内存+落盘），重启也不丢
+            _mark_area_cleared(_cleared_key_of(_stage_key()))   # 登记清场（内存+落盘），重启也不丢
             if _ours_advance_after_battle(self, before):
                 return
             before = _stage_text() or before
