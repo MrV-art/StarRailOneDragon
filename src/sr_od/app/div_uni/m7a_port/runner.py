@@ -3403,7 +3403,10 @@ def _turn_guarded(reason: str, scope: str, times: int = 1) -> int:
 #    单步 0.08（≈10°，比门的角宽 15~20° 小得多，不会跨过它）+ 每步停 0.30s 等画面稳定，
 #    36 步 ≈ 360°。整圈约 20 秒，但**每一步都稳**，不会因为转太快糊掉或跳帧。
 _DOOR_SCAN_STEP = 0.08
-_DOOR_SCAN_STEPS = 36
+#: ★ 2026-11-29 16:4x（作者实测观察：只转了半圈多）⇒ 至少扫 **2 整圈**。
+#   实测单步 0.08 只转约 5°（不是名义 9.6°），所以一圈需要约 72 步；2 圈 = 144 步。
+#   找到门立即 break，所以最坏情况才走满。
+_DOOR_SCAN_STEPS = 144
 _DOOR_SCAN_SETTLE = 0.30
 
 
@@ -3449,7 +3452,9 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS) -> bool:
             break
         if _press_if_door_label():
             return True
-        _turn_ctx("after_battle_find_door", "search", _DOOR_SCAN_STEP)   # ≈10°/步
+        if i and i % 12 == 0:
+            log.info("清场找门：已转 %d 步（约 %d 度，目标 2 圈）", i, int(i * 5))
+        _turn_ctx("after_battle_find_door", "search", _DOOR_SCAN_STEP)   # 实测 ≈5°/步
         time.sleep(_DOOR_SCAN_SETTLE)
 
     # ② 看到门 ⇒ 走过去（approach_door 属于允许走位的场景），途中出现 F 就按
