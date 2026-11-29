@@ -3279,9 +3279,19 @@ def _panel_prompt_present() -> bool:
             return True
     except Exception:                        # noqa: BLE001
         pass
-    for t in PANEL_PROMPT_TEXTS:
-        if _find_text_pos(t) is not None:
-            return True
+    # ★ 实测：`_find_text_pos` 每条文本走一次全屏 OCR（1.6s × 4 = 6.4s！）。
+    #   改成**一次** perform_ocr 扫全部结果，最多 1.6s。
+    try:
+        from sr_od.app.div_uni.m7a_compat import auto
+
+        auto.take_screenshot()
+        auto.perform_ocr()
+        for _b, (txt, _sc) in (auto.ocr_result or []):
+            t = txt or ""
+            if any(p in t for p in PANEL_PROMPT_TEXTS):
+                return True
+    except Exception:                        # noqa: BLE001
+        pass
     return False
 
 
