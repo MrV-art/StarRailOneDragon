@@ -51,8 +51,14 @@ def main() -> int:
 
     a = _first_lineno(fn, BEFORE)
     b = _first_lineno(fn, AFTER)
+    # 第三条（2026-11-29）：清场找门 `_exit_door_strict` 也必须在开怪之后
+    c = _first_lineno(fn, "_exit_door_strict")
     if a is None:
         print(f"  X {FUNC} 里没有调用 {BEFORE}（战斗区必须开怪）")
+        return 1
+    if c is not None and c < a:
+        print(f"  X 顺序违规：_exit_door_strict 行{c} 早于 {BEFORE} 行{a}"
+              "（必须先向前盲走找怪，再找门）")
         return 1
     if b is None:
         print(f"  OK 顺序断言通过（{FUNC} 不直接走门）")

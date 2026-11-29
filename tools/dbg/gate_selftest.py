@@ -63,17 +63,11 @@ def _mutate(src: str, kind: str) -> str | None:
         return src.replace(old, new, 1) if old in src else None
 
     if kind == "order_reversed":
-        # 交换：把 _walk_f_gated 的调用移到 _battle_engage_by_z 之前
-        # 锚点随代码演进：现在开怪调用前多了 `_cleared` 判断
-        m1 = src.find("        if (not _cleared) and _battle_engage_by_z(self):")
-        if m1 < 0:
-            m1 = src.find("        if _battle_engage_by_z(self):")
-        m2 = src.find("    try:\n        if _walk_f_gated(")
-        if m1 < 0 or m2 < 0 or m1 > m2:
+        # 变异：把"清场找门"的调用塞到开怪**之前**（等价于"先找门后开怪"）
+        anchor = "    _cleared = _is_area_cleared(str(_stage_key()))"
+        if anchor not in src:
             return None
-        eng = src[m1:m2]
-        # 粗暴版：把开怪那段整体挪到文件末尾的注释里，等价于"走门在开怪之前"
-        return src[:m1] + src[m2:] + "\n# mutated: engage removed from order\n" + eng
+        return src.replace(anchor, "    if _exit_door_strict():\n        return\n" + anchor, 1)
 
     if kind == "threshold_zero":
         return re.sub(r"ENEMY_TPL_THRESHOLD = [0-9.]+",

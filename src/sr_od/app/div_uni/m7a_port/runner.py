@@ -3576,16 +3576,14 @@ def _our_battle_stage(self):
     except Exception as exc:                 # noqa: BLE001
         log.warning("开怪（Z 模板）异常：%s: %s", type(exc).__name__, exc)
 
-    # ①b 开怪没打成（视野里确实没怪）⇒ 才允许直走找门
-    try:
-        if _walk_f_gated(8.0, before_key := _stage_key()) == "f_pressed":
-            k_after = _stage_key()
-            if before_key is not None and k_after != before_key:
-                log.info("战斗区：开怪无果 ⇒ 直走 + 见 F 就按，阶段推进（%r → %r）",
-                         before_key, k_after)
-                return
-    except Exception as exc:                 # noqa: BLE001
-        log.warning("直走+F 异常：%s: %s", type(exc).__name__, exc)
+    # ①b 开怪已向前盲走 20 秒（作者定的预算）仍没看到任何名牌
+    #    ⇒ 判定"本区没有活怪"，登记清场，随后**只做转圈找门**（不漫游、不盲走找门）。
+    if not _cleared:
+        log.info("开怪：已盲走 %.0f 秒仍无名牌 ⇒ 判定本区无活怪（清场）", 20.0)
+        _decide("battle_stage", phase="cleared_by_walk_budget")
+        _mark_area_cleared(str(_stage_key()))
+    if _exit_door_strict():
+        return
 
     # ① 兜底：当前朝向就看到敌人名牌 ⇒ 边走边打
     if _see_enemy() or _scan_enemy_by_turning():
