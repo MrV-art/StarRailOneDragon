@@ -3010,7 +3010,7 @@ def _check_divergent_z() -> bool:
     # ★ 2026-11-29 12:1x 提速：先跑 125ms 的**模板**判名牌；模板说没有 ⇒ 直接 False，
     #   省掉 1.6s 的全屏 OCR（无怪时的常见情况）。名牌有没有 → Z 才有意义。
     try:
-        if not _see_enemy(fast_only=True):
+        if not _see_enemy_fast():
             return False
     except Exception as exc:                        # noqa: BLE001
         log.debug('_check_divergent_z 忽略异常', exc)
@@ -3251,9 +3251,9 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
             while time.monotonic() - t0 < 3.0:
                 # 2026-11-29 13:0x：**先查名牌**（125ms 模板），命中就立刻松键停下。
                 #   原来只靠 _check_divergent_z()（OCR+模板 1~2 秒），3 秒窗口只能查 1~2 次。
-                if _see_enemy(fast_only=True):
+                if _see_enemy_fast():
                     saw_z = True
-                    log.info("走位中看到敌人名牌 ⇒ 立刻停下（第 %d 轮）", round_i + 1)
+                    log.info("走位中看到敌人名牌（模板 9ms）⇒ 立刻停下（第 %d 轮）", round_i + 1)
                     _decide("engage_see_enemy", round=round_i + 1)
                     break
                 if _check_divergent_z():
