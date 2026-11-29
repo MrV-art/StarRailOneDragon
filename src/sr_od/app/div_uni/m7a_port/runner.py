@@ -3861,7 +3861,16 @@ def _click_first_event_option() -> bool:
         return False
     cands.sort()
     y, x, txt = cands[0]
-    log.info("选项页：点第一个选项 @(%d, %d)  %r", x, y, txt)
+    # ★ 2026-11-29 10:4x（作者指出鼠标位置不对）：OCR 坐标是 **1920 归一化空间**，
+    #   而点击要传给控制器的原生坐标 ⇒ 必须 ×(帧宽/1920)。r56 实测点到了画面左下空白处。
+    try:
+        _fr = _frame_grab()
+        _k = (_fr.shape[1] / 1920.0) if _fr is not None else 1.0
+    except Exception:                        # noqa: BLE001
+        _k = 1.0
+    x = int(round(x * _k))
+    y = int(round(y * _k))
+    log.info("选项页：点第一个选项 @(%d, %d)  %r（坐标×%.2f）", x, y, txt, _k)
     _decide("event_option", x=x, y=y, text=txt)
     try:
         _left_click_at(x, y)
