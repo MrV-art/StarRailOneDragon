@@ -347,6 +347,13 @@ def _see_enemy_fast() -> bool:
     import cv2
 
     frame = _frame_grab()
+    # ★ 2026-11-29 17:0x 方案 B 的配套：全链路帧统一 4K 后，敌人名牌模板（按 1920 标定的）
+    #   直接匹配会失效且慢 2 倍（实测 44ms > 25ms 上限、3 张正帧全漏）。
+    #   ⇒ 敌人快检**内部降到 1920** 再匹配（resize ~2ms），门检测仍用 4K。
+    if frame is not None and getattr(frame, "shape", (0, 0))[1] > 1920:
+        import cv2 as _cv2
+
+        frame = _cv2.resize(frame, (1920, 1080), interpolation=_cv2.INTER_AREA)
     if frame is None:
         return False
     h, w = frame.shape[:2]
@@ -614,6 +621,12 @@ def _frame_grab():
         arr = np.asarray(img)
         if arr.ndim == 3 and arr.shape[2] == 4:
             arr = arr[:, :, :3]
+        # ★ 2026-11-29 17:0x 方案 B（作者选）：**全链路 4K**。
+        #   之前一会儿 1920、一会儿 3840，导致同一扇门在两种帧尺寸下"宽 98px"被判
+        #   假/真完全相反（r80/r81 连续两次跑错就是这个）。这里强制统一：
+        #   拿不到原生 4K 就**放大到 4K**，保证下游所有像素阈值只有一套语义。
+        if arr.shape[1] != 3840:
+            arr = cv2.resize(arr, (3840, 2160), interpolation=cv2.INTER_LINEAR)
         # ★ 2026-11-28 17:1x 实测：`auto.screenshot` 已是 **BGR** 顺序
         #   （与 OneDragon 的 RGB 截图对比：直接相减差 27.0，交换 R/B 后差 1.38）。
         #   之前这里多转一次 RGB2BGR ⇒ 红蓝互换、存图发灰（作者当场发现）。
@@ -3439,14 +3452,32 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS) -> bool:
     _frame_w = _probe.shape[1] if _probe is not None else 3840
     _min_w = int(0.03 * _frame_w)          # 4K 下 ≈115px；只在循环外算一次（抓帧很贵）
     for i in range(turns):
-        box = _frame_door_box()
+        # ★ 关键：**一次抓帧**同时给"门框 + 眼径"用（原来又调 _frame_door_box 又调
+        #   _frame_grab ⇒ 热循环里两次抓帧，被 latency_lint/hot_loop_test 判为违规）。
+        _frame = _frame_grab()
+        box, _ed = (None, 0.0)
+        if _frame is not None:
+            try:
+                _tb, _ed, _ts = _find_eyes_by_template(bgr=_frame)
+                box = _tb
+            except Exception:            # noqa: BLE001
+                box, _ed = None, 0.0
+            if box is None:
+                try:
+                    _ab, _aed, _as = _find_door_by_eye_anchor(bgr=_frame)
+                    if _ab is not None:
+                        box, _ed = _ab, _aed
+                except Exception:        # noqa: BLE001
+                    pass
         if box is not None:
             _w = box[1][0] - box[0][0]
             # 2026-11-29 16:3x（r79 实测）：宽 98px 的"门"是假阳性，走过去是幻影 ⇒ 白走 8 秒再重置。
             #   ★ 2026-11-29 16:5x 二次修正：原来 reject 分支后面**无条件 break**，
             #     即使判定为假门也跳出了扫描循环（r80 实测"转 3 步看到门(98px) 然后就去重置"）。
             #     现在：假门 ⇒ box=None **继续转**，只有真门才 break。
-            if _w < _min_w:
+            # 相对判据：门宽应 ≥ 2.0 倍眼径（两眼皮距就有 1.0~2.6 倍，门比那更宽）
+            _too_narrow = (_ed > 0 and _w < 2.0 * _ed) or (_w < _min_w)
+            if _too_narrow:
                 log.info("清场找门：第 %d 步疑似假门（宽 %d px < %d）⇒ 继续扫", i, _w, _min_w)
                 _decide("exit_door_reject", width=_w, min_width=_min_w)
                 box = None
