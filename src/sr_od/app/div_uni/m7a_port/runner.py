@@ -2843,6 +2843,33 @@ Z_TEMPLATE = "./assets/asud/imgs/divergent/z.jpg"
 
 
 def _check_divergent_z() -> bool:
+    """（新版）查**顶部、敌人名牌左侧**的「Z」提示。
+
+    ★ 2026-11-29 11:5x 作者纠正：
+        「Z 图标是在屏幕顶部，名牌的左边；Z 和名牌是一体的，
+          有的区域敌人离得比较远，不会显示名牌，也就不会有 Z」
+      旧实现查的是**底部中央**（`Z_CENTER`/`Z_WINDOW`）⇒ 今天所有 `Z=False` 都是这个原因。
+      新判据：先找顶部名牌文字「等级N」，再在它左边一小块找 Z 模板；
+              名牌文字都没有 ⇒ 直接 False（远处不显示）。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    try:
+        auto.take_screenshot()
+        top = (0.0, 0.0, 1.0, 0.22)
+        txt = auto.get_single_line_text(crop=top, max_retries=1) or ""
+    except Exception:                        # noqa: BLE001
+        return False
+    import re as _re
+
+    if not _re.search(r"等级\s*\d+|Lv\.?\s*\d+", txt):
+        return False                          # 名牌都没有 ⇒ 也不会有 Z
+    # 名牌在顶部 ⇒ 在顶部区域用 Z 模板再确认一次（区域放大到整条顶栏）
+    try:
+        return bool(auto.find_element(Z_TEMPLATE, "image", Z_THRESHOLD,
+                                      crop=(0.0, 0.0, 1.0, 0.22)))
+    except Exception:                        # noqa: BLE001
+        return True                           # 名牌在就算有目标
     """查屏幕**底部中央**的「Z」提示（= 前方有可攻击/可交互目标）。
 
     ★ 2026-11-28 15:5x 由 M7A 源码 diver.py:1126 标定：
@@ -2927,6 +2954,52 @@ ATTACK_ENABLED = False
 
 
 
+def _enemy_info_open() -> bool:
+    """「敌方信息」面板是否开着（按 Z 弹出的那个）。
+
+    ★ 2026-11-29 11:4x 实测：面板开着时——
+        · 顶部 22% OCR 读到 '敌方信息'（被阶段行区域截到）
+        · 阶段行读成 '敌方信息'（阶段键失效）
+      所以必须先识别并关掉，否则会卡死（r63 就卡在这里）。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    try:
+        auto.take_screenshot()
+        txt = auto.get_single_line_text(crop=(0.0, 0.0, 1.0, 0.25), max_retries=1) or ""
+    except Exception:                        # noqa: BLE001
+        return False
+    return ("敌方信息" in txt) or ("敌人信息" in txt)
+
+
+def _close_enemy_info() -> bool:
+    """关掉「敌方信息」面板：先按 Z（切换），再 ESC，最后点左上角 X。"""
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    if not _enemy_info_open():
+        return True
+    for act in ("z", "esc"):
+        try:
+            auto.press_key(act)
+        except Exception:                    # noqa: BLE001
+            continue
+        time.sleep(0.6)
+        if not _enemy_info_open():
+            log.info("敌方信息面板已用 %s 关闭", act.upper())
+            _decide("close_enemy_info", by=act, ok=True)
+            return True
+    # 兜底：点左上角 X（1920 空间约 (60, 30) ⇒ ×native_scale）
+    try:
+        k = _native_scale() or 1.0
+        _sendinput_click(int(60 * k), int(30 * k))
+        time.sleep(0.6)
+    except Exception:                        # noqa: BLE001
+        pass
+    ok = not _enemy_info_open()
+    _decide("close_enemy_info", by="click_x", ok=ok)
+    return ok
+
+
 def _probe_enemy_by_z() -> bool:
     """按一次 **Z** 看是否弹出敌人信息（作者 2026-11-29：有名牌时按 Z 可显示敌人信息）。
 
@@ -2960,12 +3033,11 @@ def _probe_enemy_by_z() -> bool:
     _decide("z_probe", text=txt1[:24], changed=round(float(_sig_diff(before, after)), 2) if before is not None else None, ok=ok)
     log.info("Z 探针：%s（text=%r changed=%s）", "有敌人" if ok else "无反应", txt1[:18],
              None if before is None else round(float(_sig_diff(before, after)), 2))
-    if ok:
-        try:
-            auto.press_key("z")              # 关掉敌人信息面板
-            time.sleep(0.3)
-        except Exception:                    # noqa: BLE001
-            pass
+    # 无论结果如何都要把面板关掉（否则阶段行被挡、后续全乱）
+    try:
+        _close_enemy_info()
+    except Exception:                        # noqa: BLE001
+        pass
     return ok
 
 
