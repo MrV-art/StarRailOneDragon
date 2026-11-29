@@ -59,7 +59,21 @@ def main() -> int:
         return 0
 
     if a < b:
+        # 第二条：清场找门函数里**不许出现走位调用**（作者 2026-11-29：非必要不要按方向键）
+        strict = next((n for n in ast.walk(tree)
+                       if isinstance(n, ast.FunctionDef) and n.name == "_exit_door_strict"), None)
+        if strict is None:
+            print("  X 找不到函数 _exit_door_strict")
+            return 1
+        walkers = {c.func.id for c in ast.walk(strict)
+                   if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
+                   and c.func.id in ("_walk_f_gated", "_walk_until_f_or_stage", "_long_sweep")}
+        if walkers:
+            print(f"  X 清场找门里出现走位调用：{sorted(walkers)}"
+                  "（作者规则：非必要不要按方向键，会走进角落卡死）")
+            return 1
         print(f"  OK 顺序断言通过：{BEFORE} 行{a} < {AFTER} 行{b}（先开怪后找门）")
+        print("  OK 清场找门无走位调用（只允许 转视角/按F/重置）")
         return 0
 
     print(f"  X 顺序违规：{FUNC} 里 {AFTER} 在行{b}，早于 {BEFORE} 行{a}")

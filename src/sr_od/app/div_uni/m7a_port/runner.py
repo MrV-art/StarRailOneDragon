@@ -1697,9 +1697,15 @@ def _order_guard_blocks_walk() -> bool:
       注释里写"先直走再谈开怪"，代码就真的先走了 8 秒，把怪走过去两次。
       这条守卫让"顺序写反"在运行时**直接报错并拒绝执行**，而不是默默走错。
     """
+    key = _current_area_key()
+    # ★ 2026-11-29 14:5x（作者：**非必要不要按方向键**）：本区域已清场 ⇒ 禁止走位。
+    #   清场后只需要 转视角找门 / 按 F / 重置位置；按方向键就会走进角落卡死。
+    if _CLEARED_AREA and key == _CLEARED_AREA:
+        log.error("本区域已清场 ⇒ 拒绝按方向键（只允许转视角/按F/重置）")
+        _decide("walk_refused", reason="area_cleared", area=key)
+        return True
     if not _area_needs_engage_first():
         return False
-    key = _current_area_key()
     if key in _ENGAGE_TRIED_AREAS:
         return False
     log.error("顺序违规：区域 %r 还没尝试开怪就想走门 ⇒ 拒绝（作者规则：所有怪必打）",
@@ -1708,6 +1714,8 @@ def _order_guard_blocks_walk() -> bool:
     return True
 
 
+#: 已清场区域（由 _our_battle_stage 登记）。清场后**禁止按方向键**（作者 2026-11-29）。
+_CLEARED_AREA = ""
 def _walk_f_gated(seconds: float, key0=None) -> str:
     """按住 **W（不冲刺）** 前进；见到 F 提示就**立刻**按 F，并照 M7A 补 S+F。
 
@@ -2966,16 +2974,13 @@ def _exit_door_strict(turns: int = 8) -> bool:
     except Exception as exc:                 # noqa: BLE001
         log.warning("清场找门：重置位置异常 %s: %s", type(exc).__name__, exc)
 
-    # ③ 重进后：先看正面，再小步走 2 秒（不允许长距离漫游）
-    for _ in range(2):
+    # ③ 重进后**不按方向键**（作者 2026-11-29：非必要不要按方向键，按了就会走进角落）：
+    #   只转视角看、只按 F。真门重置后就在前方，F 提示会自己出现。
+    for _ in range(turns):
         if _try_press():
             return True
-        auto_walk = _walk_f_gated(2.0, _stage_key())
-        if auto_walk == "f_pressed":
-            return True
-        if auto_walk == "enemy_seen":
-            log.info("清场找门：重置后仍看到敌人 ⇒ 交回上层")
-            return False
+        _turn_camera(0.62)
+        time.sleep(0.2)
     # ④ 再转一圈（重置后朝向可能不同）
     for i in range(turns):
         if _try_press():
