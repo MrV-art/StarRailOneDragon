@@ -2860,6 +2860,13 @@ def _check_divergent_z() -> bool:
 
     from sr_od.app.div_uni.m7a_compat import auto
 
+    # ★ 2026-11-29 12:1x 提速：先跑 125ms 的**模板**判名牌；模板说没有 ⇒ 直接 False，
+    #   省掉 1.6s 的全屏 OCR（无怪时的常见情况）。名牌有没有 → Z 才有意义。
+    try:
+        if not _see_enemy():
+            return False
+    except Exception:                        # noqa: BLE001
+        pass
     try:
         auto.take_screenshot()
         auto.perform_ocr()
