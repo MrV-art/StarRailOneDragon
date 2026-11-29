@@ -1216,6 +1216,11 @@ def _rel_move(dx_px: int, dy_px: int = 0, steps: int = 30) -> None:
     import ctypes
     from ctypes import wintypes
 
+    try:                                     # L9：发输入前必须确认前台
+        _ensure_foreground()
+    except Exception:                        # noqa: BLE001
+        pass
+
     user32 = ctypes.windll.user32
 
     class MOUSEINPUT(ctypes.Structure):
@@ -1252,6 +1257,10 @@ def _rel_drag(dx_px: int, dy_px: int = 0, steps: int = 30) -> None:
       "顶着墙/花坛、走不到出口"的**根本原因**。
       换成相对位移后立刻见效（dx=+400 ⇒ 事件框 cx 443 → 241）。
     """
+    try:                                 # L9：发输入前必须确认前台
+        _ensure_foreground()
+    except Exception:                    # noqa: BLE001
+        pass
     import ctypes
     from ctypes import wintypes
 
@@ -3671,6 +3680,13 @@ def _send_key_raw(name: str, up: bool = False) -> bool:
     vk_scan = _RAW_VK.get(str(name).lower())
     if vk_scan is None:
         return False
+    # ★ 2026-11-30（L9 闸门）：发输入前**必须**确认游戏在前台，
+    #   否则键发给别的窗口 ⇒ 游戏收不到 ⇒ 调用方以为没生效而反复重发（"疯狂按 ESC"）。
+    try:
+        _ensure_foreground()
+    except Exception:                        # noqa: BLE001
+        pass
+
     vk, sc = vk_scan
     u = ctypes.WinDLL("user32", use_last_error=True)
 
@@ -3702,6 +3718,12 @@ def _send_click_norm(rx: float, ry: float) -> bool:
     import ctypes
     from ctypes import wintypes
 
+    # ★ 2026-11-30（L9 闸门）：发输入前**必须**确认游戏在前台，
+    #   否则键发给别的窗口 ⇒ 游戏收不到 ⇒ 调用方以为没生效而反复重发（"疯狂按 ESC"）。
+    try:
+        _ensure_foreground()
+    except Exception:                        # noqa: BLE001
+        pass
     frame = _frame_grab()
     if frame is None:
         return False
@@ -5421,6 +5443,10 @@ def _sendinput_click(x: int, y: int) -> bool:
         import ctypes
         import time as _t
 
+        try:                                 # L9：发输入前必须确认前台
+            _ensure_foreground()
+        except Exception:                    # noqa: BLE001
+            pass
         ctypes.windll.user32.SetCursorPos(int(x), int(y))
         _t.sleep(0.12)
         MOUSEEVENTF_LEFTDOWN = 0x0002
@@ -6639,6 +6665,8 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
     du_home_since = None
     acts = {"esc": 0, "leave": 0, "f": 0, "start": 0, "resume": 0}
     history: list[str] = []
+    _inrun_esc_done = 0         # in_run 下 ESC 的防抖计数
+    _inrun_esc_pending = False
     _menu_esc_done = 0          # 修 1：phone_menu 只按有限次
     _menu_esc_pending = False   # 上一次 ESC 还没看到界面变化 ⇒ 不许再按
 
@@ -6650,6 +6678,8 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
         if kind != last_kind:
             if last_kind == "phone_menu" and kind != "phone_menu":
                 _menu_esc_pending = False      # 界面真的变了 ⇒ 解锁
+            if last_kind == "in_run" and kind != "in_run":
+                _inrun_esc_pending = False
             unknown_since = None if kind != "unknown" else _t.monotonic()
             du_home_since = None if kind != "du_home" else _t.monotonic()
             history.append(kind)
@@ -6673,9 +6703,12 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
                          _t.monotonic() - t0, acts["esc"], acts["leave"], acts["f"],
                          acts["start"], acts["resume"])
                 return True, "ok"
-            if _act_allowed():
+            # ★ 修：in_run 下按 ESC 也要防抖 —— 按一次后必须等到 kind 变化才允许再按。
+            if _inrun_esc_done < 3 and not _inrun_esc_pending and _act_allowed():
                 _send_key_raw("esc", up=False); time.sleep(0.05); _send_key_raw("esc", up=True)
                 acts["esc"] += 1
+                _inrun_esc_done += 1
+                _inrun_esc_pending = True
                 last_action = _t.monotonic()
 
         elif kind == "pause":

@@ -114,3 +114,11 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      # ⑭ 输入前台检查（L9）：发按键/点击前必须 _ensure_foreground()
+      #    由来：r111/r112 重置时焦点不在游戏 ⇒ ESC 发错窗口 ⇒ kind 不变 ⇒ 0.8s 一次"疯狂按 ESC"
+      - id: input-focus
+        name: 输入前台检查（按键前必须确认前台）
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/input_focus_test.py
+        language: system
+        pass_filenames: false
+        always_run: true
