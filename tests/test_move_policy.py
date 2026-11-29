@@ -27,7 +27,15 @@ def test_move_policy_matches_author_rules() -> None:
                    "walk_to_dead_enemy", "blind_reposition"):
         assert not MP.move_allowed(reason), f"{reason} 必须禁止走位"
 
-    # ③ fail-closed：未登记的理由一律不允许
+    # ③ 转视角：作者三条允许 + 两条禁止
+    for reason in ("turn_camera_search_door_after_battle",
+                   "turn_camera_search_event",
+                   "turn_camera_center_door"):
+        assert MP.move_allowed(reason), f"{reason} 应允许转视角"
+    for reason in ("turn_camera_search_enemy", "turn_camera_search_no_target"):
+        assert not MP.move_allowed(reason), f"{reason} 必须禁止转视角"
+
+    # ④ fail-closed：未登记的理由一律不允许
     assert not MP.move_allowed("something_not_registered")
 
 

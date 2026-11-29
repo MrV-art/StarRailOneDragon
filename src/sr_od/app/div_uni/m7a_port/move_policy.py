@@ -55,15 +55,34 @@ MOVE_POLICY: dict[str, dict] = {
         "max_seconds": 25.0,
         "note": "商店不需要和商人交互，直接走到门",
     },
-    # 转视角（不是方向键，但同样要收敛）
-    "turn_camera_for_door": {
+    # ---- 转视角（不是方向键，但同样要收敛）----
+    # 作者 2026-11-29 明确的三条：
+    #   ① 打完怪找门**允许转视角**：开怪时面向怪物，打完朝向可能已不朝前；
+    #   ② 事件区**允许转视角**：事件可能左右各一个，交互完一个要转视角找第二个/找门；
+    #   ③ 其它情况门都在视野内：允许**微调视角把门移到视野中心**，
+    #      但**不允许"视野里没有门却转视角搜索"** —— 那种情况重置位置更高效。
+    "turn_camera_search_door_after_battle": {
         "allowed": True,
         "max_turns": 8,
-        "note": "清场找门时原地转一圈（45°×8，作者 2026-11-29）",
+        "note": "打完怪找门：开怪会使朝向不再朝前 ⇒ 允许转一圈搜索",
+    },
+    "turn_camera_search_event": {
+        "allowed": True,
+        "max_turns": 8,
+        "note": "事件区：左右可能各一个事件；交互完一个要转视角找下一个/找门",
+    },
+    "turn_camera_center_door": {
+        "allowed": True,
+        "max_turns": 2,
+        "note": "门已在视野内时，允许小幅微调把门移到视野中心",
     },
     "turn_camera_search_enemy": {
         "allowed": False,
-        "note": "战斗区怪一定在初始位置正前方 ⇒ 非必要不转视角（作者 2026-11-29）",
+        "note": "战斗区怪一定在初始位置正前方 ⇒ 不靠转视角找怪",
+    },
+    "turn_camera_search_no_target": {
+        "allowed": False,
+        "note": "视野里没有门/事件却转视角搜索 ⇒ 禁止，重置位置更高效（作者）",
     },
     # B1 脱困
     "unstick": {
