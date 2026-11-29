@@ -2928,12 +2928,79 @@ def _exit_by_walk_and_reenter(self, tries: int = 3, walk_seconds: float = 12.0) 
     return False
 
 
+def _exit_door_strict(turns: int = 8) -> bool:
+    """**清场后的严格找门**（作者 2026-11-29 定稿）：
+    「打完首领，最多转一圈就必然能找到睁眼的门；找不到直接重置位置也能看见」。
+    所以只允许三种动作：**原地转一圈 → 按 F → 重置位置**；**绝不放任走路漫游**
+    （漫游会走到角落卡死，这是实机反复出现的现象）。
+
+    返回 True = 已按 F 且阶段键变化（真过区）；False = 都没成，交给上层报 blocked。
+    """
+    key0 = _stage_key()
+
+    def _try_press() -> bool:
+        """当前视野里有「随意门」F 提示就按，并按阶段键验证。"""
+        try:
+            lab = _prompt_label() or ""
+        except Exception:                    # noqa: BLE001
+            lab = ""
+        if not _should_press_f(lab):
+            return False
+        log.info("清场找门：F 提示=%r ⇒ 按 F（M7A 顺序 F+S+F）", lab)
+        if _press_f_series(key0):
+            return True
+        return False
+
+    # ① 原地转一圈
+    for i in range(turns):
+        if _try_press():
+            log.info("清场找门：转 %d 步命中并过区", i)
+            return True
+        _turn_camera(0.62)                   # ≈45°
+        time.sleep(0.25)
+    log.info("清场找门：转一圈没找到「随意门」⇒ 重置位置（重进后门在前方）")
+
+    # ② 重置位置（作者口径：重置后必然看得见）
+    try:
+        _reset_position_closed(timeout=90.0)
+    except Exception as exc:                 # noqa: BLE001
+        log.warning("清场找门：重置位置异常 %s: %s", type(exc).__name__, exc)
+
+    # ③ 重进后：先看正面，再小步走 2 秒（不允许长距离漫游）
+    for _ in range(2):
+        if _try_press():
+            return True
+        auto_walk = _walk_f_gated(2.0, _stage_key())
+        if auto_walk == "f_pressed":
+            return True
+        if auto_walk == "enemy_seen":
+            log.info("清场找门：重置后仍看到敌人 ⇒ 交回上层")
+            return False
+    # ④ 再转一圈（重置后朝向可能不同）
+    for i in range(turns):
+        if _try_press():
+            return True
+        _turn_camera(0.62)
+        time.sleep(0.2)
+    log.warning("清场找门：转一圈 + 重置后仍未找到「随意门」⇒ 报 blocked，不漫游")
+    _decide("exit_door_strict", result="blocked")
+    return False
+
+
 def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> bool:
     """过区：**系统搜门**（原地转一圈 → 前压换位置 → 再转），找到就走进去。
 
     01:14 离线问诊结论（tools/m7a_oracle.py）：卡住那帧 M7A 自己也判"没门"
     （door 0.53 / YOLO door None），所以这里要的不是更聪明的判据，而是**有组织地搜索**。
     """
+
+    # ★★★ 2026-11-29 14:5x（作者口径：清场后最多转一圈就有门，找不到就重置位置）：
+    #   首领区清场后只走"转一圈 → 按 F → 重置位置"这条路，**不放任漫游**（会卡角落）。
+    if getattr(self, "_cleared_area", None) == str(_stage_key()):
+        if _exit_door_strict():
+            return True
+        log.warning("清场后严格找门失败 ⇒ 本区不漫游，上报 blocked")
+        return False
 
     # ★★★ 2026-11-28 08:2x 先**逐扇排除候选门**（装饰门不出 F；真门 3 米内必出 F）
     try:
