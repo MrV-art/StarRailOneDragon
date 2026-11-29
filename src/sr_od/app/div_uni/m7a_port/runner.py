@@ -2554,6 +2554,10 @@ def _steer_until_f(self, max_seconds: float = 20.0, target=None) -> bool:
                     _strafe_checked("a", 1.0)     # 右侧被挡就试左侧
                 time.sleep(0.3)
                 continue
+            # 2026-11-29 11:1x（作者：没要求点阮梅）：F 必须过标签白名单才按
+            if lab and not _should_press_f(lab):
+                log.info("F 标签=%r 不在白名单 ⇒ 不按，拉黑该候选", lab)
+                return False
             log.info("闭环绕向到位：F 提示=%r ⇒ 按 F", lab)
             if _press_f_series(key0):
                 _decide("steer", result="success", via="pressed_f", turns=turns, walks=walks)
