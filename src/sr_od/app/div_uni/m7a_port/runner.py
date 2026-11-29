@@ -6527,12 +6527,25 @@ def _screen_kind() -> str:
         return "in_run"
     if "暂离" in _ocr_line(RESET_CROP_PAUSE):
         return "pause"
-    if "继续进度" in _ocr_line(RESET_CROP_RESUME) or "开始游戏" in _ocr_line(RESET_CROP_START):
+    # ★ 2026-11-30：差分宇宙界面布局和旧裁剪区对不上 ⇒ 改成**整帧找关键词**。
+    _DUMENU_KW = ("继续进度", "开始游戏", "结束并结算")
+    if any(any(k in t for k in _DUMENU_KW) for (t, _rx, _ry) in _rows):
         return "du_home"
+    # ★★ 2026-11-30：**世界里的差分宇宙入口**（F 提示「差分宇宙」）。
+    #   重置把角色踢出局后就会停在这里；原来没有这个状态 ⇒ 判 unknown ⇒ 又开始瞎按 ESC。
+    #   用我们自己的帧 OCR 判断（OneDragon 通道在这个场景也不可靠）。
+    # ★★ 2026-11-30：**手机菜单**（角色/商店/好友/委托…）。在世界里按 ESC 会打开它；
+    #   原来把它判成 unknown，然后 unknown 分支又按 ESC ⇒ 开/关死循环。
+    _PHONE_KW = ("商店", "好友", "委托", "背包", "成就", "指南", "旅途事记")
+    _phone_hits = sum(1 for (t, _rx, _ry) in _rows if any(k in t for k in _PHONE_KW))
+    if _phone_hits >= 2:
+        return "phone_menu"
+    if _frame_region_has((0.0, 0.30, 1.0, 0.70), ("差分宇宙",), rows=_rows):
+        return "world_entrance"
     # 终端前的 F 提示（世界内）
     try:
         if _f_prompt() and "差分宇宙" in (_prompt_label() or ""):
-            return "terminal"
+            return "world_entrance"
     except Exception as exc:                        # noqa: BLE001
         log.debug('_screen_kind 忽略异常', exc)
     return "unknown"
@@ -6553,10 +6566,14 @@ def _click_reset_button(text: str, crop) -> bool:
     x2, y2 = x1 + crop[2], y1 + crop[3]
     cand = [(rx, ry, t) for (t, rx, ry) in rows if text in t and x1 <= rx <= x2 and y1 <= ry <= y2]
     if not cand:
-        inside = [(t, rx, ry) for (t, rx, ry) in rows if x1 <= rx <= x2 and y1 <= ry <= y2]
-        log.warning("重置：区域 %r 里没找到「%s」；该区域内的文字有 %r", crop, text,
-                    [t for (t, _rx, _ry) in inside][:6])
-        return False
+        # ★ 2026-11-30：UI 布局和旧裁剪区可能不一致 ⇒ 退化成**整帧查找**（并记录）
+        cand = [(rx, ry, t) for (t, rx, ry) in rows if text in t]
+        if cand:
+            log.info("重置：「%s」不在区域 %r 内，改为整帧命中", text, crop)
+        else:
+            log.warning("重置：整帧也没找到「%s」；屏幕文字=%r", text,
+                        [t for (t, _rx, _ry) in rows][:8])
+            return False
     cand.sort(key=lambda p: abs(p[0] - (x1 + x2) / 2) + abs(p[1] - (y1 + y2) / 2))
     rx, ry, t = cand[0]
     log.info("重置：点「%s」@(%.3f, %.3f)", t, rx, ry)
@@ -6643,6 +6660,24 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
                 last_action = _t.monotonic()
                 expect_until = last_action + ESC_IN_TRANSITION_GRACE
 
+        elif kind == "phone_menu":
+            # 世界里的手机菜单：按一次 ESC 关掉（不是差分宇宙的暂停面板）
+            if _act_allowed():
+                _send_key_raw("esc", up=False); time.sleep(0.05); _send_key_raw("esc", up=True)
+                acts["esc"] += 1
+                last_action = _t.monotonic()
+                expect_until = last_action + ESC_IN_TRANSITION_GRACE
+                log.info("重置：关掉世界手机菜单（ESC）")
+
+        elif kind == "world_entrance":
+            # 在世界的差分宇宙入口：按 F 打开差分宇宙界面（下一步会出现「继续进度」）
+            if _act_allowed():
+                _send_key_raw("f", up=False); time.sleep(0.05); _send_key_raw("f", up=True)
+                acts["f"] += 1
+                last_action = _t.monotonic()
+                expect_until = last_action + ESC_IN_TRANSITION_GRACE
+                log.info("重置：世界入口按 F 进差分宇宙界面")
+
         elif kind == "du_home":
             if _act_allowed():
                 if _click_reset_button("继续进度", RESET_CROP_RESUME):
@@ -6672,11 +6707,18 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
             if _t.monotonic() < expect_until or _unk_for < UNKNOWN_ESC_AFTER:
                 _t.sleep(RESET_POLL)
                 continue
-            if _act_allowed() and acts["esc"] < 2:
-                _send_key_raw("esc", up=False); time.sleep(0.05); _send_key_raw("esc", up=True)
-                acts["esc"] += 1
-                last_action = _t.monotonic()
+            # ★ 2026-11-30（作者裁定）：unknown 一律**只等待**。
+            #   原来在这里按 ESC，在世界里等于"开/关手机菜单" ⇒ 死循环（实测 esc:2、轨迹只有 unknown）。
+            if _t.monotonic() - (unknown_since or _t.monotonic()) > UNKNOWN_ESC_AFTER * 3:
+                log.warning("重置：unknown 持续过久（%.0fs），本状态不做任何按键",
+                            _t.monotonic() - unknown_since)
 
+        # ★ 2026-11-30：原来只在 kind **变化时**打印 ⇒ 卡住时看不到每一轮的状态。
+        #   现在每 5 轮打印一次（含当前 kind 与已执行动作数），用来定位"判不出 pause"
+        #   还是"判出来了但点击没生效"。
+        _reset_tick = locals().get("_reset_tick", 0) + 1
+        if _reset_tick % 5 == 0:
+            log.info("重置轮次 %d：界面=%s，动作=%s", _reset_tick, kind, acts)
         _t.sleep(RESET_POLL)
 
     detail = f"timeout {timeout:.0f}s，最后界面={last_kind}，动作={acts}，轨迹={history[-8:]}"
