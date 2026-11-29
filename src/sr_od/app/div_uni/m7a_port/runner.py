@@ -4036,7 +4036,17 @@ def _handle_choice_page() -> bool:
     # ★ 2026-11-29 14:1x 实测「选择方程/祝福」交互顺序：
     #   ① 点卡片 → 卡片亮白边框；② 右下「确认」才从描边变实心白（才可点）；③ 点确认 → 面板关闭。
     #   所以点完卡要**等选中生效**，别 0.45 秒就点确认（原来就是这里失败）。
-    time.sleep(0.70)
+    time.sleep(0.55)
+    # 闭环：点完卡必须看到这张卡边框亮起才算选中；没选中就补点一次
+    try:
+        _sel = CH.selected_index(frame)
+        if _sel != idx:
+            log.info("选择页：选中态不符（期望 %d，实际 %s）⇒ 补点一次", idx + 1, _sel)
+            _left_click_at(int(cx * _k_sel), int(cy * _k_sel))
+            time.sleep(0.55)
+    except Exception as exc:                 # noqa: BLE001
+        log.debug("选中态检测失败: %s", exc)
+    time.sleep(0.15)
     _left_click_at(int(kx * _k_sel), int(ky * _k_sel))
     time.sleep(1.2)
     # 确认可能需要点两下（第一下只是把按钮激活，实测面板有时没关）

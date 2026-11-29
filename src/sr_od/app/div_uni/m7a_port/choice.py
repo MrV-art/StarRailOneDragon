@@ -118,6 +118,42 @@ def green_ratio(bgr, rect) -> float:
     return float(m.sum()) / (255.0 * m.size)
 
 
+#: 卡片"被选中"判据：边框亮像素占比（实测 选中卡 0.56 / 未选中 0.03~0.05）
+BORDER_BRIGHT_RATIO = 0.25
+#: 边框取样厚度（像素；1080 与 4K 都够用）
+BORDER_THICK = 4
+
+
+def border_bright_ratio(bgr, rect, thick: int = BORDER_THICK) -> float:
+    """卡片**四边外框**的亮像素占比 —— 用来判断"这张卡是否已被选中"。
+
+    ★ 2026-11-29 14:2x（作者：还可以和绿色边框结合起来看）：
+      实测（1600x900 真帧）选中卡边框亮度均值 171、亮像素占比 0.56；
+      未选中 49~55、占比 0.03~0.05 ⇒ 阈值 0.25 分离度充足。
+      这是"点击是否生效"的**合法可观测后置条件**（不是靠"已展开"那种状态标签反推）。
+    """
+    import cv2
+
+    x1, y1, x2, y2 = rect
+    strips = (bgr[y1:y1 + thick, x1:x2], bgr[y2 - thick:y2, x1:x2],
+              bgr[y1:y2, x1:x1 + thick], bgr[y1:y2, x2 - thick:x2])
+    vals = []
+    for st in strips:
+        if st.size == 0:
+            continue
+        v = cv2.cvtColor(st, cv2.COLOR_BGR2HSV)[:, :, 2]
+        vals.append(float((v > 170).mean()))
+    return sum(vals) / len(vals) if vals else 0.0
+
+
+def selected_index(bgr) -> int | None:
+    """当前被选中的卡片下标（边框够亮的那张）；都没选中返回 None。"""
+    for i, r in enumerate(card_rects(bgr)):
+        if border_bright_ratio(bgr, r) >= BORDER_BRIGHT_RATIO:
+            return i
+    return None
+
+
 def star_score(bgr, rect) -> int:
     """粗判卡片星级：标题上方一排小星的数量（2★ 卡有 2 颗，1★ 有 1 颗）。
 
