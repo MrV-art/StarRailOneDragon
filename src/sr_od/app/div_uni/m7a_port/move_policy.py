@@ -102,7 +102,8 @@ TURN_PARAMS: dict[str, dict] = {
     #   e = 门中心 - 画面中心（px）；out = kp*e + ki*∫e
     #   条件积分（|e|>tol 且未饱和才累积）防 windup；符号翻转时积分减半（抑制超调）
     TURN_FINE: {"dx_ratio": 0.05, "max_iter": 14, "tol_px": 60,
-                "kp": 0.90, "ki": 0.35, "i_clamp_px": 900.0,
+                # kp/ki 由离线仿真定：环路增益 ≈ 1.7*kp ⇒ kp>0.58 会振荡；取 0.50 留裕度
+                "kp": 0.50, "ki": 0.15, "i_clamp_px": 900.0, "kp_decay": 0.7,
                 "note": "PI 闭环：比例项快速收敛 + 积分项消除稳态偏差；条件积分防 windup"},
     TURN_SEARCH: {"dx_ratio": 0.62, "max_times": 8, "note": "搜索：转一圈（8×45°）"},
 }

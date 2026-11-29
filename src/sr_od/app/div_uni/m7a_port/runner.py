@@ -2047,9 +2047,10 @@ def _turn_to_door(self, box, max_steps: int = 14) -> bool:
         return False
     fine = MP.turn_params(MP.TURN_FINE)
     tol = float(fine.get("tol_px", 60))
-    kp = float(fine.get("kp", 0.9))
-    ki = float(fine.get("ki", 0.35))
+    kp = float(fine.get("kp", 0.5))
+    ki = float(fine.get("ki", 0.15))
     i_clamp = float(fine.get("i_clamp_px", 900.0))
+    kp_decay = float(fine.get("kp_decay", 0.7))
     frame = _frame_grab()
     center_x = (frame.shape[1] / 2) if frame is not None else 960.0
 
@@ -2072,6 +2073,8 @@ def _turn_to_door(self, box, max_steps: int = 14) -> bool:
             small_rounds = 0
             if prev_err is not None and err * prev_err < 0:
                 integral *= 0.5          # 超调 ⇒ 积分衰减
+                kp *= kp_decay           # 自适应阻尼：越甩越轻（作者：像阻尼振荡）
+                log.info("门居中过冲 ⇒ kp 衰减到 %.2f", kp)
             out_raw = kp * err + ki * integral
             if abs(out_raw) < 1.1 * 1920 * 0.45:   # 未饱和才积分（条件积分）
                 integral = max(-i_clamp, min(i_clamp, integral + err))
