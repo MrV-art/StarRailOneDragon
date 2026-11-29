@@ -2249,7 +2249,7 @@ def _turn_to_door(self, box, max_steps: int = 14) -> bool:
         # 2026-11-29 P2/P3：把"想让门移动多少像素"换成 **counts**，用**在线标定**的增益
         #   （不再写死 120°/unit 这类系数；每台机器的 DPI/灵敏度都被标定吸收）
         want_px = max(-0.45 * 1920, min(0.45 * 1920, out))
-        counts = -_camera_gain().counts_for_px(want_px)   # 特征位移与 count 反号（实测）
+        counts = _camera_gain().counts_for_px(want_px)   # 已按符号换算（特征位移与 count 反号）
         if abs(counts) < 2:
             counts = 2 if counts >= 0 else -2
         tracker.predict(counts / 3460.0)      # 跟踪器仍按"比例"预测，换算回等价 dx

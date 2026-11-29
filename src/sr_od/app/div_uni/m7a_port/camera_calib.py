@@ -114,7 +114,7 @@ class CameraGain:
         if dpx == 0:
             return 0
         count_sign = -1 if dpx > 0 else 1      # 特征向右 ⇒ 发负 count
-        return int(round(dpx * self.gain[count_sign]))
+        return int(round(count_sign * abs(dpx) * self.gain[count_sign]))
 
     # ---- 诊断 ----
     def describe(self) -> str:
