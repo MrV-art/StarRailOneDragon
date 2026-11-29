@@ -56,6 +56,15 @@ def audit(path: Path) -> list[str]:
             problems.append(
                 f"{path.name}:{node.lineno} 调用 {name}() 缺少必填参数 {uncovered}"
                 f"（已给 {n_pos} 个位置 + {sorted(kw_names)}）-> 必抛 TypeError")
+        # ★ R3（2026-11-29 20:2x，r97 秒退）：同一参数**既按位置又按关键字**传入
+        #   ⇒ TypeError: got multiple values。由来：`_turn_to_door(self, cand, max_steps=1)`，
+        #   我把签名从 (self, box, max_steps) 改成 (box, max_steps) 后这行就炸了，
+        #   外层 except Exception 吞掉 ⇒ 事件区一秒退出，日志只剩 LOOP_ERROR。
+        for i, kw in enumerate(node.keywords):
+            if kw.arg and kw.arg in names and names.index(kw.arg) < n_pos:
+                problems.append(
+                    f"{path.name}:{node.lineno} 调用 {name}()：参数 {kw.arg} "
+                    f"既按位置又按关键字传入 -> 必抛 TypeError")
     return problems
 
 
@@ -74,3 +83,28 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+def _conflict_check(tree: ast.AST, funcs: dict) -> list[str]:
+    """R3：同一次调用里，某个参数**既按位置又按关键字**传入 ⇒ TypeError。
+
+    由来（2026-11-29 20:2x，r97 秒退 LOOP_ERROR）：
+      `_turn_to_door(self, cand, max_steps=1)` —— 我把签名 `(self, box, ...)` 改成 `(box, ...)` 后，
+      这行变成 box=self、max_steps 既按位置(cand)又按关键字(1) ⇒ TypeError；
+      外层 `except Exception` 吞掉后，事件区**一秒就退出**，日志只留下 LOOP_ERROR。
+    """
+    bad: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+            continue
+        fd = funcs.get(node.func.id)
+        if fd is None:
+            continue
+        params = [a.arg for a in fd.args.args]
+        npos = len(node.args)
+        if npos == 0:
+            continue
+        for kw in node.keywords:
+            if kw.arg and kw.arg in params and params.index(kw.arg) < npos:
+                bad.append(f"第 {node.lineno} 行 {node.func.id}(...)：参数 {kw.arg} "
+                           f"既按位置又按关键字传入 ⇒ TypeError")
+    return bad

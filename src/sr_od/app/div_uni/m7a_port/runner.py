@@ -1085,7 +1085,7 @@ def _follow_guide_arrow(self, max_seconds: float = 20.0) -> bool:
             break
         seen += 1
         (x1, y1), (x2, y2) = box
-        _turn_to_door(self, box, max_steps=2)      # 复用"对准框中心"的转向
+        _turn_to_door(box, max_steps=2)      # 复用"对准框中心"的转向
         _walk(0.9, sprint=True, stop_on_enemy=True)
         k = _stage_key()
         if k is not None and key0 is not None and k != key0:
@@ -1833,7 +1833,7 @@ def _advance_stage_loop(self, max_seconds: float = 150.0, tag: str = "advance") 
                 _press_f_series(k0)
             elif action == "approach":
                 # 朝门中心修正朝向，然后**贴着走**（不冲刺，避免一步跨过交互点）
-                _turn_to_door(self, obs["door"], max_steps=1)
+                _turn_to_door(obs["door"], max_steps=1)
                 _w_before = obs.get("door_w", 0)
                 moved = _walk_checked(0.5, sprint=False)
                 # ★ 2026-11-28 20:2x：拿"门宽是否变大"当**正在靠近**的验证（不靠计时/不靠感觉）。
@@ -2596,7 +2596,7 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
         offset = cx - 960
         if abs(offset) > 90:
             # ★ 横移在障碍前常原地不动 ⇒ 改成转镜头对准（符号自校准）
-            _turn_to_door(self, box, max_steps=2)
+            _turn_to_door(box, max_steps=2)
             continue
 
         if height >= 170 and not big_box_tried and _door_icon():
@@ -5394,7 +5394,7 @@ def _find_random_door(self, max_turns: int = 8, deg: float = 45.0) -> bool:
         if box is not None:
             log.info("第 %d/%d 个方向**视觉**命中随意门 ⇒ 转身走过去（F 标签为闸门）",
                      i + 1, max_turns)
-            _turn_to_door(self, box, max_steps=3)
+            _turn_to_door(box, max_steps=3)
             if _approach_door_checked(self, box, None, max_seconds=20.0):
                 _decide("find_door", ok=True, path="visual", box=box)
                 return True
@@ -5722,7 +5722,7 @@ def _approach_door_checked(self, box, key0=None, max_seconds: float = 20.0) -> b
         #   于是既不转向也不纠偏，只能顶着花坛盲走 20 秒。
         b = _any_door_box(self) or box
         if b is not None:
-            _turn_to_door(self, b, max_steps=1)
+            _turn_to_door(b, max_steps=1)
         if not _walk_checked(0.5, sprint=True):
             # 走不动 ⇒ 先按 M7A 的 d→w→a 抖动脱困；抖动也无效再判"门不对"
             if not _unstick_jiggle():
@@ -5764,7 +5764,7 @@ def _try_door_candidates(self, max_tries: int = 4, max_seconds: float = 18.0) ->
             continue
         log.info("第 %d/%d 轮：走向门候选 %r", i + 1, max_tries, box)
         _decide("door_candidate", round=i + 1, result="approach", box=box)
-        _turn_to_door(self, box, max_steps=3)
+        _turn_to_door(box, max_steps=3)
         ok = _approach_door_checked(self, box, key0, max_seconds=max_seconds)
         if ok:
             return True
@@ -5838,7 +5838,7 @@ def _approach_target(self, box_fn, max_seconds: float = 20.0, key0=None) -> bool
         except Exception:                     # noqa: BLE001
             box = None
         if box:
-            _turn_to_door(self, box, max_steps=1)
+            _turn_to_door(box, max_steps=1)
             aim += 1
         _walk(0.5, sprint=True, stop_on_enemy=False)
         time.sleep(MIN_STEP)
@@ -5941,7 +5941,7 @@ def _our_event_stage(self) -> None:
                     continue
                 # ★ 造物调试台的框和事件框会被同一个模型检出；用 F 标签区分：
                 #   先把镜头对准候选，再读标签，"调试台"就直接登记掉、不再理它。
-                _turn_to_door(self, cand, max_steps=1)
+                _turn_to_door(cand, max_steps=1)
                 _lab = _prompt_label()
                 if _is_craft_device(_lab):
                     log.info("事件框 %r 其实是「%s」⇒ 登记并跳过（只做事件/出口）", cand, _lab)
@@ -5962,7 +5962,7 @@ def _our_event_stage(self) -> None:
         if box is not None:
             (bx1, _by1), (bx2, _by2) = box
             log.info("看到事件框 %r（cx=%d）⇒ 先转镜头瞄准", box, (bx1 + bx2) // 2)
-            _turn_to_door(self, box, max_steps=3)
+            _turn_to_door(box, max_steps=3)
             # ★ 2026-11-25 18:3x：目标常在障碍另一侧，改用**分段接近**（每段重瞄 + 被挡转向绕障）
             def _ev_box():
                 try:
@@ -6136,7 +6136,7 @@ def _explore_for_targets(self, max_seconds: float = 150.0, leg_seconds: float = 
                         auto.press_key_up("w")
                         auto.press_key_up("shift")
                         log.info("巡逻中**视觉**找到「随意门」⇒ 转向接近")
-                        _turn_to_door(self, vbox, max_steps=3)
+                        _turn_to_door(vbox, max_steps=3)
                         if _approach_door_checked(self, vbox, key0, max_seconds=15.0):
                             return True
                         auto.press_key_down("w")
@@ -6162,7 +6162,7 @@ def _explore_for_targets(self, max_seconds: float = 150.0, leg_seconds: float = 
                     auto.press_key_up("shift")
                     (x1, _y1), (x2, _y2) = box
                     log.info("巡逻中看到门候选（cx=%d）⇒ 标签确认式接近", (x1 + x2) // 2)
-                    _turn_to_door(self, box, max_steps=2)
+                    _turn_to_door(box, max_steps=2)
                     if _approach_door_checked(self, box, key0, max_seconds=12.0):
                         return True
                     _mark_ev(box)
