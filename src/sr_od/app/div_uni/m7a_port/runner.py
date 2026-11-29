@@ -2030,42 +2030,46 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
     _decide("sweep", phase="end", hit=bool(hit), seconds=max_seconds)
     return hit
 
+def _turn_to_door(self, box, max_steps: int = 12) -> bool:
+    """把镜头**阻尼闭环**地对准门中心（作者 2026-11-29：不要限次数，要像阻尼振荡逼近）。
 
-def _turn_to_door(self, box, max_steps: int = 4) -> None:
-    """把镜头转向门（先探测转向方向，再逐步对准）。
-
-    ★ 2026-11-24 23:29 实机：铸造区里门稳定可见，但用 a/d **横移**半天位置不变
-      （前面有灌木/障碍），于是永远对不准 ⇒ 走门必失败。改成转镜头。
-      转向符号不硬编码：先小转一次看画面里门的偏移是变大还是变小，据此定方向。
+    每轮都重新检测门框 → 算偏差 → 按偏差比例转一点，并**过冲就减半步长**，
+    逐步收敛到画面中心 ±``tol_px``。比原来"固定 4 步 + 固定幅度"稳：
+    接近中心时步长自然变小，不会左右来回甩。
     """
-    (x1, _y1), (x2, _y2) = box
-    off0 = (x1 + x2) // 2 - 960
-    if abs(off0) <= 90:
-        return
-    if not __import__("sr_od.app.div_uni.m7a_port.move_policy", fromlist=["x"]).turn_allowed("door_in_view_center", "fine"):
-        log.info("转视角被策略拒绝：door_in_view_center/fine"); return False
-    _turn_camera(0.15)
-    time.sleep(0.18)
-    nb = _door_box(self)
-    if nb:
-        off1 = (nb[0][0] + nb[1][0]) // 2 - 960
-        sign = 1.0 if abs(off1) < abs(off0) else -1.0
-        box = nb
-    else:
-        sign = 1.0
+    from sr_od.app.div_uni.m7a_port import move_policy as MP
+
+    if not MP.turn_allowed("door_in_view_center", MP.TURN_FINE):
+        log.info("转视角被策略拒绝：door_in_view_center/fine")
+        return False
+    fine = MP.turn_params(MP.TURN_FINE)
+    tol = int(fine.get("tol_px", 60))
+    damping = float(fine.get("damping", 0.55))
+    frame = _frame_grab()
+    center_x = (frame.shape[1] / 2) if frame is not None else 960.0
+    gain = 0.55
+    prev_err = None
     for _ in range(max_steps):
-        (ax1, _ay1), (ax2, _ay2) = box
-        off = (ax1 + ax2) // 2 - 960
-        if abs(off) <= 90:
-            return
-        if not __import__("sr_od.app.div_uni.m7a_port.move_policy", fromlist=["x"]).turn_allowed("door_in_view_center", "fine"):
-            log.info("转视角被策略拒绝：door_in_view_center/fine"); return False
-        _turn_camera(sign * min(0.40, max(0.12, abs(off) / 1920 * 1.1)))
+        if not box:
+            return False
+        cx = (box[0][0] + box[1][0]) / 2.0
+        err = cx - center_x
+        if abs(err) <= tol:
+            log.info("门已居中（偏差 %.0f px ≤ %d）", err, tol)
+            return True
+        # 过冲（符号翻转）⇒ 阻尼减半步长，避免左右来回甩
+        if prev_err is not None and err * prev_err < 0:
+            gain *= damping
+            log.info("过冲 ⇒ 步长衰减到 %.2f", gain)
+        prev_err = err
+        dx = (err / 1920.0) * 1.1 * gain
+        dx = max(-0.45, min(0.45, dx))
+        if abs(dx) < 0.02:
+            dx = 0.02 if dx >= 0 else -0.02
+        _turn_camera(dx)
         time.sleep(0.15)
-        nb = _door_box(self)
-        if not nb:
-            return
-        box = nb
+        box = _door_box(self) or _any_door_box(self)
+    return False
 
 
 def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:

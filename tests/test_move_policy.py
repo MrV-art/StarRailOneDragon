@@ -41,9 +41,11 @@ def test_move_policy_matches_author_rules() -> None:
         assert not MP.turn_allowed(reason, MP.TURN_FINE)
         assert not MP.turn_allowed(reason, MP.TURN_SEARCH)
 
-    #    两级参数必须不同（微调幅度远小于搜索）
-    assert MP.turn_params(MP.TURN_FINE)["dx_ratio"] < MP.turn_params(MP.TURN_SEARCH)["dx_ratio"]
-    assert MP.turn_params(MP.TURN_FINE)["max_times"] < MP.turn_params(MP.TURN_SEARCH)["max_times"]
+    #    微调是**阻尼闭环**（作者 2026-11-29：不限次数，像阻尼振荡逼近中心）
+    fine = MP.turn_params(MP.TURN_FINE)
+    assert fine["dx_ratio"] < MP.turn_params(MP.TURN_SEARCH)["dx_ratio"]
+    assert 0.0 < fine["damping"] < 1.0, "必须有阻尼系数（过冲衰减）"
+    assert fine["tol_px"] > 0 and fine["max_iter"] >= 8, "闭环需要收敛容差与足够迭代"
 
     # ④ fail-closed：未登记的理由一律不允许
     assert not MP.move_allowed("something_not_registered")
