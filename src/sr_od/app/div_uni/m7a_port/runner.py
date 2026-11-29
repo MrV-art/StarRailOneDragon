@@ -3261,8 +3261,24 @@ def _dismiss_event_panel(max_seconds: float = 8.0, max_clicks: int = 3) -> bool:
 PANEL_PROMPT_TEXTS = ("点击空白处关闭", "点击任意处关闭", "点击继续", "点击空白关闭")
 
 
+#: 「点击空白处关闭」这类提示固定在画面底部横幅（比例，1080/4K 通用）
+PANEL_PROMPT_CROP = (0.28, 0.86, 0.45, 0.10)
+
+
 def _panel_prompt_present() -> bool:
-    """面板提示文字是否**还在**（纯 OCR，不发任何输入 —— 验证步骤必须只读）。"""
+    """面板提示文字是否**还在**（纯 OCR，不发任何输入 —— 验证步骤必须只读）。
+
+    ★ 2026-11-29 11:2x 提速：实测 `perform_ocr()` 全屏 OCR = **1615 ms**，
+      而关面板一轮要调它 2~3 次 ⇒ 每次关面板 5~7 秒。
+      提示文字位置固定（底部横幅）⇒ 先只 OCR 那条窄带（≈200ms），
+      窄带没命中再回退全屏（保持召回率）。
+    """
+    try:
+        txt = _ocr_line(PANEL_PROMPT_CROP) or ""
+        if any(t in txt for t in PANEL_PROMPT_TEXTS):
+            return True
+    except Exception:                        # noqa: BLE001
+        pass
     for t in PANEL_PROMPT_TEXTS:
         if _find_text_pos(t) is not None:
             return True
@@ -3295,9 +3311,13 @@ def _dismiss_panel_verified(self, name: str = "panel", tries: int = 2) -> bool:
             return handled and not _panel_prompt_present()
         handled = True
         ok = False
-        for _ in range(5):                   # 最多等 2 秒
-            time.sleep(0.4)
-            if _stage_text() or not _panel_prompt_present():
+        # 2026-11-29 11:2x: 原来固定 5x0.4s=2s 且每次全屏 OCR；改成 6x0.15s 快轮询，命中即返回
+        for _ in range(6):
+            time.sleep(0.15)
+            if not _panel_prompt_present():
+                ok = True
+                break
+            if _stage_text():
                 ok = True
                 break
         _decide("panel_close", which=name, try_index=i, verified=ok)
