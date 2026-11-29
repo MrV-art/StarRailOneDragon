@@ -3041,9 +3041,13 @@ def _probe_enemy_by_z() -> bool:
         txt1 = auto.get_single_line_text(crop=(0.0, 0.0, 1.0, 0.35), max_retries=1) or ""
     except Exception:                        # noqa: BLE001
         return False
-    hit = any(k in (txt1 or "") for k in ("敌人信息", "等级", "弱点", "抗性"))
-    changed = before is not None and _sig_diff(before, after) > 0.25
-    ok = bool(hit or changed)
+    # ★ 2026-11-29 12:0x 修 r67 实测的**恒真**bug（作者："没看到任何面板弹出，你就一直走过去了"）：
+    #   原来 `changed > 0.25` 也算命中，可**走路本身就会让整屏剧烈变化**（实测差 4.31）
+    #   ⇒ 探针几乎永远 True ⇒ 开怪闸门形同虚设。
+    #   现在只认**文字**：顶部读到「敌方信息 / 敌人信息」才算弹出（这才是 Z 的真实效果）。
+    hit = any(k in (txt1 or "") for k in ("敌方信息", "敌人信息"))
+    changed = before is not None and _sig_diff(before, after)
+    ok = bool(hit)
     _decide("z_probe", text=txt1[:24], changed=round(float(_sig_diff(before, after)), 2) if before is not None else None, ok=ok)
     log.info("Z 探针：%s（text=%r changed=%s）", "有敌人" if ok else "无反应", txt1[:18],
              None if before is None else round(float(_sig_diff(before, after)), 2))
