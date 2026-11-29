@@ -956,7 +956,15 @@ def _turn_camera(dx_ratio: float = 0.14, duration: float = 0.35) -> None:
     deg = float(dx_ratio) * 120.0
     _rel_drag(int(deg * _REL_PX_PER_DEG))
 
-def _scan_enemy_by_turning(max_steps: int = 4, dx_ratio: float = 0.14) -> bool:
+def _scan_enemy_by_turning(max_steps: int = 0, dx_ratio: float = 0.14) -> bool:
+    """**不转身**，只看前方有没有敌人名牌。
+
+    ★ 2026-11-29 08:2x 作者：「重置位置不就行了，门必然在前面方向」——
+      不要靠转身找目标；r48/r49 实测转 200° 后一路顶边界（红色感叹号是边界）。
+    """
+    if max_steps <= 0:
+        return _see_enemy()
+
     """小范围找敌人名牌（**左右各 40°**，不是转一圈）。
 
     ★ 2026-11-28 23:4x（作者口径 + M7A 一致）：
