@@ -3066,10 +3066,26 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
             auto.press_key_down("w")
             auto.press_key_down("shift")
             t0 = time.monotonic()
+            _z_next = time.monotonic() + 1.2          # 周期性按 Z（作者 2026-11-29 11:5x）
+            _z_periodic = False
             while time.monotonic() - t0 < 3.0:
                 if _check_divergent_z():
                     saw_z = True
                     break
+                if time.monotonic() >= _z_next:
+                    _z_next = time.monotonic() + 1.2
+                    try:
+                        auto.press_key("z")
+                    except Exception:                    # noqa: BLE001
+                        pass
+                    time.sleep(0.45)
+                    if _enemy_info_open():
+                        log.info("走位中按 Z 弹出「敌方信息」⇒ 确认有敌人，停止周期按")
+                        _decide("z_periodic", round=round_i + 1, hit=True)
+                        saw_z = True
+                        _z_periodic = True
+                        _close_enemy_info()              # 关掉面板，保持能看名牌
+                        break
                 time.sleep(0.1)
             time.sleep(2.0)                  # ★ 再贴近（怪在前方 2~3 只成排，M7A 用 1.5，这里给 2.0）
             auto.press_key_up("w")
