@@ -272,6 +272,27 @@ def _sig_diff(a, b) -> float:
     return sum(abs(x - y) for x, y in zip(a, b)) / float(len(a))
 
 
+def _see_enemy_ocr() -> bool:
+    """OCR 兜底：顶部 30% 出现「等级N」/「Lv.N」⇒ 视野里有敌人名牌。
+
+    ★ 2026-11-29 11:4x 实机标定（9/13 首领区）：
+        顶部 30% 单行 OCR = '等级92摇滚狂徒（错.'   位置 (824,45)-(1086,73)@1920
+        同一帧 `_see_enemy()` = True（模板也命中）
+      但 r62 那轮 6 次"无名牌"说明模板会漏（名牌样式/距离变化）⇒ 用「等级\d+」兜底。
+    """
+    import re
+
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    try:
+        # ★ 2026-11-29 11:3x 实测：不先截图 ⇒ OCR 拿的是空帧 ⇒ 恒 False。
+        auto.take_screenshot()
+        txt = auto.get_single_line_text(crop=(0.0, 0.0, 1.0, 0.30), max_retries=1) or ""
+    except Exception:                        # noqa: BLE001
+        return False
+    return bool(re.search(r"等级\s*\d+|Lv\.?\s*\d+", txt))
+
+
 def _see_enemy() -> bool:
     """顶部敌人名牌是否出现（= 敌人处在前方视野内）。
 
@@ -286,7 +307,7 @@ def _see_enemy() -> bool:
     for tpl in (ENEMY_TEMPLATE, ENEMY_TEMPLATE_ALT):
         if tpl and auto.find_element(tpl, "image", 0.9, crop=ENEMY_CROP) is not None:
             return True
-    return False
+    return _see_enemy_ocr()
 
 
 #: 闭环动作的默认重试次数与"验一次"的间隔
