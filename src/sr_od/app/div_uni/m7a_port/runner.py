@@ -5746,6 +5746,9 @@ _EV_PROBE_MAX = 2
 #: 互动对话：最多点几步 / 最多等多少秒（防止死循环）
 _EV_DIALOG_STEPS = 20
 _EV_DIALOG_SECONDS = 60.0
+#: 事件"背面"时允许的重置次数（**整个区域合计**，作者 2026-11-29 裁定 A）
+#: 作者口径：「不绕，这种绕还得花时间还不一定能走对，不如直接重置位置到正面」
+_EV_RESET_MAX = 1
 
 
 def _interact_candidates_sorted(self):
@@ -5835,8 +5838,10 @@ def _back_to_area(max_seconds: float = _EV_DIALOG_SECONDS) -> bool:
     return False
 
 
-def _interact_event(self, box, key0=None) -> bool:
+def _interact_event(self, box, key0=None):
     """互动一个事件（作者 I11）：转过去 → 走近 → 按 F → 对话驱动 → 验"回到区域"。
+
+    返回值：True（完成）/ False（放弃该候选）/ **"BEHIND"**（判定为事件背面 ⇒ 上层重置到正面）。
 
     选项策略：**随机选一项**（作者 2026-11-29 定：随机就好），日志记录选了第几个。
     对话上限：`_EV_DIALOG_STEPS` 步 / `_EV_DIALOG_SECONDS` 秒。
@@ -5848,10 +5853,15 @@ def _interact_event(self, box, key0=None) -> bool:
     cx = (box[0][0] + box[1][0]) / 2.0
     log.info("互动事件：候选 cx=%.0f ⇒ FINE 居中", cx)
     try:
-        _ok_center = _turn_to_door(box, max_steps=3)
-        log.info("互动事件[1]：FINE 居中 → %s", "已居中" if _ok_center else "未收敛")
+        # ★ 2026-11-29 21:5x（作者裁定 A）：事件互动**不追求精确居中**。
+        #   实测 `_turn_to_door(max_steps=3)` 会调 9 轮 × 每轮最多 8 次 `_frame_door_box()`
+        #   （整门模板一次 0.7s）⇒ 最坏 ~50 秒没有任何日志（r101/r102 就是这样卡住的）。
+        #   现在：max_steps=1（3 轮）且**失败也继续** —— 事件本来就在正面，走近后按 F 才是关键。
+        _ok_center = _turn_to_door(box, max_steps=1)
+        log.info("互动事件[1]：FINE 居中(max_steps=1) → %s；失败也继续走近",
+                 "已居中" if _ok_center else "未收敛")
     except Exception as exc:                     # noqa: BLE001
-        log.warning("互动事件[1]：居中异常 %s", type(exc).__name__)
+        log.warning("互动事件[1]：居中异常 %s ⇒ 照样继续走近", type(exc).__name__)
 
     # 走近（复用既有 approach_door 通道：F 提示为唯一闸门）
     try:
@@ -5862,8 +5872,9 @@ def _interact_event(self, box, key0=None) -> bool:
             # 走近没出现 F ⇒ 再按一次 F 兜底（可能已贴身但提示区域没读到）
             log.info("互动事件[3]：走近没出现 F ⇒ 试按一次 F（会过白名单）")
             if not _press_f_series(key0):
-                log.info("互动事件[3]：按 F 未通过/未生效 ⇒ 该候选跳过")
-                return False
+                # 作者认定：这时候几乎都是"我们在事件的**背面**"（F 提示只在正面出现）
+                log.info("互动事件[3]：按 F 未通过/未生效 ⇒ 判定为**事件背面**（交给上层重置）")
+                return "BEHIND"
             log.info("互动事件[3]：按 F 已生效 ⇒ 进入对话")
     except Exception as exc:                     # noqa: BLE001
         log.warning("互动事件：走近异常 %s: %s", type(exc).__name__, exc)
@@ -5964,35 +5975,56 @@ def _our_event_stage(self) -> None:
     #   枚举：只扫正面（事件在前面排成一行），贴边才 FINE ±15° 补帧（≤2 次）→ 去重
     #   处理：从左到右，逐个互动（随机选选项，回到区域算完成）
     #   全部处理完 / 无可处理 ⇒ 交给 I7 过门链
-    try:
-        _evs = _enumerate_events(self)
-    except Exception as exc:                     # noqa: BLE001
-        log.warning("事件枚举异常 %s: %s", type(exc).__name__, exc)
-        _evs = []
+    _ev_resets = 0
     _done = 0
-    for _cand in _evs:
+    _evs: list = []
+    while True:
         try:
-            if _ev_handled(_cand):
-                continue
-            _lab = _prompt_label() or ""
-            if _is_craft_device(_lab):
-                _mark_ev(_cand)
-                continue
-            if "随意门" in _lab:
-                log.info("候选的 F 标签是「随意门」⇒ 判定为出口，直接按 F")
-                if _press_f_series(key0):
-                    return
-                _mark_ev(_cand)
-                continue
-            if _interact_event(self, _cand, key0):
-                _mark_ev(_cand)
-                _done += 1
-            else:
-                _mark_ev(_cand)
-                _decide("event_interact", result="incomplete",
-                        box=[list(_cand[0]), list(_cand[1])])
+            _evs = _enumerate_events(self)
         except Exception as exc:                 # noqa: BLE001
-            log.warning("互动事件异常 %s: %s", type(exc).__name__, exc)
+            log.warning("事件枚举异常 %s: %s", type(exc).__name__, exc)
+            _evs = []
+        _behind = False
+        for _cand in _evs:
+            try:
+                if _ev_handled(_cand):
+                    continue
+                _lab = _prompt_label() or ""
+                if _is_craft_device(_lab):
+                    _mark_ev(_cand)
+                    continue
+                if "随意门" in _lab:
+                    log.info("候选的 F 标签是「随意门」⇒ 判定为出口，直接按 F")
+                    if _press_f_series(key0):
+                        return
+                    _mark_ev(_cand)
+                    continue
+                _st = _interact_event(self, _cand, key0)
+                if _st is True:
+                    _mark_ev(_cand)
+                    _done += 1
+                elif _st == "BEHIND":
+                    # 事件背面：不绕行（作者裁定），交给外层重置到正面
+                    _behind = True
+                    _mark_ev(_cand)
+                    break
+                else:
+                    _mark_ev(_cand)
+                    _decide("event_interact", result="incomplete",
+                            box=[list(_cand[0]), list(_cand[1])])
+            except Exception as exc:             # noqa: BLE001
+                log.warning("互动事件异常 %s: %s", type(exc).__name__, exc)
+        if _behind and _ev_resets < _EV_RESET_MAX:
+            _ev_resets += 1
+            log.warning("事件判定为背面 ⇒ 重置位置到正面（第 %d/%d 次，作者裁定：不绕行）",
+                        _ev_resets, _EV_RESET_MAX)
+            _decide("event_reset", n=_ev_resets, reason="behind")
+            try:
+                _reset_position_closed(timeout=90.0)
+            except Exception as exc:             # noqa: BLE001
+                log.warning("事件背面重置异常 %s: %s", type(exc).__name__, exc)
+            continue                                  # 重置后**重新枚举**
+        break
     log.info("事件区：共枚举 %d 个候选，成功互动 %d 个 ⇒ 转找门", len(_evs), _done)
     _decide("event_area_done", enumerated=len(_evs), interacted=_done)
 
