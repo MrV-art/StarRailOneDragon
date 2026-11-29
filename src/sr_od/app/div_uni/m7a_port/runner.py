@@ -3605,6 +3605,61 @@ _DOOR_SCAN_STEPS = 144
 _DOOR_SCAN_SETTLE = 0.30
 
 
+def _approach_door_until_f(max_seconds: float = 12.0):
+    """**按作者要求：看到门就直接往前走**，边走进边等 F 提示。
+
+    返回 "f_pressed" / "blocked" / "enemy_seen" / "timeout"。
+
+    为什么不用 `_walk_f_gated`：它靠**整屏像素差**判"有没有动"。实测在"相机贴近角色/
+    门发光特效"的场景下像素差只有 2~3，被误判成"没动"⇒ 直接去过重置（作者当场质疑：
+    "你刚刚不都识别到门了吗，为什么不直接前进"）。
+    这里改成**语义化进度判据**：门框宽度是否在变大（= 正在靠近）。
+    """
+    import time as _t
+
+    from sr_od.app.div_uni.m7a_compat import auto as _auto
+
+    key0 = _stage_key()
+    _t0 = _t.time()
+    _last_w = 0
+    _stall = 0.0
+    _auto.key_down("w")
+    try:
+        while _t.time() - _t0 < max_seconds:
+            _t.sleep(0.3)
+            lab = _prompt_label() or ""
+            if _should_press_f(lab):
+                log.info("走向门：%.1fs 出现 F 提示=%r", _t.time() - _t0, lab)
+                _auto.key_up("w")
+                return "f_pressed" if _press_f_series(key0) else "timeout"
+            # 每 0.9 秒看一次门框宽度（变大=在靠近）
+            if int((_t.time() - _t0) * 10) % 9 == 0:
+                if _see_enemy_fast():
+                    log.info("走向门：路上看到敌人名牌 ⇒ 停止前进，交回开怪")
+                    _auto.key_up("w")
+                    return "enemy_seen"
+                b = _frame_door_box()
+                if b is None:
+                    _stall += 0.9
+                else:
+                    w = b[1][0] - b[0][0]
+                    if w <= _last_w * 1.03:
+                        _stall += 0.9
+                    else:
+                        _stall = 0.0
+                        _last_w = w
+                if _stall >= 3.0:
+                    log.info("走向门：连续 3 秒门框没变大 ⇒ 判定被挡")
+                    _auto.key_up("w")
+                    return "blocked"
+    finally:
+        try:
+            _auto.key_up("w")
+        except Exception:                    # noqa: BLE001
+            pass
+    return "timeout"
+
+
 def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS) -> bool:
     """**清场后的严格找门**（作者 2026-11-29 定稿）：
     「打完首领，最多转一圈就必然能找到睁眼的门；找不到直接重置位置也能看见」。
@@ -3708,7 +3763,8 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS) -> bool:
             # 未收敛：重抓门框再试一次（检测抖动很常见）
             box = _frame_door_box() or box
         try:
-            _walk_res = _walk_f_gated(8.0, key0)
+            # 作者 2026-11-29 19:5x：**看到门就直接往前走**（不再用像素差版的 _walk_f_gated）
+            _walk_res = _approach_door_until_f(12.0)
             if _walk_res == "f_pressed":
                 return True
             if _walk_res == "enemy_seen":

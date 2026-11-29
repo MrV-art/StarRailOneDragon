@@ -122,11 +122,62 @@ class PcControllerInput:
         """按当前输入通道选择键名约定（前台 pynput / 后台 VK_CODE）。"""
         return map_key(key, background=bool(getattr(self.controller, "background_mode", False)))
 
+    #: 常用键 → (虚拟键码, 扫描码)。
+    #: ★ 2026-11-29 20:0x 实测（关键）：`auto.press_key("esc")` **完全无效** ——
+    #:   暂停面板开着时发 ESC，画面几乎不变（变化 9.18，只是动画）；同一时刻用**原始
+    #:   SendInput** 发 ESC 立刻生效（变化 71.88）。所以桥接层键盘改走 SendInput，
+    #:   controller.btn_press 只作兜底。（上一版探针把 INPUT 结构体写成 32 字节、应为 40，
+    #:   导致 SendInput 返回 0，我一度误判成"键盘被系统拦"，这里已纠正。）
+    _VK = {
+        "esc": (0x1B, 0x01), "escape": (0x1B, 0x01),
+        "w": (0x57, 0x11), "a": (0x41, 0x1E), "s": (0x53, 0x1F), "d": (0x44, 0x20),
+        "f": (0x46, 0x21), "e": (0x45, 0x12), "q": (0x51, 0x10), "r": (0x52, 0x13),
+        "tab": (0x09, 0x0F), "space": (0x20, 0x39), "shift": (0x10, 0x2A),
+        "ctrl": (0x11, 0x1D), "alt": (0x12, 0x38), "enter": (0x0D, 0x1C),
+        "1": (0x31, 0x02), "2": (0x32, 0x03), "3": (0x33, 0x04),
+        "4": (0x34, 0x05), "5": (0x35, 0x06),
+    }
+
+    def _sendinput_key(self, name: str, up: bool) -> bool:
+        """用 SendInput 发一次键按下/抬起（40 字节 INPUT，带扫描码）。"""
+        import ctypes
+        from ctypes import wintypes
+
+        u = ctypes.WinDLL("user32", use_last_error=True)
+
+        class _KI(ctypes.Structure):
+            _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD),
+                        ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD),
+                        ("dwExtraInfo", ctypes.POINTER(wintypes.ULONG))]
+
+        class _MI(ctypes.Structure):
+            _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG),
+                        ("mouseData", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
+                        ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.POINTER(wintypes.ULONG))]
+
+        class _INPUT(ctypes.Structure):
+            class _U(ctypes.Union):
+                _fields_ = [("ki", _KI), ("mi", _MI)]
+
+            _anonymous_ = ("u",)
+            _fields_ = [("type", wintypes.DWORD), ("u", _U)]
+
+        vk_scan = self._VK.get(str(name).lower())
+        if vk_scan is None:
+            return False
+        vk, sc = vk_scan
+        flags = (0x0002 | 0x0008) if up else 0x0008        # KEYUP / SCANCODE
+        inp = _INPUT(type=1)
+        inp.ki = _KI(vk, sc, flags, 0, None)
+        return bool(u.SendInput(1, ctypes.byref(inp), ctypes.sizeof(_INPUT)))
+
     def key_down(self, key: str) -> bool:
         self._ensure_foreground()
         k = self._map(key)
         self.calls.append(("key_down", k))
         try:
+            if self._sendinput_key(key, up=False):      # 首选 SendInput（实测唯一有效）
+                return True
             # btn_* 会按当前输入通道（键鼠/手柄）分发；不要直接摸 keyboard_controller，
             # 否则后台手柄模式下会漏发。
             self.controller.btn_press(k)
@@ -139,6 +190,8 @@ class PcControllerInput:
         k = self._map(key)
         self.calls.append(("key_up", k))
         try:
+            if self._sendinput_key(key, up=True):
+                return True
             self.controller.btn_release(k)
             return True
         except Exception as exc:            # noqa: BLE001
