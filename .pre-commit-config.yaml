@@ -66,3 +66,19 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      # ⑧ 属性面检查（L1）：`auto.<attr>` / `_auto.<attr>` 必须真实存在于 Automation
+      #    由来：_approach_door_until_f 写了不存在的 auto.key_down ⇒ AttributeError 被吞
+      - id: attr-surface
+        name: 属性面检查（auto.* 必须存在）
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/attr_surface_test.py
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      # ⑨ 异常卫生（L2）：代码类错误（AttributeError/NameError/TypeError）不许被吞
+      - id: except-hygiene
+        name: 异常卫生（代码错误不许吞）
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/except_hygiene_test.py
+        language: system
+        pass_filenames: false
+        always_run: true

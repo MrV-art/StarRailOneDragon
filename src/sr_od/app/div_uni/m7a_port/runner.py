@@ -84,7 +84,10 @@ F_CROP = (998 / 1920, 473 / 1080, 40 / 1920, 30 / 1080)         # 屏幕中央�
 # ★ 2026-11-29 19:1x（r89 实测）：位面那个字 OCR 会读成「工/丁/二」等杂字，
 #   严格限定 [一二三] 会让整个阶段行解析失败 ⇒ 状态机判定"无阶段"、卡在等待。
 #   位面本来就不参与进度判断（见 _progress_key），所以放成**任意单字**。
-_STAGE_RE = re.compile(r"^\((\d+)/(\d+)\)第(.)位面(?:-(.+))?$")
+# ★ 2026-11-29 20:1x（r92 实测）：OCR 会把**左括号吞掉**（读到 '9/13)第一位面-首领'），
+#   正则要求严格 "^\(" ⇒ 整行解析失败 ⇒ 状态机"等阶段行"，明明门就在前方却不动。
+#   两侧括号都改成可选；进度/区域仍是必填。
+_STAGE_RE = re.compile(r"^\(?(\d+)/(\d+)\)?第(.)位面(?:-(.+))?$")
 
 #: 合法区域名（照抄 M7A ``check_stage`` 的 keywords）。
 #: ★ 2026-11-24 01:35 实机：OCR 会读到截断的「(1/13)第一位面-战」（少一个"斗"），
@@ -3617,26 +3620,33 @@ def _approach_door_until_f(max_seconds: float = 12.0):
     """
     import time as _t
 
-    from sr_od.app.div_uni.m7a_compat import auto as _auto
+    from sr_od.app.div_uni.m7a_compat import one_dragon_bridge as _bridge
+
+    # ★ 2026-11-29 20:2x：**不要用 auto.key_down** —— compat 的 Automation 只有
+    #   press_key / press_key_down / press_key_up（AttributeError 会被外层 except 吞掉，
+    #   表现为"门就在前方却不动"，r93 实测）。按键统一走桥接输入对象（内部走 SendInput）。
+    _inp = _bridge.current_input()
+    if _inp is None:
+        return "blocked"
 
     key0 = _stage_key()
     _t0 = _t.time()
     _last_w = 0
     _stall = 0.0
-    _auto.key_down("w")
+    _inp.key_down("w")
     try:
         while _t.time() - _t0 < max_seconds:
             _t.sleep(0.3)
             lab = _prompt_label() or ""
             if _should_press_f(lab):
                 log.info("走向门：%.1fs 出现 F 提示=%r", _t.time() - _t0, lab)
-                _auto.key_up("w")
+                _inp.key_up("w")
                 return "f_pressed" if _press_f_series(key0) else "timeout"
             # 每 0.9 秒看一次门框宽度（变大=在靠近）
             if int((_t.time() - _t0) * 10) % 9 == 0:
                 if _see_enemy_fast():
                     log.info("走向门：路上看到敌人名牌 ⇒ 停止前进，交回开怪")
-                    _auto.key_up("w")
+                    _inp.key_up("w")
                     return "enemy_seen"
                 b = _frame_door_box()
                 if b is None:
@@ -3650,11 +3660,11 @@ def _approach_door_until_f(max_seconds: float = 12.0):
                         _last_w = w
                 if _stall >= 3.0:
                     log.info("走向门：连续 3 秒门框没变大 ⇒ 判定被挡")
-                    _auto.key_up("w")
+                    _inp.key_up("w")
                     return "blocked"
     finally:
         try:
-            _auto.key_up("w")
+            _inp.key_up("w")
         except Exception:                    # noqa: BLE001
             pass
     return "timeout"
