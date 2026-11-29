@@ -1699,6 +1699,13 @@ def _walk_f_gated(seconds: float, key0=None) -> str:
     try:
         while time.monotonic() < deadline:
             time.sleep(0.2)
+            # ★ 2026-11-29 13:2x（作者：所有怪必打）：走门途中**一出现名牌就停**，
+            #   返回 "enemy_seen" 交给上层开怪 —— 绝不再"从怪旁边插肩而过"。
+            if _see_enemy_fast():
+                auto.press_key_up("w")
+                log.info("直走途中看到敌人名牌 ⇒ 立刻停下（不找门，先打怪）")
+                _decide("walk_f", phase="enemy_seen")
+                return "enemy_seen"
             if _f_prompt():
                 auto.press_key_up("w")
                 lab = ""
@@ -3358,19 +3365,10 @@ def _our_battle_stage(self):
     if _orientation_reload(self):
         before = _stage_text() or before
 
-    # ★★ 2026-11-28 19:3x（作者："初始位置朝前走必然会撞到门"）：
-    #   **先按 M7A `forward_until` 直走 + 见 F 就按**，再谈开怪。
-    #   原因：开怪那段会边走边点（3 轮 ≈ 30 秒），把角色从"入口朝向"带走并让镜头偏转，
-    #   等到后面再直走时，门已经在侧后方了 —— 这就是"每轮都过不去"的根因。
-    #   顺序：归位(回入口) → 直走+F(大概率 2~4 秒进门) → 没进才开怪 → 再找门/巡逻。
-    try:
-        if _walk_f_gated(8.0, before_key := _stage_key()) == "f_pressed":
-            k_after = _stage_key()
-            if before_key is not None and k_after != before_key:
-                log.info("战斗区：直走 + 见 F 就按 ⇒ 阶段推进（%r → %r）", before_key, k_after)
-                return
-    except Exception as exc:                 # noqa: BLE001
-        log.warning("直走+F 异常：%s: %s", type(exc).__name__, exc)
+    # ★★ 2026-11-29 13:2x 修正顺序（作者两次实测"一直往前走、从怪旁边插肩而过"）：
+    #   原来**先直走 8 秒找门**再开怪 ⇒ 那 8 秒就是 r70/r71 里 7.1s→15s 的静默期，
+    #   而名牌在帧 14~25 出现过 12 帧（0.93~0.94）⇒ 人是在找门途中走过去把怪漏掉的。
+    #   现行顺序（作者规则：**所有怪必打**）：归位 → **开怪** → 打完 → 才去找门。
 
     # ★★ 2026-11-28 15:5x **M7A 的开怪方式**：不看怪物，直接"直走找 Z + 平 A×2"。
     #   原来的 enemy.png 顶部名牌判据保留在后面做兜底。
@@ -3388,6 +3386,17 @@ def _our_battle_stage(self):
             before = _stage_text() or before
     except Exception as exc:                 # noqa: BLE001
         log.warning("开怪（Z 模板）异常：%s: %s", type(exc).__name__, exc)
+
+    # ①b 开怪没打成（视野里确实没怪）⇒ 才允许直走找门
+    try:
+        if _walk_f_gated(8.0, before_key := _stage_key()) == "f_pressed":
+            k_after = _stage_key()
+            if before_key is not None and k_after != before_key:
+                log.info("战斗区：开怪无果 ⇒ 直走 + 见 F 就按，阶段推进（%r → %r）",
+                         before_key, k_after)
+                return
+    except Exception as exc:                 # noqa: BLE001
+        log.warning("直走+F 异常：%s: %s", type(exc).__name__, exc)
 
     # ① 兜底：当前朝向就看到敌人名牌 ⇒ 边走边打
     if _see_enemy() or _scan_enemy_by_turning():
