@@ -293,7 +293,7 @@ def _see_enemy_ocr() -> bool:
     return bool(re.search(r"等级\s*\d+|Lv\.?\s*\d+", txt))
 
 
-def _see_enemy() -> bool:
+def _see_enemy(fast_only: bool = False) -> bool:
     """顶部敌人名牌是否出现（= 敌人处在前方视野内）。
 
     ★ 2026-11-25 09:0x 由 M1 回归集抓到：上游 ``enemy.png`` 经 compat 的**彩色**匹配
@@ -307,6 +307,8 @@ def _see_enemy() -> bool:
     for tpl in (ENEMY_TEMPLATE, ENEMY_TEMPLATE_ALT):
         if tpl and auto.find_element(tpl, "image", 0.9, crop=ENEMY_CROP) is not None:
             return True
+    if fast_only:
+        return False                         # 热路径：只跑模板（125ms），不付 OCR 的 870ms
     return _see_enemy_ocr()
 
 
@@ -2863,7 +2865,7 @@ def _check_divergent_z() -> bool:
     # ★ 2026-11-29 12:1x 提速：先跑 125ms 的**模板**判名牌；模板说没有 ⇒ 直接 False，
     #   省掉 1.6s 的全屏 OCR（无怪时的常见情况）。名牌有没有 → Z 才有意义。
     try:
-        if not _see_enemy():
+        if not _see_enemy(fast_only=True):
             return False
     except Exception:                        # noqa: BLE001
         pass
@@ -3115,7 +3117,7 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
                     _decide("engage", z=saw_z, round=round_i + 1, skip="no_target")
                     time.sleep(0.5)
                     continue
-            log.info("开怪：Z=%s 名牌=%s ⇒ 平 A 两次（第 %d 轮）", saw_z, _see_enemy(), round_i + 1)
+            log.info("开怪：Z=%s 名牌=%s ⇒ 平 A 两次（第 %d 轮）", saw_z, _see_enemy(fast_only=True), round_i + 1)
             _decide("engage", z=saw_z, round=round_i + 1)
             if not ATTACK_ENABLED:
                 log.info("⚠ ATTACK_ENABLED=False ⇒ 跳过平A（验证逻辑模式）")
