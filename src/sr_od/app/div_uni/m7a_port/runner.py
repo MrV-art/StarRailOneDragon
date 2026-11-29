@@ -3556,6 +3556,12 @@ def _handle_event_ui(max_pages: int = 12) -> bool:
             if pos:
                 x, y = pos
                 log.info("事件页正文不再变化（%r）⇒ 按文字点「确定」@(%d,%d)", txt[:12], x, y)
+                # 2026-11-29 09:3x: 正文不再变化 => 选项页, 先点第一个选项
+                if _click_first_event_option():
+                    time.sleep(1.2)
+                    if _click_confirm_icon():
+                        time.sleep(0.8)
+                    continue
             else:
                 x, y = EVENT_PAGE_CONFIRM
                 log.info("事件页正文不再变化（%r）⇒ 未找到「确定」文字，用兜底坐标 @(%d,%d)",
@@ -3814,6 +3820,104 @@ def _door_box_plausible(box) -> bool:
         return False
     return y2 >= int(0.40 * 1080)
 
+
+
+
+
+def _click_first_event_option() -> bool:
+    """事件页是**选项页**时，点第一个选项。
+
+    ★ 2026-11-29 09:3x（作者给了实图）：页面是两块选项卡，例如
+        「独自打靶。 获得150宇宙碎片，小概率增进技艺。」
+        「找人陪练。 获得2个1星祝福，小概率增进技艺。」
+      ⇒ 只要有 ≥2 条含「获得」的行，就说明是选项页；点**最上面那条**的中心。
+      （点完通常出现「确定」；由 `_click_confirm_icon`/文字确定兜底处理）
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    try:
+        auto.take_screenshot()
+        auto.perform_ocr()
+    except Exception:                        # noqa: BLE001
+        return False
+    cands = []
+    for b, (txt, sc) in (auto.ocr_result or []):
+        t = txt or ""
+        if "获得" not in t and "星祝福" not in t and "宇宙碎片" not in t:
+            continue
+        try:
+            tl, br = auto.calculate_text_position(b, False)
+        except Exception:                    # noqa: BLE001
+            continue
+        cands.append(((tl[1] + br[1]) // 2, (tl[0] + br[0]) // 2, t[:20]))
+    if len(cands) < 2:
+        return False
+    cands.sort()
+    y, x, txt = cands[0]
+    log.info("选项页：点第一个选项 @(%d, %d)  %r", x, y, txt)
+    _decide("event_option", x=x, y=y, text=txt)
+    try:
+        _left_click_at(x, y)
+    except Exception:                        # noqa: BLE001
+        try:
+            auto.click(x, y)
+        except Exception:                    # noqa: BLE001
+            return False
+    return True
+
+
+def _click_confirm_icon(margin: float = 0.85) -> bool:
+    """找「确定」**图标**并点它（M7A 的 `confirm.jpg` + `mask_event.jpg` 思路）。
+
+    ★ 2026-11-29 09:2x：事件页有的"确定"是**图标**不是文字（r54 实测：正文停在
+      「找人陪练。」，代码找「确定」文字找不到 ⇒ 死点写死坐标 (1703,806) ⇒ 卡死）。
+      M7A（simul.py:624）用的是模板 `confirm` + 掩膜，阈值 0.965。
+      这里改成：把 `assets/m7a/images/zh_CN/base/confirm.png` 按帧尺度缩放，
+      在下半屏右侧搜索，命中就点中心。
+
+    返回 True 表示点了。
+    """
+    import cv2
+    import numpy as np
+    from pathlib import Path
+
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    root = Path(__file__).resolve().parents[5]
+    tpl_p = root / "assets" / "m7a" / "images" / "zh_CN" / "base" / "confirm.png"
+    if not tpl_p.is_file():
+        return False
+    tpl = cv2.imread(str(tpl_p), cv2.IMREAD_GRAYSCALE)
+    if tpl is None:
+        return False
+    frame = _frame_grab()
+    if frame is None:
+        return False
+    fh, fw = frame.shape[:2]
+    k = fw / 1920.0
+    t = cv2.resize(tpl, (max(8, int(round(tpl.shape[1] * k))),
+                         max(8, int(round(tpl.shape[0] * k)))), interpolation=cv2.INTER_AREA)
+    y0 = int(fh * 0.55)
+    roi = cv2.cvtColor(frame[y0:fh, int(fw * 0.45):fw], cv2.COLOR_BGR2GRAY)
+    if t.shape[0] >= roi.shape[0] or t.shape[1] >= roi.shape[1]:
+        return False
+    res = cv2.matchTemplate(roi, t, cv2.TM_CCOEFF_NORMED)
+    _, mx, _, loc = cv2.minMaxLoc(res)
+    if mx < margin:
+        return False
+    cx = int(fw * 0.45) + loc[0] + t.shape[1] // 2
+    cy = y0 + loc[1] + t.shape[0] // 2
+    log.info("确定图标命中（%.3f）⇒ 点击 (%d, %d)", mx, cx, cy)
+    _decide("event_confirm_icon", score=round(float(mx), 3))
+    try:
+        auto.click(cx, cy) if hasattr(auto, "click") else None
+    except Exception:                        # noqa: BLE001
+        pass
+    try:
+        _left_click_at(cx, cy)
+    except Exception:                        # noqa: BLE001
+        pass
+    return True
 
 
 def _door_sig(box):
