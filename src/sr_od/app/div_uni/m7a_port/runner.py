@@ -3564,6 +3564,13 @@ def _handle_event_ui(max_pages: int = 12) -> bool:
                     continue
             else:
                 x, y = EVENT_PAGE_CONFIRM
+                # 2026-11-29 09:2x: 找不到确定文字 => 这是选项页, 点第一个选项
+                if _click_first_event_option():
+                    time.sleep(1.2)
+                    _click_confirm_icon()
+                    time.sleep(0.8)
+                    continue
+                # ---------- fallback 原逻辑 ----------
                 log.info("事件页正文不再变化（%r）⇒ 未找到「确定」文字，用兜底坐标 @(%d,%d)",
                          txt[:12], x, y)
             auto.click_element_with_pos(((x - 3, y - 3), (x + 3, y + 3)))
