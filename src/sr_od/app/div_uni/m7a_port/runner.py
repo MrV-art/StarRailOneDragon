@@ -2751,7 +2751,8 @@ def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> boo
             log.info("已进入随意门 ⇒ 交给主循环处理「选择下一站」")
             return True
         # 环视没找到 ⇒ 逐个门候选"走过去 + 标签确认"
-        if _try_door_candidates(self):
+        # 2026-11-29 11:4x: 门只有一扇且必在前方, 不再逐个试候选/拉黑, 改为直走+只按白名单F (M7A 做法)
+        if _walk_f_gated(20.0):
             log.info("门候选尝试成功 ⇒ 交给主循环处理「选择下一站」")
             return True
     except Exception as exc:                 # noqa: BLE001
@@ -3077,7 +3078,8 @@ def _our_battle_stage(self):
         return
 
     # ①.6 逐个门候选试（YOLO 候选 + F 标签确认；夜景区靠这条）
-    if _try_door_candidates(self):
+    # 2026-11-29 11:4x: 门只有一扇且必在前方, 不再逐个试候选/拉黑, 改为直走+只按白名单F (M7A 做法)
+    if _walk_f_gated(20.0):
         log.info("门候选尝试成功 ⇒ 交给主循环处理「选择下一站」")
         return
 
