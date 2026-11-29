@@ -2490,7 +2490,10 @@ def _mouse_move_rel(counts: int) -> None:
     _ensure_foreground()
     _rel_move(int(counts))
 
-def _turn_to_door(self, box, max_steps: int = 14) -> bool:
+def _turn_to_door(box, max_steps: int = 14) -> bool:
+    # ★ 2026-11-29 19:2x：**去掉 self**。它是模块级函数，但签名里还留着 self，
+    #   调用方 `_turn_to_door(box)` 于是把 box 当成 self、box 参数缺失 ⇒ TypeError
+    #   被 except 吞掉 ⇒ 每次居中都被记成"未收敛"（r90 实测：门就在正中却连报两次未收敛）。
     """把门转到画面中心（改用 P3 角度闭环：标定增益 + 分级比例 + 死区 + 超时）。"""
     from sr_od.app.div_uni.m7a_port import move_policy as MP
 
