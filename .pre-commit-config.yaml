@@ -91,3 +91,11 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      # ⑪ 过区判据结构（L5）：_parse_stage 必须把位面字归一化为 "?"
+      #    由来：r96 假过区 —— 20+ 处 `k != key0` 用完整阶段键，位面字 OCR 一抖就误判过区
+      - id: progress-predicate
+        name: 过区判据（阶段键必须归一化）
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/progress_predicate_test.py
+        language: system
+        pass_filenames: false
+        always_run: true
