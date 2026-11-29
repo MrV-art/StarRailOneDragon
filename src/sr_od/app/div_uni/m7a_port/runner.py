@@ -2006,6 +2006,10 @@ def _load_eye_tpl(scale: float):
     return tpl
 
 
+#: 文本块搜索高度（原 TEXT_BLOCK_ROWS 从未定义）
+TEXT_BLOCK_ROWS_FALLBACK = 420
+
+
 def _find_eyes_by_template(bgr=None):
     """用**4K 眼球模板**找随意门（主判据，2026-11-28 21:x 起）。
 
@@ -2492,7 +2496,7 @@ def _world_text_blocks(clean: bool = False, bgr=None) -> list[tuple[int, int]]:
             return []
         bgr = cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
 
-    h = min(TEXT_BLOCK_ROWS, bgr.shape[0])
+    h = min(TEXT_BLOCK_ROWS_FALLBACK, bgr.shape[0])
     scr = bgr[:h]
     mask = np.zeros((h, scr.shape[1]), dtype=np.uint8)
     mask_zero = np.zeros((h, scr.shape[1]), dtype=np.uint8)
@@ -3785,9 +3789,9 @@ def _handle_choice_page() -> bool:
             pass
     cx, cy = CH.card_point(frame, idx)
     kx, ky = CH.confirm_point(frame)
-    _click(cx, cy)
+    _left_click_at(cx, cy)
     time.sleep(0.45)
-    _click(kx, ky)
+    _left_click_at(kx, ky)
     time.sleep(1.4)
     ok = not _choice_page_title()
     _decide("choice_page_result", title=title, card=idx + 1, gone=ok)
@@ -4139,6 +4143,15 @@ def _door_box_plausible(box) -> bool:
 
 
 
+
+
+def _left_click_at(x: int, y: int) -> bool:
+    """左键点击 (x, y)（原生坐标）。ruff F821 报出多处调用但从未定义 ⇒ 补上。
+
+    ★ 2026-11-29 12:1x：ruff 静态检查发现 `_left_click_at` / `_click` 被调用但**不存在**，
+      调用处都在 try/except 里 ⇒ NameError 被吞掉，表现为"点了没反应"。
+    """
+    return _sendinput_click(x, y)
 
 
 def _sendinput_click(x: int, y: int) -> bool:
