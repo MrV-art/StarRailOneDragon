@@ -1582,7 +1582,12 @@ def _press_f_series(key0=None) -> bool:
         key0 = _stage_key()
     _label = _prompt_label()
     _decide("press_f", phase="press", label=_label)
-    auto.press_key("f")
+    # ★ 2026-11-29 20:3x：**用原始 SendInput**。同一前台窗口下 OneDragon 的
+    #   auto.press_key 对游戏无效（ESC 实测：auto 按了面板不开关；原始 SendInput 立刻生效），
+    #   而按 F 是过区的最后一步，绝不能因通道问题哑火。
+    _send_key_raw("f", up=False)
+    time.sleep(0.06)
+    _send_key_raw("f", up=True)
     none_streak = 0
     for _ in range(14):   # ★ 2026-11-29 08:5x：事件长文页 7 次点不完（r52 实测 7 次后误判 PANEL_GATE_STUCK），放宽到 14
         time.sleep(0.5)
@@ -3608,6 +3613,56 @@ _DOOR_SCAN_STEPS = 144
 _DOOR_SCAN_SETTLE = 0.30
 
 
+#: 键名 → (虚拟键码, 扫描码)。**只用原始 SendInput**，见 `_send_key_raw` 的说明。
+_RAW_VK = {
+    "w": (0x57, 0x11), "a": (0x41, 0x1E), "s": (0x53, 0x1F), "d": (0x44, 0x20),
+    "f": (0x46, 0x21), "e": (0x45, 0x12), "q": (0x51, 0x10), "r": (0x52, 0x13),
+    "esc": (0x1B, 0x01), "tab": (0x09, 0x0F), "space": (0x20, 0x39),
+    "shift": (0x10, 0x2A),
+}
+
+
+def _send_key_raw(name: str, up: bool = False) -> bool:
+    """**唯一可靠的按键通道**：直接 SendInput（40 字节 INPUT + 扫描码）。
+
+    2026-11-29 20:3x 对照实验（作者要求"做实验"）：
+      · 同样按住 W 2.5 秒，`bridge.current_input().key_down("w")` ⇒ 门框宽度 **187→187（没动）**；
+      · 换成这段原始 SendInput ⇒ 门框宽度 **187→244（+57px，真的走了）**。
+      当前台窗口确实是游戏（hwnd 一致）。也就是说 OneDragon 输入包装那条路
+      **键按了但游戏不收**（鼠标有效、键盘无效），所以键盘一律走这里。
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    vk_scan = _RAW_VK.get(str(name).lower())
+    if vk_scan is None:
+        return False
+    vk, sc = vk_scan
+    u = ctypes.WinDLL("user32", use_last_error=True)
+
+    class _KI(ctypes.Structure):
+        _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD),
+                    ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD),
+                    ("dwExtraInfo", ctypes.POINTER(wintypes.ULONG))]
+
+    class _MI(ctypes.Structure):
+        _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
+                    ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD),
+                    ("dwExtraInfo", ctypes.POINTER(wintypes.ULONG))]
+
+    class _INPUT(ctypes.Structure):
+        class _U(ctypes.Union):
+            _fields_ = [("ki", _KI), ("mi", _MI)]
+
+        _anonymous_ = ("u",)
+        _fields_ = [("type", wintypes.DWORD), ("u", _U)]
+
+    flags = (0x0002 | 0x0008) if up else 0x0008        # KEYUP / SCANCODE
+    inp = _INPUT(type=1)
+    inp.ki = _KI(vk, sc, flags, 0, None)
+    return bool(u.SendInput(1, ctypes.byref(inp), ctypes.sizeof(_INPUT)))
+
+
 def _approach_door_until_f(max_seconds: float = 12.0):
     """**按作者要求：看到门就直接往前走**，边走进边等 F 提示。
 
@@ -3620,33 +3675,24 @@ def _approach_door_until_f(max_seconds: float = 12.0):
     """
     import time as _t
 
-    from sr_od.app.div_uni.m7a_compat import one_dragon_bridge as _bridge
-
-    # ★ 2026-11-29 20:2x：**不要用 auto.key_down** —— compat 的 Automation 只有
-    #   press_key / press_key_down / press_key_up（AttributeError 会被外层 except 吞掉，
-    #   表现为"门就在前方却不动"，r93 实测）。按键统一走桥接输入对象（内部走 SendInput）。
-    _inp = _bridge.current_input()
-    if _inp is None:
-        return "blocked"
-
     key0 = _stage_key()
     _t0 = _t.time()
     _last_w = 0
     _stall = 0.0
-    _inp.key_down("w")
+    _send_key_raw("w", up=False)
     try:
         while _t.time() - _t0 < max_seconds:
             _t.sleep(0.3)
             lab = _prompt_label() or ""
             if _should_press_f(lab):
                 log.info("走向门：%.1fs 出现 F 提示=%r", _t.time() - _t0, lab)
-                _inp.key_up("w")
+                _send_key_raw("w", up=True)
                 return "f_pressed" if _press_f_series(key0) else "timeout"
             # 每 0.9 秒看一次门框宽度（变大=在靠近）
             if int((_t.time() - _t0) * 10) % 9 == 0:
                 if _see_enemy_fast():
                     log.info("走向门：路上看到敌人名牌 ⇒ 停止前进，交回开怪")
-                    _inp.key_up("w")
+                    _send_key_raw("w", up=True)
                     return "enemy_seen"
                 b = _frame_door_box()
                 if b is None:
@@ -3660,11 +3706,11 @@ def _approach_door_until_f(max_seconds: float = 12.0):
                         _last_w = w
                 if _stall >= 3.0:
                     log.info("走向门：连续 3 秒门框没变大 ⇒ 判定被挡")
-                    _inp.key_up("w")
+                    _send_key_raw("w", up=True)
                     return "blocked"
     finally:
         try:
-            _inp.key_up("w")
+            _send_key_raw("w", up=True)
         except Exception:                    # noqa: BLE001
             pass
     return "timeout"
