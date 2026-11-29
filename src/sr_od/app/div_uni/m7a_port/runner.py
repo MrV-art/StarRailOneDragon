@@ -3265,6 +3265,64 @@ PANEL_PROMPT_TEXTS = ("点击空白处关闭", "点击任意处关闭", "点击�
 PANEL_PROMPT_CROP = (0.28, 0.86, 0.45, 0.10)
 
 
+
+#: 底部横幅「点击空白处关闭」区域（比例）。实测标定（2026-11-29 11:1x）：
+#:   有提示帧 1100x619 亮像素 282/30690 = 0.92%；无提示帧 0/93312 = 0.00%
+PANEL_BAND = (0.28, 0.86, 0.45, 0.10)
+#: 亮像素占比阈值（>0.3% 判为"提示还在"）
+PANEL_BAND_MIN_RATIO = 0.003
+#: 关面板时点的"安全空白点"（底部左侧，远离卡牌/按钮）
+PANEL_SAFE_POINT = (0.10, 0.93)
+
+
+def _band_bright_ratio(frame=None) -> float:
+    """底部横幅区域的**亮像素占比**（判定"提示还在"用，纯 numpy，~2ms）。"""
+    import cv2
+    import numpy as np
+
+    if frame is None:
+        frame = _frame_grab()
+    if frame is None:
+        return 0.0
+    h, w = frame.shape[:2]
+    x1, y1, cw, ch = PANEL_BAND
+    roi = frame[int(y1 * h):int((y1 + ch) * h), int(x1 * w):int((x1 + cw) * w)]
+    if roi.size == 0:
+        return 0.0
+    v = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)[:, :, 2]
+    return float((v > 200).sum()) / float(v.size)
+
+
+def _dismiss_panels_fast(max_rounds: int = 8, wait: float = 0.25) -> bool:
+    """快速连点关掉「点击空白处关闭」类面板（支持**连续多个**）。
+
+    ★ 2026-11-29 11:1x 提速（实测 OCR 全屏 1615ms，关一个面板要两次 ⇒ 5~7 秒）：
+      判定改成底部横幅**亮像素占比**（≈2ms），每轮：有提示才点，点完等动画再看。
+      约束：**没提示绝不点**（避免空白点击误触场景交互）；点固定安全点 (0.10, 0.93)。
+    """
+    for i in range(max_rounds):
+        r = _band_bright_ratio()
+        if r <= PANEL_BAND_MIN_RATIO:
+            return True                     # 没提示了
+        fw = 1920
+        fh = 1080
+        try:
+            fr = _frame_grab()
+            if fr is not None:
+                fh, fw = fr.shape[:2]
+        except Exception:                    # noqa: BLE001
+            pass
+        k = _native_scale() or 1.0
+        px = int(fw * PANEL_SAFE_POINT[0] * k)
+        py = int(fh * PANEL_SAFE_POINT[1] * k)
+        log.info("关面板 第 %d 轮（横幅亮占比 %.3f）⇒ 点空白 @(%d, %d)", i + 1, r, px, py)
+        _decide("panel_close_fast", round=i + 1, ratio=round(r, 3))
+        _sendinput_click(px, py)
+        time.sleep(wait)
+    log.warning("关面板 %d 轮仍未关掉 ⇒ 放弃（交给高层报告）", max_rounds)
+    return _band_bright_ratio() <= PANEL_BAND_MIN_RATIO
+
+
 def _panel_prompt_present() -> bool:
     """面板提示文字是否**还在**（纯 OCR，不发任何输入 —— 验证步骤必须只读）。
 
@@ -3273,6 +3331,13 @@ def _panel_prompt_present() -> bool:
       提示文字位置固定（底部横幅）⇒ 先只 OCR 那条窄带（≈200ms），
       窄带没命中再回退全屏（保持召回率）。
     """
+    # ① 最快：底部横幅亮像素（≈2ms）—— 标定：有提示 0.92% / 无提示 0.00%
+    try:
+        if _band_bright_ratio() <= PANEL_BAND_MIN_RATIO:
+            return False                     # 明显没有提示，直接判"不在"
+    except Exception:                        # noqa: BLE001
+        pass
+    # ② 窄带 OCR（≈200ms）
     try:
         txt = _ocr_line(PANEL_PROMPT_CROP) or ""
         if any(t in txt for t in PANEL_PROMPT_TEXTS):
