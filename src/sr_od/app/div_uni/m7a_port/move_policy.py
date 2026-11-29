@@ -55,35 +55,6 @@ MOVE_POLICY: dict[str, dict] = {
         "max_seconds": 25.0,
         "note": "商店不需要和商人交互，直接走到门",
     },
-    # ---- 转视角（不是方向键，但同样要收敛）----
-    # 作者 2026-11-29 明确的三条：
-    #   ① 打完怪找门**允许转视角**：开怪时面向怪物，打完朝向可能已不朝前；
-    #   ② 事件区**允许转视角**：事件可能左右各一个，交互完一个要转视角找第二个/找门；
-    #   ③ 其它情况门都在视野内：允许**微调视角把门移到视野中心**，
-    #      但**不允许"视野里没有门却转视角搜索"** —— 那种情况重置位置更高效。
-    "turn_camera_search_door_after_battle": {
-        "allowed": True,
-        "max_turns": 8,
-        "note": "打完怪找门：开怪会使朝向不再朝前 ⇒ 允许转一圈搜索",
-    },
-    "turn_camera_search_event": {
-        "allowed": True,
-        "max_turns": 8,
-        "note": "事件区：左右可能各一个事件；交互完一个要转视角找下一个/找门",
-    },
-    "turn_camera_center_door": {
-        "allowed": True,
-        "max_turns": 2,
-        "note": "门已在视野内时，允许小幅微调把门移到视野中心",
-    },
-    "turn_camera_search_enemy": {
-        "allowed": False,
-        "note": "战斗区怪一定在初始位置正前方 ⇒ 不靠转视角找怪",
-    },
-    "turn_camera_search_no_target": {
-        "allowed": False,
-        "note": "视野里没有门/事件却转视角搜索 ⇒ 禁止，重置位置更高效（作者）",
-    },
     # B1 脱困
     "unstick": {
         "allowed": True,
@@ -115,6 +86,63 @@ MOVE_POLICY: dict[str, dict] = {
         "note": "没有任何判据支撑的'换个位置再试'就是盲走",
     },
 }
+
+
+# ===================== 转视角策略（两级，作者 2026-11-29 定稿） =====================
+# 作者要求把"允许转视角"分成**两个等级**，不能混：
+#   · FINE   （微调居中）：门**已经在视野内**，只是不在中心 ⇒ 只允许小幅微调
+#   · SEARCH （旋转搜索）：门**不在视野内**，允许转一圈去找
+# 混用的后果：本该微调时转了一大圈（把门甩出视野），或该重置时在原地空转。
+TURN_FINE = "fine"
+TURN_SEARCH = "search"
+
+#: 两级转视角的物理参数（幅度用 `_turn_camera` 的 dx_ratio 表示，0.14≈45°）
+TURN_PARAMS: dict[str, dict] = {
+    TURN_FINE: {"dx_ratio": 0.05, "max_times": 2, "note": "微调：门在视野内，小幅把它移到中心"},
+    TURN_SEARCH: {"dx_ratio": 0.62, "max_times": 8, "note": "搜索：转一圈（8×45°）"},
+}
+
+#: 场景 → 允许哪一级
+TURN_POLICY: dict[str, dict] = {
+    # 打完怪找门：开怪会让朝向偏离正前方 ⇒ 需要**搜索级**
+    "after_battle_find_door": {
+        TURN_FINE: True, TURN_SEARCH: True,
+        "note": "开怪时面向怪物，打完朝向可能已偏离 ⇒ 允许转一圈搜索",
+    },
+    # 事件区：左右可能各一个事件 ⇒ 找下一个事件/找门需要**搜索级**
+    "event_area_find_next": {
+        TURN_FINE: True, TURN_SEARCH: True,
+        "note": "事件可能左右各一个；交互完一个要转视角找下一个，最后找门",
+    },
+    # 门已在视野内：**只允许微调**，不允许搜索
+    "door_in_view_center": {
+        TURN_FINE: True, TURN_SEARCH: False,
+        "note": "门已可见 ⇒ 只微调居中，不许转大圈把门甩出视野",
+    },
+    # 战斗区找怪：两级都不允许
+    "battle_search_enemy": {
+        TURN_FINE: False, TURN_SEARCH: False,
+        "note": "战斗区怪一定在初始位置正前方",
+    },
+    # 视野里什么都没有：两级都不允许（重置位置更高效）
+    "no_target_area": {
+        TURN_FINE: False, TURN_SEARCH: False,
+        "note": "视野无门/无事件却转视角搜索 ⇒ 不如重置位置",
+    },
+}
+
+
+def turn_allowed(reason: str, scope: str) -> bool:
+    """该场景是否允许**该等级**的转视角。未登记一律不允许（fail-closed）。"""
+    rule = TURN_POLICY.get(reason)
+    if not rule or scope not in (TURN_FINE, TURN_SEARCH):
+        return False
+    return bool(rule.get(scope))
+
+
+def turn_params(scope: str) -> dict:
+    """该等级的幅度与次数上限。"""
+    return TURN_PARAMS.get(scope, {"dx_ratio": 0.0, "max_times": 0, "note": ""})
 
 
 def move_allowed(reason: str) -> bool:

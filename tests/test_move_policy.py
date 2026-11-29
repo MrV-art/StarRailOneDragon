@@ -27,13 +27,23 @@ def test_move_policy_matches_author_rules() -> None:
                    "walk_to_dead_enemy", "blind_reposition"):
         assert not MP.move_allowed(reason), f"{reason} 必须禁止走位"
 
-    # ③ 转视角：作者三条允许 + 两条禁止
-    for reason in ("turn_camera_search_door_after_battle",
-                   "turn_camera_search_event",
-                   "turn_camera_center_door"):
-        assert MP.move_allowed(reason), f"{reason} 应允许转视角"
-    for reason in ("turn_camera_search_enemy", "turn_camera_search_no_target"):
-        assert not MP.move_allowed(reason), f"{reason} 必须禁止转视角"
+    # ③ 转视角**两级**（作者 2026-11-29 要求区分）：
+    #    打完怪找门 / 事件区找下一个 ⇒ 搜索级也允许
+    for reason in ("after_battle_find_door", "event_area_find_next"):
+        assert MP.turn_allowed(reason, MP.TURN_FINE)
+        assert MP.turn_allowed(reason, MP.TURN_SEARCH), f"{reason} 应允许搜索级转视角"
+    #    门已在视野内 ⇒ **只允许微调**，不允许搜索
+    assert MP.turn_allowed("door_in_view_center", MP.TURN_FINE)
+    assert not MP.turn_allowed("door_in_view_center", MP.TURN_SEARCH), \
+        "门已可见时不许转大圈搜索"
+    #    战斗区找怪 / 无目标区 ⇒ 两级都禁止
+    for reason in ("battle_search_enemy", "no_target_area"):
+        assert not MP.turn_allowed(reason, MP.TURN_FINE)
+        assert not MP.turn_allowed(reason, MP.TURN_SEARCH)
+
+    #    两级参数必须不同（微调幅度远小于搜索）
+    assert MP.turn_params(MP.TURN_FINE)["dx_ratio"] < MP.turn_params(MP.TURN_SEARCH)["dx_ratio"]
+    assert MP.turn_params(MP.TURN_FINE)["max_times"] < MP.turn_params(MP.TURN_SEARCH)["max_times"]
 
     # ④ fail-closed：未登记的理由一律不允许
     assert not MP.move_allowed("something_not_registered")
