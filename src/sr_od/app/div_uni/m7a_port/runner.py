@@ -321,6 +321,65 @@ def _enemy_ocr_once(crop, scale: float) -> bool:
             pass
 
 
+#: 名牌底板模板（从 r68 真帧顶部切的深色圆角条一角，44x50）
+#: 标定（2026-11-29 13:2x，3 正 2 负真帧，灰度单尺度匹配，**~5ms**）：
+#:   positive 0.941 / 1.000 / 0.947   negative 0.340 / 0.382
+#: ⇒ 阈值 0.80 分离度充足。这是**实时判据**（每 0.1~0.2 秒都能跑）。
+ENEMY_TPL_BAR = "du_4k/nameplate_bar.png"
+ENEMY_TPL_Z = "du_4k/nameplate_z.png"
+ENEMY_ROI_TPL = (0.0, 0.0, 1.0, 0.14)
+ENEMY_TPL_THRESHOLD = 0.80
+
+
+#: 模板缓存（首次读盘后常驻，避免每帧 IO）
+_ENEMY_TPL_CACHE: dict = {}
+
+
+def _see_enemy_fast() -> bool:
+    """**模板法**判名牌（实测 **≈5ms**）：实时循环用这个，不要每轮跑 OCR。
+
+    ★ 2026-11-29 13:2x 从 r68 真帧切模板并标定（3 正 2 负，灰度单尺度 TM_CCOEFF_NORMED）：
+        BAR 模板 正 0.941~1.000 / 负 0.340~0.382  ⇒ 阈值 0.80（分离度充足）
+        Z   模板 正 0.900~1.000 / 负 0.547~0.578
+      比 17x25 的旧 `enemy_4k.png`（正 0.998 / 负 0.6~0.7，无区分度）可靠得多。
+    注意：这里**直接调用 OpenCV**（不走 `auto.find_element`）——实测那条路在本帧上不命中。
+    """
+    import cv2
+
+    frame = _frame_grab()
+    if frame is None:
+        return False
+    h, w = frame.shape[:2]
+    x1, y1, cw, ch = ENEMY_ROI_TPL
+    sub = frame[int(y1 * h):int((y1 + ch) * h), int(x1 * w):int((x1 + cw) * w)]
+    if sub.size == 0:
+        return False
+    gray = cv2.cvtColor(sub, cv2.COLOR_BGR2GRAY)
+    for name in (ENEMY_TPL_BAR, ENEMY_TPL_Z):
+        tpl = _ENEMY_TPL_CACHE.get(name)
+        if tpl is None:
+            try:
+                from pathlib import Path
+
+                p = Path(__file__).resolve().parents[5] / "assets" / "m7a" / "images" / name
+                t = cv2.imread(str(p), cv2.IMREAD_GRAYSCALE)
+                if t is None:
+                    continue
+                tpl = t
+                _ENEMY_TPL_CACHE[name] = t
+            except Exception as exc:         # noqa: BLE001
+                log.debug("读模板 %s 失败: %s", name, exc)
+                continue
+        if tpl.shape[0] >= gray.shape[0] or tpl.shape[1] >= gray.shape[1]:
+            continue
+        res = cv2.matchTemplate(gray, tpl, cv2.TM_CCOEFF_NORMED)
+        score = float(res.max())
+        if score >= ENEMY_TPL_THRESHOLD:
+            log.debug("名牌模板命中 %s score=%.3f", name, score)
+            return True
+    return False
+
+
 def _see_enemy_ocr() -> bool:
     """OCR 判「名牌在不在」：**两级 ROI**，先快后准。
 
@@ -355,7 +414,13 @@ def _see_enemy(fast_only: bool = False) -> bool:
     # ★ 2026-11-29 13:0x：删掉 `if fast_only: return False`。
     #   它让开怪循环在**真怪在眼前**时判 False（r68 帧 000012 铁证：名牌清晰、脚本说无怪）。
     #   模板没有区分度（见 _see_enemy_ocr 注释），所以**必须**走 OCR。
-    del fast_only                             # 参数保留兼容，但不再短路
+    # ★ 2026-11-29 13:2x：**先跑 5ms 的模板**（真帧标定：正 0.94~1.00 / 负 0.34~0.38），
+    #   命中就直接 True；只有没命中才付 OCR 的钱（两级 ROI ≈180ms 起）。
+    try:
+        if _see_enemy_fast():
+            return True
+    except Exception as exc:                 # noqa: BLE001
+        log.debug("_see_enemy_fast 异常: %s", exc)
     return _see_enemy_ocr()
 
 

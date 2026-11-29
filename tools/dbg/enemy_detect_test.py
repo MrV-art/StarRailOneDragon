@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 import cv2  # noqa: E402
+from sr_od.app.div_uni.m7a_compat import auto  # noqa: E402
 import numpy as np  # noqa: E402
 
 FX = ROOT / "tools" / "dbg" / "fixtures" / "vision" / "enemy"
@@ -46,6 +47,20 @@ def main() -> int:
     if not pos or not neg:
         print("  X fixture 缺失")
         return 1
+    # ① 先测**实时模板路径**（≈5-10ms，真机每 0.1~0.2 秒都跑这个）
+    from sr_od.app.div_uni.m7a_port import runner as R
+
+    for f in pos + neg:
+        want = f.parent.name == "positive"
+        img = cv2.imdecode(np.frombuffer(f.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+        auto._set_screenshot_for_test(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+        try:
+            got = R._see_enemy_fast()
+        finally:
+            auto.clear_injected_screenshot()
+        ok &= (got == want)
+        print(f"  [fast {'OK' if got == want else 'FAIL'}] {f.parent.name}/{f.name} -> {got}（期望 {want}）")
+    # ② 再测 OCR 路径（模板没命中时的兜底）
     for f in pos:
         img = cv2.imdecode(np.frombuffer(f.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
         got = detect(img)
