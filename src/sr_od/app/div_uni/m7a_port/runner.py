@@ -1051,6 +1051,13 @@ def _follow_guide_arrow(self, max_seconds: float = 20.0) -> bool:
 #: 眼睛模板 NCC 阈值（单眼 / 配对平均分）。2026-11-29 15:4x 由 0.65 降到 0.55：
 #:   实测斜视角下门的一只眼 0.69、另一只只有 ~0.60 ⇒ 旧阈值配不出对，整扇门被漏检。
 #:   降阈值后仍保留全部几何约束（门宽/间距/水平）+ 门框粉色占比确认，防误报。
+#: 眼睛模板缩放比例表。
+#  ★ 2026-11-29 17:5x 实测（门前正面、门在画面里非常清楚）：`_find_door_by_eyes` 仍返回 None，
+#    原因就是**尺度上限只到 1.0（108px 眼睛）**，而 4K 下走近时眼睛直径可达 **240px**。
+#    实测：side=240 时匹配分 **0.706**（远超阈值），而我们从未试过这个尺度。
+#    ⇒ 尺度表扩到 2.60（≈280px），按几何级数取，避免过多匹配（每次 ~35ms）。
+EYE_SCALES = (0.30, 0.45, 0.62, 0.85, 1.15, 1.55, 2.10, 2.60)
+
 EYE_NCC_MIN = 0.50
 #: 门框内粉色像素占比下限（门体是粉紫 H≈113，不是洋红）
 DOOR_PINK_LO = (98, 40, 70)
@@ -2574,7 +2581,7 @@ def _find_door_by_eye_anchor(bgr=None):
 
     # ① 收集所有峰（按分数降序，带 side）
     peaks = []
-    for base in (0.30, 0.36, 0.42, 0.48, 0.55, 0.62, 0.72, 0.85, 1.0):
+    for base in EYE_SCALES:
         side = int(round(tpl.shape[1] * base * frame_rel))
         if side < 12 or side >= min(fh, fw):
             continue
@@ -2708,7 +2715,7 @@ def _find_eyes_by_template(bgr=None):
     frame_rel = fw / 3840.0                  # 4K = 1.0，1920 归一化 = 0.5
 
     best = (0.0, None, 0.0)                  # (score, box, eye_d)
-    for base in (0.30, 0.36, 0.42, 0.48, 0.55, 0.62, 0.72, 0.85, 1.0):
+    for base in EYE_SCALES:
         k = base * frame_rel
         side = int(round(tpl.shape[1] * k))
         if side < 12 or side >= min(fh, fw):
@@ -5047,45 +5054,29 @@ def _pick_station(prefer: tuple[str, ...] = ("战斗", "精英", "商店")) -> b
 DOOR_PROMPT_MIN_W = 200
 DOOR_PROMPT_SURE_W = 250
 
+def _door_box_plausible(box, frame_w: int = 0, frame_h: int = 0) -> bool:
+    """门框是否落在**合理画面区域**（只排除明显不可能的，不排除贴边）。
 
-def _door_box_plausible(box, frame_w: int = 1920, frame_h: int = 1080) -> bool:
-    """门候选的**几何合理性**（按录像+实机帧标定）。
-
-    * 宽度 >= 60px：门近了才有意义，太小的都是远处杂色块；
-    * 高宽比 h/w >= 1.15：随意门是**竖长方形**；
-    * 底边 y2 >= 0.40H：门**立在地面上**，不会整块贴在画面顶部
-      （顶部那些粉色块是海报/招牌，实测 y2≈105px=0.10H）。
+    ★ 2026-11-29 17:5x 两次校准：
+      · 第一次（贴边即拒）**过度严格**：走近门时门框会顶到画面下沿，被误杀；
+      · 实测要拒的是：右下角 HUD 图块 `((3545,1944),(3839,2159))`、顶边条 `((2445,0),(2742,394))`。
+    ⇒ 判据改成**只看中心**：中心落在右侧队伍栏（x>82%）或底部技能栏（y>88%）才拒。
     """
     if not box:
         return False
-    try:
-        (x1, y1), (x2, y2) = box[0], box[1]
-    except Exception:                        # noqa: BLE001
+    (x1, y1), (x2, y2) = box
+    if x2 - x1 <= 0 or y2 - y1 <= 0:
         return False
-    w, h = int(x2 - x1), int(y2 - y1)
-    if w <= 0 or h <= 0:
-        return False
-    # 尺寸/位置全部**按实际帧尺寸归一化**（4K 帧下旧代码写死 1080 会把门全拒掉）
-    scale = frame_w / 1920.0
-    if w < 60 * scale:
-        return False
-    if h / max(1, w) < 1.15:
-        return False
-    if y2 < int(0.40 * frame_h):
-        return False
-    # 2026-11-29 17:3x 追加（孤立测试实测）：贴边 / 右侧队伍 HUD / 底部 HUD 的框一律不要
+    w = float(frame_w) or 3840.0
+    h = float(frame_h) or 2160.0
     cx, cy = (x1 + x2) / 2.0, (y1 + y2) / 2.0
-    if x1 <= 0.04 * frame_w or x2 >= 0.96 * frame_w:
+    if cx > 0.82 * w:
         return False
-    if y1 <= 0.04 * frame_h or y2 >= 0.96 * frame_h:
+    if cy > 0.88 * h:
         return False
-    if cx > 0.78 * frame_w or cy > 0.82 * frame_h:
+    if cy < 0.06 * h:
         return False
     return True
-
-
-
-
 
 
 def _left_click_at(x: int, y: int) -> bool:
