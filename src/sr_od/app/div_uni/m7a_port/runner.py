@@ -2391,6 +2391,9 @@ def _frame_door_box():
 
 def _rotate_feature_to_center(getter, tol_ratio: float = 0.02, max_iters: int = 12,
                               settle: float = 0.06, label: str = "feature", box0=None):
+    # ★ 作者裁定 C（2026-11-29 22:3x）：**一次检测 → 转一次 → 再检测一次**，
+    #   不收敛就算了（该走就走 / 该重置就重置），不再做多轮收敛。
+    max_iters = min(int(max_iters), 2)
     """**角度闭环**：把某个画面特征转到屏幕中心（P3，BetterGI 的分级增益做法）。
 
     控制律（不用 PI 的两大项，改为"已知增益 + 分级比例 + 死区 + 超时"）：
@@ -2429,7 +2432,11 @@ def _rotate_feature_to_center(getter, tol_ratio: float = 0.02, max_iters: int = 
         est_err = (box0[0][0] + box0[1][0]) / 2.0 - (frame.shape[1] / 2.0)
     for i in range(max_iters):
         box = None
-        for _try in range(8):            # 实测单帧命中率仅 ~35%，一轮内多试几帧（0.05s 间隔）
+        # ★ 2026-11-29 22:3x（作者裁定 C）：**不再每轮重试 8 帧**。
+        #   那个 8 是 1080p 小图时代的补丁（当时单帧命中率 35%）；现在有五档整门模板
+        #   + 眼睛法 27 档，6 张历史帧实测**一帧即中**。而 4K 下 `_frame_door_box()` 一次
+        #   约 9 秒 ⇒ 8 次 = 72s，正是 r101/r103/r104「视角不动、几分钟没日志」的根因。
+        for _try in range(1):            # 一轮只检测一次（作者：已经有识别门了）
             box = getter()
             if box is not None:
                 break
