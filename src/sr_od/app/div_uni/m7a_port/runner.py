@@ -1019,7 +1019,7 @@ def _approach_and_attack(self, max_steps: int = 10) -> bool:
     from sr_od.app.div_uni.m7a_compat import auto
 
     for step in range(1, max_steps + 1):
-        auto.mouse_click(960, 540)
+        (_check_attack_enabled() and auto.mouse_click(960, 540))
         time.sleep(0.35)
         if auto.find_element(STAGE_TEMPLATE, "image", 0.9, crop=STAGE_CROP) is None:
             log.info("阶段图标消失 ⇒ 已进入战斗（第 %d 步）", step)
@@ -1230,6 +1230,19 @@ def _press_f_series(key0=None) -> bool:
       现在：按一次 → 最多等 3.5 秒看「阶段变化」或「阶段行消失（弹界面）」；
       调用方在未生效时必须**冷却**（见 _walk_until_f_or_stage）。
     """
+    # 2026-11-29 12:3x 审查发现5：**所有按 F 路径的唯一闸门**。
+    #   原来只有 _walk_f_gated / 门候选两处查白名单，主路径 _walk_until_f_or_stage 只看黑名单
+    #   ⇒ r60「反复按阮•梅 F 死循环」的成因仍在。这里统一拦：读不到标签也不按。
+    try:
+        _lab_now = _prompt_label() or ""
+    except Exception as exc:                 # noqa: BLE001
+        log.debug('_press_f_series 读标签失败', exc)
+        _lab_now = ""
+    if not _should_press_f(_lab_now):
+        log.info("按 F 被白名单拒绝：标签=%r（只允许 %s）", _lab_now, F_PRESS_WHITELIST)
+        _decide("press_f_gate", label=_lab_now, allowed=False)
+        return False
+    _decide("press_f_gate", label=_lab_now, allowed=True)
     from sr_od.app.div_uni.m7a_compat import auto
     if key0 is None:
         key0 = _stage_key()
@@ -2609,9 +2622,11 @@ def _steer_until_f(self, max_seconds: float = 20.0, target=None) -> bool:
                 time.sleep(0.3)
                 continue
             # 2026-11-29 11:2x（作者：白名单制，不用黑名单）：F 只按白名单里的标签，其余一律跳过
-            if lab and not _should_press_f(lab):
-                log.info("F 标签=%r 不在白名单 ⇒ 跳过（纯白名单制，不维护黑名单）", lab)
-                return False
+            if not _should_press_f(lab):
+                # 2026-11-29 12:3x 审查发现5：读不到标签(lab 为空)也不许按；
+                #   而且这里不能 return 把整段绕向工作丢掉，跳过本轮继续绕。
+                log.info("F 标签=%r 不在白名单 ⇒ 不按，继续绕向", lab)
+                continue
             log.info("闭环绕向到位：F 提示=%r ⇒ 按 F", lab)
             if _press_f_series(key0):
                 _decide("steer", result="success", via="pressed_f", turns=turns, walks=walks)
@@ -2987,6 +3002,18 @@ def _orientation_reload(self) -> bool:
 ATTACK_ENABLED = False
 
 
+def _check_attack_enabled() -> bool:
+    """攻击是否允许（唯一总闸）。作者 2026-11-29 要求先屏蔽攻击验证逻辑。
+
+    ★ 2026-11-29 12:3x 审查发现3：原来开关只挡住了 `_battle_engage_by_z` 里的平A，
+      而 `_approach_and_attack`（auto.mouse_click(960,540)）和巡逻（960,520）照旧点击
+      ⇒ "屏蔽攻击"并没有真正生效。现在三条路径都过这一个闸门。
+    """
+    if not ATTACK_ENABLED:
+        log.debug("ATTACK_ENABLED=False ⇒ 攻击被总闸拦下")
+    return ATTACK_ENABLED
+
+
 
 def _enemy_info_open() -> bool:
     """「敌方信息」面板是否开着（按 Z 弹出的那个）。
@@ -3152,7 +3179,7 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
                     continue
             log.info("开怪：Z=%s 名牌=%s ⇒ 平 A 两次（第 %d 轮）", saw_z, _see_enemy(fast_only=True), round_i + 1)
             _decide("engage", z=saw_z, round=round_i + 1)
-            if not ATTACK_ENABLED:
+            if not _check_attack_enabled():
                 log.info("⚠ ATTACK_ENABLED=False ⇒ 跳过平A（验证逻辑模式）")
                 _decide("engage", z=saw_z, round=round_i + 1, attack="skipped")
                 continue
@@ -4872,7 +4899,7 @@ def _explore_for_targets(self, max_seconds: float = 150.0, leg_seconds: float = 
                     auto.press_key_down("w")
                     auto.press_key_down("shift")
                     continue
-                auto.mouse_click(960, 520)      # 边走边打（维持与 M7A 相同的战斗触发方式）
+                (_check_attack_enabled() and auto.mouse_click(960, 520))      # 边走边打（维持与 M7A 相同的战斗触发方式）
         finally:
             auto.press_key_up("w")
             auto.press_key_up("shift")
