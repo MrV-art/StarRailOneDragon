@@ -33,8 +33,11 @@ MOVE_POLICY: dict[str, dict] = {
         "allowed": True,
         "stop_when": "阶段行变化（进入战斗）",
         "step_seconds": 0.4,
-        "max_steps": 5,
-        "note": "不同角色攻击距离不同 ⇒ 先原地打，没进战才小幅前进再打",
+        "max_steps": 10,
+        "on_fail": "reset_position",
+        "note": "不同角色攻击距离不同 ⇒ 先原地打，没进战才小幅前进再打；"
+                "差分宇宙的怪**站着不动**（作者 2026-11-29），所以前进必然有效；"
+                "10 步仍不成功 ⇒ 重置位置重来（作者选 a）",
     },
     # A3 事件区走向事件画框
     "approach_event": {

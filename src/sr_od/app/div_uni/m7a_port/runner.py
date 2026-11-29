@@ -3441,7 +3441,9 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
                 _decide("engage", z=saw_z, round=round_i + 1, attack="skipped")
                 continue
             # 左键平 A（先把光标挪到画面中部，避免点到 UI）
-            for _ in range(5):
+            # 2026-11-29 14:2x（作者：差分宇宙的怪站着不动；攻击距离因角色而异）：
+            #   攻击 → 小幅前进 → 再攻击，最多 10 步（约 4 米）。
+            for _ in range(10):
                 auto.mouse_move(960, 540)
                 time.sleep(0.1)
                 _left_click()
@@ -3459,7 +3461,14 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
                 time.sleep(0.4)
                 auto.press_key_up("w")
                 time.sleep(0.1)
-            time.sleep(0.8)
+            # 攻击+前进 10 步仍未进战 ⇒ 重置位置重来（作者 2026-11-29 选 a）
+            log.warning("开怪：攻击+前进 10 步仍未进战 ⇒ 重置位置重来")
+            _decide("engage", z=saw_z, round=round_i + 1, result="reset_after_no_battle")
+            try:
+                _reset_position_closed(timeout=90.0)
+            except Exception as exc:             # noqa: BLE001
+                log.warning("开怪后重置位置失败：%s: %s", type(exc).__name__, exc)
+            break
     finally:
         auto.press_key_up("w")
         auto.press_key_up("shift")
