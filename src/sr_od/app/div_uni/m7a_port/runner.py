@@ -179,7 +179,7 @@ def _reenter_via_terminal(self, timeout: float = 120.0) -> bool:
         lab = _prompt_label() or ""
         if "差分宇宙" in lab:
             log.info("  差分宇宙终端前（F 标签=%r）⇒ 按 F", lab)
-            auto.press_key("f"); time.sleep(0.2)
+            _send_key_raw("f", up=False); time.sleep(0.05); _send_key_raw("f", up=True); time.sleep(0.2)
             time.sleep(3.5)
             continue
         if click_text("开始游戏"):
@@ -192,7 +192,7 @@ def _reenter_via_terminal(self, timeout: float = 120.0) -> bool:
             time.sleep(6.0)
             continue
         log.info("  终端安全路径第 %d 次没找到可操作项 ⇒ ESC 清面板", i + 1)
-        auto.press_key("esc"); time.sleep(0.3)
+        _send_key_raw("esc", up=False); time.sleep(0.05); _send_key_raw("esc", up=True); time.sleep(0.3)
         time.sleep(1.2)
     return bool(_stage_text())
 
@@ -224,7 +224,7 @@ def _our_re_enter(self, timeout: float = 120.0) -> bool:
         time.sleep(1.0)
     if not screen.is_in_run():
         log.info("重进前：不在局内（界面=%r）⇒ 按 ESC 关掉可能的面板", screen.current_screen())
-        auto.press_key("esc")
+        _send_key_raw("esc", up=False); time.sleep(0.05); _send_key_raw("esc", up=True)
         time.sleep(1.5)
 
     ok = entry.resume_to_mode_select(timeout=timeout)
@@ -2062,12 +2062,12 @@ def _walk_f_gated(seconds: float, key0=None) -> str:
                 #      与白名单制冲突（宁可这轮不按，下一轮 0.2s 后再读）。
                 if _should_press_f(lab):
                     log.info("直走途中 F「%s」⇒ 立刻按 F + S0.2 + F（M7A 原文顺序）", lab or "(无标签)")
-                    auto.press_key("f")                       # ③ 马上按
+                    _send_key_raw("f", up=False); time.sleep(0.05); _send_key_raw("f", up=True)                       # ③ 马上按
                     time.sleep(0.15)
                     auto.press_key_down("s")                  # ④ 后退一小步
                     time.sleep(0.2)
                     auto.press_key_up("s")
-                    auto.press_key("f")                       # ⑤ 再按一次
+                    _send_key_raw("f", up=False); time.sleep(0.05); _send_key_raw("f", up=True)                       # ⑤ 再按一次
                     time.sleep(1.0)
                     k1 = _stage_key()
                     _decide("walk_f", label=lab, stage_after=k1)
@@ -3663,6 +3663,96 @@ def _send_key_raw(name: str, up: bool = False) -> bool:
     return bool(u.SendInput(1, ctypes.byref(inp), ctypes.sizeof(_INPUT)))
 
 
+def _send_click_norm(rx: float, ry: float) -> bool:
+    """按**画面比例**点击（0~1）。用 SetCursorPos + SendInput 左键，与点击通道一致。"""
+    import ctypes
+    from ctypes import wintypes
+
+    frame = _frame_grab()
+    if frame is None:
+        return False
+    x = int(rx * frame.shape[1])
+    y = int(ry * frame.shape[0])
+    u = ctypes.WinDLL("user32", use_last_error=True)
+
+    class _MI(ctypes.Structure):
+        _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
+                    ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD),
+                    ("dwExtraInfo", ctypes.POINTER(wintypes.ULONG))]
+
+    class _KI(ctypes.Structure):
+        _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                    ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.POINTER(wintypes.ULONG))]
+
+    class _INPUT(ctypes.Structure):
+        class _U(ctypes.Union):
+            _fields_ = [("mi", _MI), ("ki", _KI)]
+
+        _anonymous_ = ("u",)
+        _fields_ = [("type", wintypes.DWORD), ("u", _U)]
+
+    u.SetCursorPos(x, y)
+    time.sleep(0.12)
+    for flags in (0x0002, 0x0004):
+        inp = _INPUT(type=0)
+        inp.mi = _MI(0, 0, 0, flags, 0, None)
+        u.SendInput(1, ctypes.byref(inp), ctypes.sizeof(_INPUT))
+        time.sleep(0.05)
+    return True
+
+
+def _ocr_norm(crop) -> str:
+    """按比例裁一块做 OCR（失败返回空串）。"""
+    try:
+        from sr_od.app.div_uni.m7a_compat import auto as _auto
+
+        return (_auto.get_single_line_text(crop=crop, max_retries=1) or "").strip()
+    except Exception:                        # noqa: BLE001
+        return ""
+
+
+def _handle_panels_until_stage(max_rounds: int = 8) -> bool:
+    """过门后的**面板链**处理（作者 2026-11-29 20:0x 实测确认存在）。
+
+    过门之后会连续弹一串全屏面板，**期间阶段行是空的**，实测链为：
+      财猫面具(点空白) → 选择你的奇迹(选卡+确认) → 信标已部署(点空白)
+      → 选择下一站/选择一张站点卡(选卡+确定) → 获得物品(点空白) → 才回到地图
+
+    判据只用 OCR 关键词 + 固定比例坐标，不猜：
+      · 底部提示含「点击空白」      ⇒ 点空白 (0.5, 0.90)
+      · 标题含「站点卡 / 选择下一站」⇒ 点中间卡 (0.50, 0.53) → 点「确定」(0.605, 0.912)
+      · 标题含「你的奇迹」          ⇒ 点左边卡 (0.347, 0.53) → 点「确认」(0.605, 0.912)
+      · 其它未知界面                ⇒ 点空白兜底，并记录 decision
+    每轮结束重新 OCR 阶段行，出现即成功。
+    """
+    for i in range(max_rounds):
+        st = _stage_text()
+        if st:
+            log.info("面板链：第 %d 轮后阶段行恢复：%r", i, st)
+            return True
+        hint = _ocr_norm((0.28, 0.86, 0.44, 0.10))
+        title = _ocr_norm((0.20, 0.08, 0.60, 0.12))
+        if "空白" in hint:
+            log.info("面板链：%r ⇒ 点空白关闭", hint)
+            _send_click_norm(0.5, 0.90)
+        elif "站点卡" in title or "下一站" in title:
+            log.info("面板链：%r ⇒ 选中间站点卡 + 确定", title)
+            _send_click_norm(0.50, 0.53)
+            time.sleep(0.6)
+            _send_click_norm(0.605, 0.912)
+        elif "奇迹" in title:
+            log.info("面板链：%r ⇒ 选左边卡 + 确认", title)
+            _send_click_norm(0.347, 0.53)
+            time.sleep(0.6)
+            _send_click_norm(0.605, 0.912)
+        else:
+            log.info("面板链：未知界面（提示=%r 标题=%r）⇒ 点空白兜底", hint, title)
+            _decide("panel_chain", phase="unknown", hint=hint, title=title)
+            _send_click_norm(0.5, 0.90)
+        time.sleep(1.6)
+    return bool(_stage_text())
+
+
 def _approach_door_until_f(max_seconds: float = 12.0):
     """**按作者要求：看到门就直接往前走**，边走进边等 F 提示。
 
@@ -3687,7 +3777,10 @@ def _approach_door_until_f(max_seconds: float = 12.0):
             if _should_press_f(lab):
                 log.info("走向门：%.1fs 出现 F 提示=%r", _t.time() - _t0, lab)
                 _send_key_raw("w", up=True)
-                return "f_pressed" if _press_f_series(key0) else "timeout"
+                if not _press_f_series(key0):
+                    return "timeout"
+                _handle_panels_until_stage()      # 过门后的面板链（阶段行为空）
+                return "f_pressed"
             # 每 0.9 秒看一次门框宽度（变大=在靠近）
             if int((_t.time() - _t0) * 10) % 9 == 0:
                 if _see_enemy_fast():
@@ -6130,7 +6223,7 @@ def _our_stage_finish(self) -> None:
 
     if auto.find_element(F_TEMPLATE, "image", 0.9, crop=F_CROP) is not None:
         log.info("收尾：检测到 F 交互提示 ⇒ 按 F")
-        auto.press_key("f")
+        _send_key_raw("f", up=False); time.sleep(0.05); _send_key_raw("f", up=True)
         time.sleep(2.0)
         for _ in range(20):
             if self.check_click_close() or self.check_title():
@@ -6405,14 +6498,14 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
                          acts["start"], acts["resume"])
                 return True, "ok"
             if _act_allowed():
-                auto.press_key("esc")
+                _send_key_raw("esc", up=False); time.sleep(0.05); _send_key_raw("esc", up=True)
                 acts["esc"] += 1
                 last_action = _t.monotonic()
 
         elif kind == "pause":
             if _act_allowed():
                 if not _click_reset_button("暂离", RESET_CROP_PAUSE):
-                    auto.press_key("esc")        # 面板没读到就再开一次
+                    _send_key_raw("esc", up=False); time.sleep(0.05); _send_key_raw("esc", up=True)        # 面板没读到就再开一次
                     acts["esc"] += 1
                 else:
                     acts["leave"] += 1
@@ -6436,7 +6529,7 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
 
         elif kind == "terminal":
             if _act_allowed():
-                auto.press_key("f")
+                _send_key_raw("f", up=False); time.sleep(0.05); _send_key_raw("f", up=True)
                 acts["f"] += 1
                 last_action = _t.monotonic()
                 expect_until = last_action + ESC_IN_TRANSITION_GRACE
@@ -6449,7 +6542,7 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
                 _t.sleep(RESET_POLL)
                 continue
             if _act_allowed() and acts["esc"] < 2:
-                auto.press_key("esc")
+                _send_key_raw("esc", up=False); time.sleep(0.05); _send_key_raw("esc", up=True)
                 acts["esc"] += 1
                 last_action = _t.monotonic()
 
