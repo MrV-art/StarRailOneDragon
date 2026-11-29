@@ -2155,6 +2155,22 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
         return True
     _decide("sweep", phase="end", hit=bool(hit), seconds=max_seconds)
     return hit
+_CAMERA_GAIN = None
+
+
+def _camera_gain():
+    """相机增益单例（counts/px，在线标定，落盘 debug/state/camera_calib.json）。"""
+    global _CAMERA_GAIN
+    if _CAMERA_GAIN is None:
+        from pathlib import Path as _P
+
+        from sr_od.app.div_uni.m7a_port.camera_calib import CameraGain
+
+        store = _P(__file__).resolve().parents[5] / "debug" / "state" / "camera_calib.json"
+        _CAMERA_GAIN = CameraGain(store)
+    return _CAMERA_GAIN
+
+
 def _frame_door_box():
     """从**当前帧**重新检测门框（供 PI 闭环每轮重测用）。"""
     frame = _frame_grab()
@@ -2230,12 +2246,15 @@ def _turn_to_door(self, box, max_steps: int = 14) -> bool:
                 integral = max(-i_clamp, min(i_clamp, integral + err))
         prev_err = err
         out = kp * err + ki * integral
-        dx = max(-0.45, min(0.45, out / 1920.0 * 1.1))
-        if abs(dx) < 0.02:
-            dx = 0.02 if dx >= 0 else -0.02
-        tracker.predict(dx)
-        dx_last = dx
-        _turn_camera(dx)
+        # 2026-11-29 P2/P3：把"想让门移动多少像素"换成 **counts**，用**在线标定**的增益
+        #   （不再写死 120°/unit 这类系数；每台机器的 DPI/灵敏度都被标定吸收）
+        want_px = max(-0.45 * 1920, min(0.45 * 1920, out))
+        counts = -_camera_gain().counts_for_px(want_px)   # 特征位移与 count 反号（实测）
+        if abs(counts) < 2:
+            counts = 2 if counts >= 0 else -2
+        tracker.predict(counts / 3460.0)      # 跟踪器仍按"比例"预测，换算回等价 dx
+        dx_last = counts / 3460.0
+        _rel_move(int(counts))
         time.sleep(0.15)
         box = None
     return False
