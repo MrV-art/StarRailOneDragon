@@ -286,7 +286,20 @@ class Screenshot:
         if not window:
             return False
 
-        left, top, width, height = Screenshot.get_window_region(window)
+        # ★ 2026-11-29 16:2x 实测：`get_window_region` 返回的是**标准帧坐标** (0,0,1920,1080)，
+        #   旧代码把它当**屏幕坐标**交给 mss ⇒ 截到的是 4K 屏幕的左上角 1920×1080，
+        #   内容错位（阶段行 OCR 读到 '崩坏：星穹铁道'、门检测全废）。
+        #   正确做法：先按真实窗口抓原生帧，再缩放到 1920×1080 再裁。
+        native = Screenshot.capture_native(title)
+        if native is not None:
+            img0, (nw, nh) = native
+            if (nw, nh) != (1920, 1080):
+                import cv2
+
+                img0 = cv2.resize(img0, (1920, 1080), interpolation=cv2.INTER_AREA)
+            left, top, width, height = 0, 0, 1920, 1080
+        else:
+            left, top, width, height = Screenshot.get_window_region(window)
         if width <= 0 or height <= 0:
             return False
 

@@ -274,17 +274,12 @@ def make_frame_provider(controller) -> Callable:
         # ★ 2026-11-29 16:5x 作者要求：**不要归一化到 1920，按原生 4K 取帧**（精度不丢）。
         #   OneDragon 的 get_screenshot() 会降到 1920×1080；这里优先用原生整窗截图，
         #   只有原生截图失败时才回退到 controller。
-        frame = None
-        try:
-            from .screenshot import Screenshot
-
-            native = Screenshot.capture_native(title)
-            if native is not None:
-                frame = native[0]
-        except Exception as exc:            # noqa: BLE001
-            log.debug("原生截图失败，回退 controller：%s", exc)
-        if frame is None:
-            frame = controller.get_screenshot()
+        # ★ 2026-11-29 16:1x 定案：**两条路分开**
+        #   · OCR/文本类（auto.take_screenshot → get_single_line_text）走 controller 的
+        #     1920×1080 归一化帧 —— 实测 4K 原生帧下阶段行 OCR 直接返回空字符串，
+        #     整条状态机因此"看不见自己"（r78 卡在等阶段行 30 秒）。
+        #   · 视觉/模板类走 runner._frame_grab → capture_native（4K 原生，精度不丢）。
+        frame = controller.get_screenshot()
         if frame is None:
             # ★ 2026-11-29 16:5x 兜底：OneDragon 的 get_screenshot() 有时返回 None
             #   （实测：同标题有 4 个 Unity 窗口时它绑到了取不到画面的那个，
