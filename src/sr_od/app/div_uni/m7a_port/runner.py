@@ -3435,21 +3435,25 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS) -> bool:
 
     # ① 原地转一圈，用**视觉**找门（眼睛模板）
     box = None
+    _probe = _frame_grab()
+    _frame_w = _probe.shape[1] if _probe is not None else 3840
+    _min_w = int(0.03 * _frame_w)          # 4K 下 ≈115px；只在循环外算一次（抓帧很贵）
     for i in range(turns):
         box = _frame_door_box()
         if box is not None:
             _w = box[1][0] - box[0][0]
             # 2026-11-29 16:3x（r79 实测）：宽 98px 的"门"是假阳性，走过去是幻影 ⇒ 白走 8 秒再重置。
-            #   4K 下正常距离的门宽 ≥ 屏宽 3%（≈115px）；更窄的当噪声，继续扫。
-            _min_w = int(0.03 * (_frame_grab().shape[1] if _frame_grab() is not None else 3840))
+            #   ★ 2026-11-29 16:5x 二次修正：原来 reject 分支后面**无条件 break**，
+            #     即使判定为假门也跳出了扫描循环（r80 实测"转 3 步看到门(98px) 然后就去重置"）。
+            #     现在：假门 ⇒ box=None **继续转**，只有真门才 break。
             if _w < _min_w:
                 log.info("清场找门：第 %d 步疑似假门（宽 %d px < %d）⇒ 继续扫", i, _w, _min_w)
                 _decide("exit_door_reject", width=_w, min_width=_min_w)
                 box = None
             else:
                 log.info("清场找门：转 %d 步看到门（宽 %d px）", i, _w)
-            _decide("exit_door_strict", phase="door_seen", turn=i)
-            break
+                _decide("exit_door_strict", phase="door_seen", turn=i)
+                break
         if _press_if_door_label():
             return True
         if i and i % 12 == 0:
