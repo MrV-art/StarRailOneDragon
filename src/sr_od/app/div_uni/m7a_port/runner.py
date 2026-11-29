@@ -1038,6 +1038,46 @@ def _follow_guide_arrow(self, max_seconds: float = 20.0) -> bool:
 _REL_PX_PER_DEG = 40.0
 
 
+def _rel_move(dx_px: int, dy_px: int = 0, steps: int = 30) -> None:
+    """**只移动鼠标**（不按任何键）转视角 —— 星铁默认鼠标移动即转镜头。
+
+    ★ 2026-11-29 15:1x 作者纠正：「转视角不是移动鼠标就行了吗，你点鼠标左键做什么，
+      你知不知道左键是攻击」。
+      实测确认旧的 `_rel_drag`（**按住左键** → 移动 → 松开）有两个问题：
+        ① 没必要：星铁不按键、单纯移动鼠标就能转镜头；
+        ② 危险：按下+松开若被判定为 click，会触发**一次普通攻击**（截图里出现过挥剑动作）。
+      ⇒ 新增本函数：SendInput 只发 MOUSEEVENTF_MOVE，绝不发 DOWN/UP。
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+
+    class MOUSEINPUT(ctypes.Structure):
+        _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG),
+                    ("mouseData", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
+                    ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.POINTER(wintypes.ULONG))]
+
+    class INPUT(ctypes.Structure):
+        _fields_ = [("type", wintypes.DWORD), ("mi", MOUSEINPUT)]
+
+    MOVE = 0x0001
+
+    def send(dx_: int, dy_: int) -> None:
+        inp = INPUT(type=0, mi=MOUSEINPUT(dx_, dy_, 0, MOVE, 0, None))
+        user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
+
+    if dx_px == 0 and dy_px == 0:
+        return
+    per_x = int(dx_px / steps)
+    per_y = int(dy_px / steps)
+    for _ in range(steps):
+        send(per_x, per_y)
+        time.sleep(0.012)
+    send(int(dx_px - per_x * steps), int(dy_px - per_y * steps))
+    time.sleep(0.05)
+
+
 def _rel_drag(dx_px: int, dy_px: int = 0, steps: int = 30) -> None:
     """**SendInput 相对位移**拖拽（按住左键 → 分步相对移动 → 松开）。
 
@@ -1091,7 +1131,8 @@ def _turn_camera(dx_ratio: float = 0.14, duration: float = 0.35) -> None:
       ``duration`` 仅为兼容旧签名保留，不再使用（相对位移的节奏由 steps 控制）。
     """
     deg = float(dx_ratio) * 120.0
-    _rel_drag(int(deg * _REL_PX_PER_DEG))
+    # 2026-11-29 15:1x 作者纠正：转视角只移动鼠标，**不许按左键**（左键=攻击）
+    _rel_move(int(deg * _REL_PX_PER_DEG))
 
 def _scan_enemy_by_turning(max_steps: int = 0, dx_ratio: float = 0.14) -> bool:
     """**不转身**，只看前方有没有敌人名牌。
