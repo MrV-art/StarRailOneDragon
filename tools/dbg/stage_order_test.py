@@ -95,7 +95,24 @@ def main() -> int:
                   "：作者规则=怪一定在初始位置正前方，非必要不转视角")
             return 1
 
+        # 第五条（2026-11-29 收口）：全文件**不许裸调 _turn_camera**，
+        # 只能出现在 _turn_ctx / _turn_guarded 内部（唯一受控入口）
+        # _turn_to_door 是 PI 控制器（内部自带策略检查），允许它直接调 _turn_camera
+        allowed_holders = {"_turn_ctx", "_turn_guarded", "_turn_camera", "_turn_to_door"}
+        naked = []
+        for fn2 in [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]:
+            if fn2.name in allowed_holders:
+                continue
+            for n2 in ast.walk(fn2):
+                if isinstance(n2, ast.Call) and getattr(n2.func, "id", None) == "_turn_camera":
+                    naked.append((fn2.name, n2.lineno))
+        if naked:
+            print(f"  X 发现裸调 _turn_camera：{naked[:6]}"
+                  "（必须走 _turn_ctx / _turn_guarded，受两级策略约束）")
+            return 1
+
         print(f"  OK 顺序断言通过：{BEFORE} 行{a} < {AFTER} 行{b}（先开怪后找门）")
+        print("  OK 全文件无裸调 _turn_camera（转视角已收口）")
         print("  OK 战斗区无转视角找怪")
         print("  OK 清场找门转视角走 _turn_guarded（无裸调用）")
         print("  OK 清场找门无走位调用（只允许 转视角/按F/重置）")

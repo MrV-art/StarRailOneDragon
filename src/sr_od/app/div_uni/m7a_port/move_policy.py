@@ -125,6 +125,16 @@ TURN_POLICY: dict[str, dict] = {
         TURN_FINE: True, TURN_SEARCH: False,
         "note": "门已可见 ⇒ 只微调居中，不许转大圈把门甩出视野",
     },
+    # 脱困/后退时的转身（180° 掉头）—— 只在门/事件路径用
+    "retreat_turn": {
+        TURN_FINE: True, TURN_SEARCH: True,
+        "note": "被挡/后退时掉头，最多 3 次（作者：脱困 3 次）",
+    },
+    # 读区域类型时的 ±20° 探测（为了看清左上区域名，会转回来）
+    "area_probe": {
+        TURN_FINE: True, TURN_SEARCH: False,
+        "note": "OCR 区域名时小幅左右探测，必须转回原朝向",
+    },
     # 战斗区找怪：两级都不允许
     "battle_search_enemy": {
         TURN_FINE: False, TURN_SEARCH: False,

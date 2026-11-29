@@ -861,12 +861,12 @@ def _aim_portal(portal, max_steps: int = 10):
             return portal
         # 每 100px 偏差 ≈ 12°（我们的标定 40px/度 ⇒ 100px 位移 ≈ 2.5°… 这里按实测收敛）
         deg = max(-60.0, min(60.0, bias / 12.0))
-        _turn_camera(deg / 120.0)
+        _turn_ctx("door_in_view_center", "fine", deg / 120.0)
         time.sleep(0.35)
         nxt = _find_portal(portal.get("type"))
         if nxt is None:
             # 转丢了 ⇒ 回正一点再找
-            _turn_camera(-deg / 240.0)
+            _turn_ctx("door_in_view_center", "fine", -deg / 240.0)
             time.sleep(0.3)
             return portal
         portal = nxt
@@ -919,7 +919,7 @@ def _pass_portal(self, desired: str | None = None, tries: int = 2) -> bool:
         portal = _find_portal(desired)
         if portal is None:
             log.info("上半屏没看到区域标签（第 %d/%d 次）", i + 1, tries)
-            _turn_camera(0.30)               # 转 36° 再看
+            _turn_ctx("after_battle_find_door", "search", 0.30)               # 转 36° 再看
             time.sleep(0.3)
             continue
         log.info("看到区域入口：%r 类型=%s 偏差=%d", portal["text"], portal["type"], portal["bias"])
@@ -1115,7 +1115,7 @@ def _scan_enemy_by_turning(max_steps: int = 0, dx_ratio: float = 0.14) -> bool:
     if _see_enemy_fast():
         return True
     for i in range(max_steps):
-        _turn_camera(dx_ratio if i % 2 == 0 else -dx_ratio * 2)
+        _turn_ctx("battle_search_enemy", "search", dx_ratio if i % 2 == 0 else -dx_ratio * 2)
         if _see_enemy_fast():
             log.info("小范围转身 %d 步后看到敌人名牌", i + 1)
             return True
@@ -1621,7 +1621,7 @@ def _advance_stage_loop(self, max_seconds: float = 150.0, tag: str = "advance") 
             elif action == "walk":
                 moved = _walk_checked(0.6, sprint=False)   # 不冲刺：避免从门边滑过
             elif action == "scan":
-                _turn_camera(20.0 / 120.0)                 # 转 20° 扫视找门
+                _turn_ctx("after_battle_find_door", "search", 20.0 / 120.0)                 # 转 20° 扫视找门
                 moved = None
             else:                            # jiggle
                 _unstick_jiggle()
@@ -1659,7 +1659,7 @@ def _advance_stage_loop(self, max_seconds: float = 150.0, tag: str = "advance") 
             k0 = _stage_key()
         elif no_progress % ADVANCE_TURN_AFTER == 0:
             log.info("%s 环 %d 轮无进展 ⇒ 转 30° 换方向", tag, no_progress)
-            _turn_camera(30.0 / 120.0)
+            _turn_ctx("after_battle_find_door", "search", 30.0 / 120.0)
     log.warning("%s 环达到时间上限 %.0f 秒仍未过区（%d 轮）", tag, max_seconds, rounds)
     _receipt({"kind": tag, "phase": "timeout", "rounds": rounds}, "loop",
              {"stage": _stage_text()}, "exhausted")
@@ -1878,7 +1878,7 @@ def _exit_route_m7a(self, rounds: int = 4, walk_seconds: float = 12.0) -> bool:
             _unstick_jiggle()
         # 换方向再来（M7A 的"战术退出"之外的兜底；这里先转 90°）
         if r + 1 < rounds:
-            _turn_camera(90.0 / 120.0)
+            _turn_ctx("after_battle_find_door", "search", 90.0 / 120.0)
             time.sleep(0.3)
     _decide("exit_route", phase="exhausted", rounds=rounds)
     _receipt({"kind": "exit_route", "rounds": rounds}, "walk+F x N",
@@ -1967,7 +1967,7 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
                             auto.press_key_up("w")
                             if sprint:
                                 auto.press_key_up("shift")
-                            _turn_camera(_ang)
+                            _turn_ctx("door_in_view_center", "fine", _ang)
                             time.sleep(0.3)
                             auto.press_key_down("w")
                             if sprint:
@@ -2882,7 +2882,7 @@ def _steer_until_f(self, max_seconds: float = 20.0, target=None) -> bool:
                 # ★ 2026-11-28 15:5x：连续走不动 ⇒ 别硬顶，先转一点换个方向（闭环纠偏）
                 if blocked >= 2:
                     log.info("连续 %d 次走动无效（被挡）⇒ 转向换方向", blocked)
-                    _turn_camera(0.12)
+                    _turn_ctx("door_in_view_center", "fine", 0.12)
                     blocked = 0
                     turns += 1
             else:
@@ -2894,7 +2894,7 @@ def _steer_until_f(self, max_seconds: float = 20.0, target=None) -> bool:
         bias = cx - 960
         if abs(bias) > 60:
             deg = max(-28.0, min(28.0, bias / 14.0))     # 偏差 -> 转向角（比例控制）
-            _turn_camera(deg / 120.0)
+            _turn_ctx("door_in_view_center", "fine", deg / 120.0)
             turns += 1
             time.sleep(0.18)
         else:
@@ -2929,14 +2929,14 @@ def _try_exit_candidates(self, max_candidates: int = 6, per_try: float = 8.0) ->
         box = _any_door_box(self)
         if box is None:
             log.info("候选门第 %d/%d 次：视野内没有门 ⇒ 转 60° 继续找", i + 1, max_candidates)
-            _turn_camera(0.4)
+            _turn_ctx("after_battle_find_door", "search", 0.4)
             time.sleep(0.3)
             continue
         sig = _door_sig(box)
         if any(abs(sig[0] - t[0]) <= 40 and abs(sig[1] - t[1]) <= 40 for t in tried):
             log.info("候选门第 %d/%d 次：还是刚才那扇（签名=%r）⇒ 转 90° 换方向",
                      i + 1, max_candidates, sig)
-            _turn_camera(0.6)
+            _turn_ctx("after_battle_find_door", "search", 0.6)
             time.sleep(0.3)
             continue
         tried.append(sig)
@@ -3001,6 +3001,22 @@ def _exit_by_walk_and_reenter(self, tries: int = 3, walk_seconds: float = 12.0) 
             log.warning("重置位置异常：%s: %s", type(exc).__name__, exc)
             break
     return False
+
+
+def _turn_ctx(reason: str, scope: str, dx: float, duration: float = 0.35) -> bool:
+    """**转视角的唯一受控入口**（带 move_policy 检查）。
+
+    约定（2026-11-29 作者要求收口）：除 `_turn_ctx` / `_turn_guarded` 内部，
+    **任何地方都不许裸调 `_turn_camera`**；`stage_order_test` 会静态断言这一点。
+    """
+    from sr_od.app.div_uni.m7a_port import move_policy as MP
+
+    if not MP.turn_allowed(reason, scope):
+        log.info("转视角被策略拒绝：%s/%s（dx=%.2f）", reason, scope, dx)
+        _decide("turn_denied", reason=reason, scope=scope)
+        return False
+    _turn_camera(dx, duration)
+    return True
 
 
 def _turn_guarded(reason: str, scope: str, times: int = 1) -> int:
@@ -3180,7 +3196,7 @@ def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> boo
                     if advanced():
                         return True
                     time.sleep(1.0)
-            _turn_camera(0.18)                 # 约 30°；8 步≈一圈
+            _turn_ctx("after_battle_find_door", "search", 0.18)                 # 约 30°；8 步≈一圈
             time.sleep(0.2)
         if advanced():
             return True
@@ -4079,13 +4095,13 @@ def _retreat_to_entrance(self, attempts: int = 3, walk_seconds: float = 8.0) -> 
     """
     for i in range(attempts):
         log.info("脱困 %d/%d：转身 180° 沿入口方向前进 %.0f 秒", i + 1, attempts, walk_seconds)
-        _turn_camera(1.45)
+        _turn_ctx("retreat_turn", "search", 1.45)
         time.sleep(0.3)
         if _walk_until_f_or_stage(self, max_seconds=walk_seconds):
             log.info("脱困成功：前进途中命中了 F 或阶段变化")
             return True
         # 偏 35° 再试，避免每次都撞同一面墙
-        _turn_camera(0.24 if i % 2 == 0 else -0.24)
+        _turn_ctx("retreat_turn", "fine", 0.24 if i % 2 == 0 else -0.24)
         time.sleep(0.2)
     log.warning("脱困 %d 次都未成功", attempts)
     return False
@@ -4507,7 +4523,7 @@ def _find_random_door(self, max_turns: int = 8, deg: float = 45.0) -> bool:
                 log.info("第 %d/%d 个方向看到「%s」⇒ 按 F 进门", i + 1, max_turns, lab)
                 _decide("find_door", ok=True, path="label", label=lab)
                 return _press_f_series(None)
-        _turn_camera(deg / 120.0)          # 一次约 45°
+        _turn_ctx("after_battle_find_door", "search", deg / 120.0)          # 一次约 45°
         time.sleep(0.25)
     log.info("环视 %d 个方向没找到「随意门」标签", max_turns)
     _decide("find_door", ok=False, turns=max_turns)
@@ -4856,12 +4872,12 @@ def _try_door_candidates(self, max_tries: int = 4, max_seconds: float = 18.0) ->
         box = _door_box(self)
         if box is None:
             log.info("第 %d/%d 轮：视野里没有门候选 ⇒ 转 45° 再找", i + 1, max_tries)
-            _turn_camera(45.0 / 120.0)
+            _turn_ctx("after_battle_find_door", "search", 45.0 / 120.0)
             time.sleep(0.25)
             continue
         if _ev_handled(box):
             log.info("第 %d/%d 轮：这扇门候选试过了（拉黑中）⇒ 转开", i + 1, max_tries)
-            _turn_camera(45.0 / 120.0)
+            _turn_ctx("after_battle_find_door", "search", 45.0 / 120.0)
             time.sleep(0.25)
             continue
         log.info("第 %d/%d 轮：走向门候选 %r", i + 1, max_tries, box)
@@ -4885,7 +4901,7 @@ def _back_off_door(self, seconds: float = 4.0) -> bool:
       只转 120° 仍会在门附近打转；必须转身 + 走开，物理上离开那块地方。
     """
     log.info("转身离开 %r（约 180° + 走 %.0f 秒）", "装饰门", seconds)
-    _turn_camera(1.45)
+    _turn_ctx("retreat_turn", "search", 1.45)
     time.sleep(0.3)
     # ★ 2026-11-28 18:0x（审计 ① 项）：原来"走完就算走开了"，没有任何验证。
     #   实测存在"转身后仍贴门、几秒后又被扫场对准同一扇门"的情形 ⇒ 必须验"真的动了"。
@@ -4957,7 +4973,7 @@ def _approach_target(self, box_fn, max_seconds: float = 20.0, key0=None) -> bool
                 turn_times += 1
                 log.info("接近目标：判定被挡 ⇒ 转向约 35° 绕障（第 %d 次，方向 %s）",
                          turn_times, "右" if turn_dir > 0 else "左")
-                _turn_camera(0.24 * turn_dir)
+                _turn_ctx("door_in_view_center", "fine", 0.24 * turn_dir)
                 turn_dir = -turn_dir
                 blocked = 0
                 prev = _screen_sig()
@@ -5082,9 +5098,7 @@ def _our_event_stage(self) -> None:
                 _mark_ev(box)
                 log.info("该交互已处理并关闭面板 ⇒ 转开找出口（同一目标 %.0f 秒内不再按）",
                          EV_COOLDOWN)
-                if not __import__("sr_od.app.div_uni.m7a_port.move_policy", fromlist=["x"]).turn_allowed("event_area_find_next", "search"):
-                    log.info("转视角被策略拒绝：event_area_find_next/search"); return False
-                _turn_camera(0.9)
+                _turn_ctx("event_area_find_next", "search", 0.9)
                 return
         else:
             # ② 没事件框：把门候选当作"可能的事件/出口"去试
@@ -5110,7 +5124,7 @@ def _our_event_stage(self) -> None:
                          "⇒ 转 45° 找别的方向", fp)
             else:
                 log.info("事件区：没看到事件框/门候选 ⇒ 转 45° 再找")
-            _turn_camera(0.32)
+            _turn_ctx("event_area_find_next", "search", 0.32)
             time.sleep(0.3)
             continue
 
@@ -5121,7 +5135,7 @@ def _our_event_stage(self) -> None:
             return
         if not __import__("sr_od.app.div_uni.m7a_port.move_policy", fromlist=["x"]).turn_allowed("event_area_find_next", "search"):
             log.info("转视角被策略拒绝：event_area_find_next/search"); return False
-        _turn_camera(0.35)                     # 换个方向再试
+        _turn_ctx("event_area_find_next", "search", 0.35)                     # 换个方向再试
         time.sleep(0.3)
     # ★★ 事件区进门也一样：第一次先战术退出归位
     if _orientation_reload(self):
@@ -5169,7 +5183,7 @@ def _long_sweep(self, seconds_per_dir: float = 25.0, directions: int = 4) -> boo
         log.info("长距扫场 第 %d/%d 方向（连续走 %.0f 秒）", i + 1, directions, seconds_per_dir)
         if _walk_until_f_or_stage(self, max_seconds=seconds_per_dir):
             return True
-        _turn_camera(0.62)
+        _turn_ctx("no_target_area", "search", 0.62)
         time.sleep(0.3)
     return False
 
@@ -5302,7 +5316,7 @@ def _explore_for_targets(self, max_seconds: float = 150.0, leg_seconds: float = 
                 _blocked_legs += 1
         except Exception as exc:                    # noqa: BLE001
             log.debug('f_prompt 忽略异常', exc)
-        _turn_camera(0.62 * turn_dir)
+        _turn_ctx("no_target_area", "search", 0.62 * turn_dir)
         turn_dir = -turn_dir
         time.sleep(0.3)
     log.warning("巡逻 %.0f 秒仍未推进（%d 段）⇒ 补 15 秒连续走", max_seconds, legs)
@@ -5381,10 +5395,10 @@ def _area_type_robust() -> str:
     log.info("区域类型读不准（阶段=%r）⇒ 转 20° 复读（M7A get_now_area deep=0）",
              None if k is None else k[3])
     _decide("area_reread", phase="turn", deg=20)
-    _turn_camera(20.0 / 120.0)               # 120° ≈ 1.0 的标定 ⇒ 20° ≈ 0.167
+    _turn_ctx("area_probe", "fine", 20.0 / 120.0)               # 120° ≈ 1.0 的标定 ⇒ 20° ≈ 0.167
     time.sleep(0.35)
     k2 = _stage_key()
-    _turn_camera(-20.0 / 120.0)              # 转回原朝向
+    _turn_ctx("area_probe", "fine", -20.0 / 120.0)              # 转回原朝向
     time.sleep(0.2)
     if k2 is not None and _is_known_area(k2[3]):
         _decide("area_reread", phase="result", ok=True, area=k2[3])
