@@ -6425,6 +6425,58 @@ def _ocr_line(crop) -> str:
     return txt
 
 
+def _ocr_frame_norm(bgr=None):
+    """对**我们自己的帧**做 OCR，返回 ``[(text, rx, ry)]``（rx/ry 为 0~1 比例）。
+
+    ★★ 2026-11-30 实测（决定性）：差分宇宙的暂停面板（週期演算 overlay）会**遮住**
+      OneDragon 那条截图通道 —— `auto.screenshot` 拿到的是"角色立绘 + 世界背景"，
+      **完全没有面板** ⇒ `perform_ocr()` 返回 0 条 ⇒ `_stage_text()` 为空 ⇒
+      `_screen_kind()` 永远判不出 pause ⇒ 永远不点「暂离」，只会反复按 ESC。
+      而我们自己的 4K 原生帧**能正常看到面板**。
+      ⇒ 所以重置流程的判定全部改走这里：用 `auto._ocr.recognize(我们的帧)`。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    frame = bgr if bgr is not None else _frame_grab()
+    if frame is None:
+        return []
+    try:
+        import cv2
+
+        h0, w0 = frame.shape[:2]
+        if w0 != 1920:
+            frame = cv2.resize(frame, (1920, int(round(h0 * 1920.0 / w0))),
+                               interpolation=cv2.INTER_AREA)
+        res = auto._ocr.recognize(frame) or []
+    except Exception as exc:                 # noqa: BLE001
+        log.warning("_ocr_frame_norm 失败 %s: %s", type(exc).__name__, exc)
+        return []
+    out = []
+    h, w = frame.shape[:2]
+    for box, (txt, sc) in res:
+        try:
+            xs = [float(p[0]) for p in box]
+            ys = [float(p[1]) for p in box]
+        except Exception:                    # noqa: BLE001
+            continue
+        out.append(((txt or "").strip(), ((min(xs) + max(xs)) / 2.0) / w,
+                    ((min(ys) + max(ys)) / 2.0) / h))
+    return out
+
+
+def _frame_region_has(crop, keywords, rows=None) -> bool:
+    """在**我们自己的帧**的 OCR 结果里找关键词（crop 用 0~1 比例）。"""
+    rows = rows if rows is not None else _ocr_frame_norm()
+    x1, y1 = crop[0], crop[1]
+    x2, y2 = x1 + crop[2], y1 + crop[3]
+    for txt, rx, ry in rows:
+        if not any(k in txt for k in keywords):
+            continue
+        if x1 <= rx <= x2 and y1 <= ry <= y2:
+            return True
+    return False
+
+
 def _ocr_region_has(crop, keywords) -> bool:
     """区域里是否有任一关键词（走**全屏 OCR + 区域过滤**，不用单行裁剪）。
 
@@ -6466,10 +6518,12 @@ def _screen_kind() -> str:
     # ★★ 2026-11-29 22:4x（作者裁定 C）：**暂停面板必须先判**。
     #   差分宇宙的「週期演算」overlay 是半透明遮罩，**左上阶段行依然可见** ——
     #   原来先判阶段行 ⇒ 永远返回 in_run ⇒ 永远不去点「暂离」，只会反复按 ESC。
-    if _ocr_region_has(RESET_CROP_PAUSE_WIDE, ("暂离", "结束并结算")):
+    _rows = _ocr_frame_norm()               # ★ 用我们自己的帧（OneDragon 通道看不到面板）
+    if _frame_region_has(RESET_CROP_PAUSE_WIDE, ("暂离", "结束并结算"), rows=_rows):
         return "pause"
-    stage = _ocr_line(RESET_CROP_STAGE)
-    if "/" in stage and any(ch.isdigit() for ch in stage):
+    _stage_hit = _frame_region_has(RESET_CROP_STAGE, ("/",), rows=_rows)
+    stage = "" if _stage_hit else _ocr_line(RESET_CROP_STAGE)
+    if _stage_hit or ("/" in stage and any(ch.isdigit() for ch in stage)):
         return "in_run"
     if "暂离" in _ocr_line(RESET_CROP_PAUSE):
         return "pause"
@@ -6483,36 +6537,32 @@ def _screen_kind() -> str:
         log.debug('_screen_kind 忽略异常', exc)
     return "unknown"
 
-
 def _click_reset_button(text: str, crop) -> bool:
-    """在指定裁剪区里找到文字并点它（小区域 OCR，比全屏快）。"""
-    from sr_od.app.div_uni.m7a_compat import auto
+    """在指定区域里找到文字并点它（作者 2026-11-30：**全部改用我们自己的帧**）。
 
-    try:
-        auto.take_screenshot()
-        auto.perform_ocr()
-    except Exception:                        # noqa: BLE001
+    ★ 为什么不能用 `auto.ocr_result`：差分宇宙暂停面板（週期演算 overlay）会遮住
+      OneDragon 那条截图通道 —— 它拿到的帧里根本没有面板 ⇒ 读不到「暂离」
+      ⇒ 判定对了也点不到。这里改成：帧 OCR（`_ocr_frame_norm`）+ 比例坐标点击
+      （`_send_click_norm`），全链路不依赖 auto 通道。
+    """
+    rows = _ocr_frame_norm()
+    if not rows:
+        log.warning("重置：自己的帧 OCR 也是空的（text=%r）", text)
         return False
-    x1, y1 = int(crop[0] * 1920), int(crop[1] * 1080)
-    x2, y2 = x1 + int(crop[2] * 1920), y1 + int(crop[3] * 1080)
-    best = None
-    for box, (t, sc) in (auto.ocr_result or []):
-        if text in (t or ""):
-            try:
-                tl, br = auto.calculate_text_position(box, False)
-            except Exception as exc:                # noqa: BLE001
-                log.debug('_click_reset_button 跳过异常项', exc)
-                continue
-            cx, cy = (tl[0] + br[0]) // 2, (tl[1] + br[1]) // 2
-            if not (x1 <= cx <= x2 and y1 <= cy <= y2):
-                continue
-            if best is None or float(sc) > best[0]:
-                best = (float(sc), cx, cy, t)
-    if best is None:
+    x1, y1 = crop[0], crop[1]
+    x2, y2 = x1 + crop[2], y1 + crop[3]
+    cand = [(rx, ry, t) for (t, rx, ry) in rows if text in t and x1 <= rx <= x2 and y1 <= ry <= y2]
+    if not cand:
+        inside = [(t, rx, ry) for (t, rx, ry) in rows if x1 <= rx <= x2 and y1 <= ry <= y2]
+        log.warning("重置：区域 %r 里没找到「%s」；该区域内的文字有 %r", crop, text,
+                    [t for (t, _rx, _ry) in inside][:6])
         return False
-    log.info("重置：点「%s」@(%d,%d)", best[3], best[1], best[2])
-    auto.click_element_with_pos(((best[1] - 5, best[2] - 5), (best[1] + 5, best[2] + 5)))
+    cand.sort(key=lambda p: abs(p[0] - (x1 + x2) / 2) + abs(p[1] - (y1 + y2) / 2))
+    rx, ry, t = cand[0]
+    log.info("重置：点「%s」@(%.3f, %.3f)", t, rx, ry)
+    _send_click_norm(rx, ry)
     return True
+
 
 
 def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
