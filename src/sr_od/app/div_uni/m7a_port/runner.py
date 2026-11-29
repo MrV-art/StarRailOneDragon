@@ -272,33 +272,70 @@ def _sig_diff(a, b) -> float:
     return sum(abs(x - y) for x, y in zip(a, b)) / float(len(a))
 
 
-def _see_enemy_ocr() -> bool:
-    """OCR 判「名牌在不在」：**裁顶部 25% 再 OCR**，然后扫描全部文字找「等级N」。
+#: 名牌 OCR 两级 ROI（2026-11-29 13:1x 用 5 张真帧标定，正负各半）：
+#:   一级 顶部12% x 中间64% 缩 0.5  → 实测 ~150ms（427ms→150ms 的关键）
+#:   二级 顶部25% 全宽（兜底）      → ~830ms，仅一级没命中时跑
+ENEMY_ROI_FAST = (0.18, 0.0, 0.64, 0.12)
+ENEMY_ROI_WIDE = (0.0, 0.0, 1.0, 0.25)
+ENEMY_OCR_SCALE = 0.5
+#: 名牌判据：只要「等级N / Lv.N」，**不匹配怪物名字**
+ENEMY_PAT = None
 
-    ★ 2026-11-29 13:0x 两次实测修正（都写进注释，别再走回头路）：
-      ① 只用 17x25 的 `enemy_4k.png` 模板**没有区分度**：
-         r68 真怪帧 0.998、其余帧 0.6~0.7 ⇒ 阈值 0.6 时 108/108 全命中。
-      ② `get_single_line_text(crop=顶部)` **只返回一行**（实测返回 '(9/13）'），
-         名牌那行永远读不到 ⇒ 必须 `perform_ocr()` 拿**全部结果**再扫。
-      实测（r68 正/负帧，注入截图）：
-         正帧 : ... 等级92摇滚狂徒（错 | 144ms | Z ...   ⇒ True
-         负帧 : （9/13）第二位面-首领 | ！ | 1/3 ...      ⇒ False
-    """
+
+def _enemy_ocr_once(crop, scale: float) -> bool:
+    """在指定 ROI 上跑一次 OCR，看有没有「等级N」。"""
+    import cv2
     import re
 
     from sr_od.app.div_uni.m7a_compat import auto
 
+    global ENEMY_PAT
+    if ENEMY_PAT is None:
+        ENEMY_PAT = re.compile(r"等级\s*\d+|Lv\.?\s*\d+")
     try:
-        auto.take_screenshot(crop=(0.0, 0.0, 1.0, 0.25))
+        frame = _frame_grab()
+        if frame is None:
+            return False
+        h, w = frame.shape[:2]
+        x1, y1, cw, ch = crop
+        sub = frame[int(y1 * h):int((y1 + ch) * h), int(x1 * w):int((x1 + cw) * w)]
+        if sub.size == 0:
+            return False
+        if scale != 1.0:
+            sub = cv2.resize(sub, (max(64, int(sub.shape[1] * scale)),
+                                   max(32, int(sub.shape[0] * scale))),
+                             interpolation=cv2.INTER_AREA)
+        auto._set_screenshot_for_test(cv2.cvtColor(sub, cv2.COLOR_BGR2RGB))
         auto.perform_ocr()
-    except Exception as exc:                 # noqa: BLE001
-        log.debug("_see_enemy_ocr 截图/OCR 失败: %s", exc)
+        for _b, (txt, _sc) in (auto.ocr_result or []):
+            if ENEMY_PAT.search(txt or ""):
+                return True
         return False
-    pat = re.compile(r"等级\s*\d+|Lv\.?\s*\d+")
-    for _b, (txt, _sc) in (auto.ocr_result or []):
-        if pat.search(txt or ""):
-            return True
-    return False
+    except Exception as exc:                 # noqa: BLE001
+        log.debug("_enemy_ocr_once 失败: %s", exc)
+        return False
+    finally:
+        try:
+            auto.clear_injected_screenshot()
+        except Exception:                    # noqa: BLE001
+            pass
+
+
+def _see_enemy_ocr() -> bool:
+    """OCR 判「名牌在不在」：**两级 ROI**，先快后准。
+
+    ★ 2026-11-29 13:0x~13:1x 实测（5 张真帧：3 正 2 负）：
+      ① 只用 17x25 的 `enemy_4k.png` 模板**没有区分度**（真怪帧 0.998 / 其余 0.6~0.7）。
+      ② `get_single_line_text(crop=顶部)` **只返回一行**（实测 '(9/13）'）⇒ 名牌永远读不到。
+      ③ 必须 `perform_ocr()` 拿全部结果再扫。
+      ④ ROI/缩放标定（同 5 帧，全 5/5 正确）：
+           顶部25%全宽 827ms → 顶部12%x中间80% 408ms → …10%x70%缩0.35 273ms
+           → 9%x60%缩0.4 194ms → **8%x50%缩0.5 118ms**
+         取保守档 **12% x 64% 缩 0.5（≈150ms）** 做一级，25% 全宽做兜底。
+    """
+    if _enemy_ocr_once(ENEMY_ROI_FAST, ENEMY_OCR_SCALE):
+        return True
+    return _enemy_ocr_once(ENEMY_ROI_WIDE, 1.0)
 
 
 def _see_enemy(fast_only: bool = False) -> bool:
