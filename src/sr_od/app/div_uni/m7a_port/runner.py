@@ -3800,16 +3800,25 @@ def _handle_event_ui(max_pages: int = 12) -> bool:
 
     last_txt = ""
     same = 0
+    _event_prev_sig = _screen_sig()
     for i in range(max_pages):
         if _stage_text():
             log.info("事件页已处理完（阶段行恢复），共 %d 次点击", i)
             _decide("event_page", clicks=i, done=True)
             return True
         # 读右侧正文：翻页无变化 ⇒ 多半停在"选项页"（▼ 点不动），这时点「确定」
-        try:
-            txt = auto.get_single_line_text(crop=EVENT_CHOICE_CROP, max_retries=1) or ""
-        except Exception:                    # noqa: BLE001
-            txt = ""
+        # ★ 2026-11-29 12:2x 提速：先用**像素差**判断画面是否变了（≈5ms），
+        #   没变就复用上次读到的正文，省掉一次裁剪 OCR（≈200ms/轮）。
+        _sig_now = _screen_sig()
+        _changed = (i == 0) or (_sig_diff(_event_prev_sig, _sig_now) > 0.05)
+        _event_prev_sig = _sig_now
+        if _changed:
+            try:
+                txt = auto.get_single_line_text(crop=EVENT_CHOICE_CROP, max_retries=1) or ""
+            except Exception:                # noqa: BLE001
+                txt = ""
+        else:
+            txt = last_txt
         if txt and txt == last_txt:
             same += 1
         else:
