@@ -69,6 +69,9 @@ class Window:
         return f"Window({self.title!r}, hwnd={self.hwnd}, {self.left},{self.top} {self.width}x{self.height})"
 
 
+_MULTI_WIN_LOGGED = False
+
+
 class Screenshot:
     """本地窗口截图（Windows / win32）。"""
 
@@ -150,7 +153,11 @@ class Screenshot:
             return False
         _area, hwnd, left, top, w, h = best
         if len(found) > 1:
-            log.info("同标题窗口 %d 个 ⇒ 选客户区最大的 hwnd=%s (%dx%d)", len(found), hwnd, w, h)
+            # 只在**首次**打印（每帧截图都打会刷屏，实测把日志刷成几千行、还拖慢）
+            global _MULTI_WIN_LOGGED
+            if not _MULTI_WIN_LOGGED:
+                _MULTI_WIN_LOGGED = True
+                log.info("同标题窗口 %d 个 ⇒ 选客户区最大的 hwnd=%s (%dx%d)", len(found), hwnd, w, h)
         return Window(title, hwnd, int(left), int(top), int(w), int(h))
 
     @staticmethod

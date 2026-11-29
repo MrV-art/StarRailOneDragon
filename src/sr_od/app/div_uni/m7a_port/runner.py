@@ -5048,7 +5048,7 @@ DOOR_PROMPT_MIN_W = 200
 DOOR_PROMPT_SURE_W = 250
 
 
-def _door_box_plausible(box) -> bool:
+def _door_box_plausible(box, frame_w: int = 1920, frame_h: int = 1080) -> bool:
     """门候选的**几何合理性**（按录像+实机帧标定）。
 
     * 宽度 >= 60px：门近了才有意义，太小的都是远处杂色块；
@@ -5063,11 +5063,25 @@ def _door_box_plausible(box) -> bool:
     except Exception:                        # noqa: BLE001
         return False
     w, h = int(x2 - x1), int(y2 - y1)
-    if w < 60 or h <= 0:
+    if w <= 0 or h <= 0:
+        return False
+    # 尺寸/位置全部**按实际帧尺寸归一化**（4K 帧下旧代码写死 1080 会把门全拒掉）
+    scale = frame_w / 1920.0
+    if w < 60 * scale:
         return False
     if h / max(1, w) < 1.15:
         return False
-    return y2 >= int(0.40 * 1080)
+    if y2 < int(0.40 * frame_h):
+        return False
+    # 2026-11-29 17:3x 追加（孤立测试实测）：贴边 / 右侧队伍 HUD / 底部 HUD 的框一律不要
+    cx, cy = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+    if x1 <= 0.04 * frame_w or x2 >= 0.96 * frame_w:
+        return False
+    if y1 <= 0.04 * frame_h or y2 >= 0.96 * frame_h:
+        return False
+    if cx > 0.78 * frame_w or cy > 0.82 * frame_h:
+        return False
+    return True
 
 
 
