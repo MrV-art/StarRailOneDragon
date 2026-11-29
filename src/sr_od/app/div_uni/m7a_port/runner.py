@@ -2935,10 +2935,17 @@ def _orientation_reload(self) -> bool:
         # 区域名没读全 ⇒ 不据此归位（宁可不归位，也不要误暂离）
         return False
     key = f"{_cur}/{_total}|{_area_type}"
+    # ★ 2026-11-29 12:0x 修（作者："为什么又重置位置"）：
+    #   进程刚启动时 `_oriented_areas` 是空的 ⇒ 当前区域被当成"新区域" ⇒ 又归位一次。
+    #   正确语义：**只有本进程内真的发生了区域变化**才归位；启动时的当前区域作为基线。
     done = getattr(self, "_oriented_areas", None)
     if done is None:
         done = set()
+        done.add(key)                        # 基线：启动时的区域视为"已归位"
         self._oriented_areas = done
+        log.info("启动基线区域 %r ⇒ 不做归位（作者可能已手动重置）", key)
+        _decide("orient", area=key, baseline=True)
+        return False
     if key in done:
         return False
     count = getattr(self, "_orientation_reloads", 0)
