@@ -3165,7 +3165,7 @@ def _orientation_reload(self) -> bool:
 
 #: ⚠️ 临时开关（作者 2026-11-29 11:4x 要求先屏蔽攻击以验证逻辑）。
 #: False = **不点左键平A**（只走位/只观察）；要恢复攻击改成 True。
-ATTACK_ENABLED = False
+ATTACK_ENABLED = True
 
 
 def _check_attack_enabled() -> bool:
