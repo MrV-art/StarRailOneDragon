@@ -104,9 +104,17 @@ class CameraGain:
         return True
 
     def counts_for_px(self, dpx: float) -> int:
-        """把"想让特征移动多少像素"换算成要发的 count。"""
-        sign = 1 if dpx >= 0 else -1
-        return int(round(dpx * self.gain[sign]))
+        """把"想让特征移动多少像素"换算成要发的 count。
+
+        ⚠ 符号：实测 count=+60 ⇒ 特征向左移 72px（特征位移与 count **反号**），
+        所以像素方向 +dpx 对应的是 **负** count 那一侧的增益。
+        第一版直接按 dpx 的符号取增益 ⇒ 拿到没标定过的那一侧（5.0），
+        会让实际转角放大 6 倍，必须按 count 的符号取。
+        """
+        if dpx == 0:
+            return 0
+        count_sign = -1 if dpx > 0 else 1      # 特征向右 ⇒ 发负 count
+        return int(round(dpx * self.gain[count_sign]))
 
     # ---- 诊断 ----
     def describe(self) -> str:
