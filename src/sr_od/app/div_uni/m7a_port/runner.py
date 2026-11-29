@@ -3787,7 +3787,7 @@ def _handle_panels_until_stage(max_rounds: int = 8) -> bool:
     return bool(_stage_text())
 
 
-def _approach_door_until_f(max_seconds: float = 12.0):
+def _approach_door_until_f(max_seconds: float = 8.0):
     """**按作者要求：看到门就直接往前走**，边走进边等 F 提示。
 
     返回 "f_pressed" / "blocked" / "enemy_seen" / "timeout"。
@@ -4524,10 +4524,34 @@ def _our_battle_stage(self):
 PROMPT_LABEL_CROP = (0.60, 0.51, 0.15, 0.08)
 
 
+def _prompt_label_ours() -> str:
+    """**我们自己的帧**读 F 提示文字（作者 2026-11-30 修 3）。
+
+    auto 通道在部分界面里拿到的是"没有 UI 的背景层"（暂停面板已实测），
+    F 提示文字同样可能读不到 ⇒ 优先用我们帧的 OCR。
+    """
+    try:
+        rows = _ocr_frame_norm()
+    except Exception:                        # noqa: BLE001
+        return ""
+    x1, y1, w, h = PROMPT_LABEL_CROP
+    for txt, rx, ry in rows:
+        if x1 <= rx <= x1 + w and y1 <= ry <= y1 + h and txt:
+            return txt
+    return ""
+
+
 def _prompt_label() -> str:
     """读 F 提示旁边的文字标签：区分「造物调试台」（台座）与「事件」（金框事件）等。"""
     from sr_od.app.div_uni.m7a_compat import auto
 
+    # ★ 修 3（2026-11-30）：先读**我们自己的帧**（auto 通道在部分界面拿到的是无 UI 背景层）
+    try:
+        lab = _prompt_label_ours()
+        if lab:
+            return lab
+    except Exception:                        # noqa: BLE001
+        pass
     try:
         return (auto.get_single_line_text(crop=PROMPT_LABEL_CROP, max_retries=1) or "").strip()
     except Exception:                        # noqa: BLE001
@@ -6615,6 +6639,8 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
     du_home_since = None
     acts = {"esc": 0, "leave": 0, "f": 0, "start": 0, "resume": 0}
     history: list[str] = []
+    _menu_esc_done = 0          # 修 1：phone_menu 只按有限次
+    _menu_esc_pending = False   # 上一次 ESC 还没看到界面变化 ⇒ 不许再按
 
     def _act_allowed() -> bool:
         return _t.monotonic() - last_action >= RESET_ACTION_GAP
@@ -6622,6 +6648,8 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
     while _t.monotonic() - t0 < timeout:
         kind = _screen_kind()
         if kind != last_kind:
+            if last_kind == "phone_menu" and kind != "phone_menu":
+                _menu_esc_pending = False      # 界面真的变了 ⇒ 解锁
             unknown_since = None if kind != "unknown" else _t.monotonic()
             du_home_since = None if kind != "du_home" else _t.monotonic()
             history.append(kind)
@@ -6661,13 +6689,17 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
                 expect_until = last_action + ESC_IN_TRANSITION_GRACE
 
         elif kind == "phone_menu":
-            # 世界里的手机菜单：按一次 ESC 关掉（不是差分宇宙的暂停面板）
-            if _act_allowed():
+            # ★ 修 1（2026-11-30）：在世界里 ESC 是"开/关手机菜单"的**切换**键 ——
+            #   原来每 0.8 秒按一次 ⇒ 界面没变就继续按 ⇒ 疯按（作者看到的就是这个）。
+            #   现在：按一次后**必须**等到 kind 变化才允许再按，且最多按 2 次。
+            if _menu_esc_done < 2 and not _menu_esc_pending and _act_allowed():
                 _send_key_raw("esc", up=False); time.sleep(0.05); _send_key_raw("esc", up=True)
                 acts["esc"] += 1
+                _menu_esc_done += 1
+                _menu_esc_pending = True
                 last_action = _t.monotonic()
                 expect_until = last_action + ESC_IN_TRANSITION_GRACE
-                log.info("重置：关掉世界手机菜单（ESC）")
+                log.info("重置：关掉世界手机菜单（ESC 第 %d/2 次）", _menu_esc_done)
 
         elif kind == "world_entrance":
             # 在世界的差分宇宙入口：按 F 打开差分宇宙界面（下一步会出现「继续进度」）
