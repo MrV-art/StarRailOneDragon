@@ -1715,6 +1715,47 @@ def _order_guard_blocks_walk() -> bool:
 
 
 #: 已清场区域（由 _our_battle_stage 登记）。清场后**禁止按方向键**（作者 2026-11-29）。
+#: 清场标记落盘文件（进程重启后会丢内存变量 —— 2026-11-29 实测：重启后又去开怪 60 秒）
+_CLEARED_FILE = None
+
+
+def _cleared_path():
+    global _CLEARED_FILE
+    if _CLEARED_FILE is None:
+        from pathlib import Path
+
+        p = Path(__file__).resolve().parents[5] / "debug" / "state"
+        p.mkdir(parents=True, exist_ok=True)
+        _CLEARED_FILE = p / "cleared_area.txt"
+    return _CLEARED_FILE
+
+
+def _mark_area_cleared(key: str) -> None:
+    """登记"这个区域已清场"（内存 + 落盘）。"""
+    global _CLEARED_AREA
+    _CLEARED_AREA = key
+    try:
+        _cleared_path().write_text(key, encoding="utf-8")
+        log.info("清场标记已落盘：%s", key)
+    except Exception as exc:                 # noqa: BLE001
+        log.warning("清场标记落盘失败：%s", exc)
+
+
+def _is_area_cleared(key: str) -> bool:
+    """该区域是否已清场（内存或磁盘）。"""
+    global _CLEARED_AREA
+    if _CLEARED_AREA == key:
+        return True
+    try:
+        disk = _cleared_path().read_text(encoding="utf-8").strip()
+    except Exception:                        # noqa: BLE001
+        disk = ""
+    if disk and disk == key:
+        _CLEARED_AREA = key
+        return True
+    return False
+
+
 _CLEARED_AREA = ""
 def _walk_f_gated(seconds: float, key0=None) -> str:
     """按住 **W（不冲刺）** 前进；见到 F 提示就**立刻**按 F，并照 M7A 补 S+F。
@@ -3001,7 +3042,7 @@ def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> boo
 
     # ★★★ 2026-11-29 14:5x（作者口径：清场后最多转一圈就有门，找不到就重置位置）：
     #   首领区清场后只走"转一圈 → 按 F → 重置位置"这条路，**不放任漫游**（会卡角落）。
-    if getattr(self, "_cleared_area", None) == str(_stage_key()):
+    if _is_area_cleared(str(_stage_key())):
         if _exit_door_strict():
             return True
         log.warning("清场后严格找门失败 ⇒ 本区不漫游，上报 blocked")
@@ -3515,7 +3556,7 @@ def _our_battle_stage(self):
     # ★ 2026-11-29 14:3x（作者：首领区只有一个怪，就是首领，打完就可以去开门）：
     #   打完首领后状态机会**再次**进入战斗区分支，原来会重新"找怪 6 轮"（约 50 秒空转），
     #   表现出来就是"清完场还在乱走"。现在用 _cleared_area 记住已清场的区域，直接找门。
-    _cleared = getattr(self, "_cleared_area", None) == str(_stage_key())
+    _cleared = _is_area_cleared(str(_stage_key()))
     if _cleared:
         log.info("本区域已清场（首领已击败）⇒ 直接找门，不再开怪")
         _decide("battle_stage", phase="cleared_skip_engage")
@@ -3528,6 +3569,7 @@ def _our_battle_stage(self):
                 time.sleep(1.0)
                 return
             log.info("战斗结束 ⇒ 走向随意门")
+            _mark_area_cleared(str(_stage_key()))   # 登记清场（内存+落盘），重启也不丢
             if _ours_advance_after_battle(self, before):
                 return
             before = _stage_text() or before
@@ -3556,6 +3598,7 @@ def _our_battle_stage(self):
                 time.sleep(1.0)
                 return
             log.info("战斗结束 ⇒ 走向随意门")
+            _mark_area_cleared(str(_stage_key()))   # 登记清场（内存+落盘），重启也不丢
             if _ours_advance_after_battle(self, before):
                 return
             before = _stage_text() or before
