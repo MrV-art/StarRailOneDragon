@@ -2079,18 +2079,28 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
         return True
     _decide("sweep", phase="end", hit=bool(hit), seconds=max_seconds)
     return hit
+def _frame_door_box():
+    """从**当前帧**重新检测门框（供 PI 闭环每轮重测用）。"""
+    frame = _frame_grab()
+    if frame is None:
+        return None
+    box = _find_door_by_eyes(bgr=frame)
+    return box
+
 def _turn_to_door(self, box, max_steps: int = 14) -> bool:
-    """把镜头**PI 闭环**地对准门中心（作者 2026-11-29：用 PI 控制闭环就好）。
+    """把镜头**PI 闭环**地对准门中心，并用 **α-β 跟踪器**处理"门被角色挡住"。
 
-    e = 门中心 − 画面中心（px）
-    out = kp·e + ki·∫e  → 转 `out / 1920 * 1.1`
+    作者 2026-11-29 的两条关键结论：
+      · 「角色本来就在中心，被角色挡住了，说明确实到中心了」⇒ 丢失≠失败，是**已居中**的证据；
+      · 可以让跟踪器**根据前几帧 + 我们已知的转向量推算门的位置**（控制输入已知的 α-β 滤波）。
 
-    工程细节：
-      · **条件积分**（只在 |e| > tol 且输出未饱和时累积）⇒ 防积分饱和 windup；
-      · e 符号翻转（越过中心）⇒ 积分减半，抑制超调；
-      · 连续两次 |e| ≤ tol ⇒ 认为已居中（避免临界抖动）。
+    每轮：
+      ① 实测门中心 ⇒ `DoorTracker.update()` 校正；
+      ② 测不到 ⇒ `DoorTracker.miss()` 只靠预测推进；若 `likely_centered()` ⇒ **判已居中返回 True**；
+      ③ PI 控制（kp/ki + 条件积分 + 过冲衰减）算出本步转角 → `_turn_camera`（只移动鼠标）。
     """
     from sr_od.app.div_uni.m7a_port import move_policy as MP
+    from sr_od.app.div_uni.m7a_port.door_tracker import DoorTracker
 
     if not MP.turn_allowed("door_in_view_center", MP.TURN_FINE):
         log.info("转视角被策略拒绝：door_in_view_center/fine")
@@ -2104,39 +2114,54 @@ def _turn_to_door(self, box, max_steps: int = 14) -> bool:
     frame = _frame_grab()
     center_x = (frame.shape[1] / 2) if frame is not None else 960.0
 
+    tracker = DoorTracker(center_px=center_x)
     integral = 0.0
     prev_err = None
     small_rounds = 0
-    for _ in range(max_steps):
-        if not box:
-            return False
-        cx = (box[0][0] + box[1][0]) / 2.0
-        err = cx - center_x
+    dx_last = 0.0
+    for i in range(max_steps):
+        cur = _frame_door_box() if box is None else box
+        if cur is not None:
+            cx = (cur[0][0] + cur[1][0]) / 2.0
+            tracker.update(cx, dx_last)
+        else:
+            tracker.miss()
+            if tracker.likely_centered(tol):
+                log.info("门被角色挡住且估计已居中（误差 %.0f px）⇒ 判定居中完成", tracker.error())
+                _decide("door_center", result="occluded_centered", err=round(tracker.error(), 1))
+                return True
+            if tracker.misses >= 3:
+                log.info("门连续 %d 次检测不到且估计未居中（误差 %.0f px）⇒ 放弃",
+                         tracker.misses, tracker.error())
+                return False
+            cur = None
+
+        err = tracker.error()
         if abs(err) <= tol:
             small_rounds += 1
             if small_rounds >= 2:
-                log.info("门已居中（偏差 %.0f px ≤ %.0f，PI 收敛）", err, tol)
+                log.info("门已居中（跟踪误差 %.0f px ≤ %.0f）", err, tol)
                 return True
-            # 已进入死区：不再积分，只做微小修正
             integral *= 0.5
         else:
             small_rounds = 0
             if prev_err is not None and err * prev_err < 0:
-                integral *= 0.5          # 超调 ⇒ 积分衰减
-                kp *= kp_decay           # 自适应阻尼：越甩越轻（作者：像阻尼振荡）
+                integral *= 0.5
+                kp *= kp_decay
                 log.info("门居中过冲 ⇒ kp 衰减到 %.2f", kp)
             out_raw = kp * err + ki * integral
-            if abs(out_raw) < 1.1 * 1920 * 0.45:   # 未饱和才积分（条件积分）
+            if abs(out_raw) < 1.1 * 1920 * 0.45:
                 integral = max(-i_clamp, min(i_clamp, integral + err))
         prev_err = err
         out = kp * err + ki * integral
-        dx = (out / 1920.0) * 1.1
-        dx = max(-0.45, min(0.45, dx))
+        dx = max(-0.45, min(0.45, out / 1920.0 * 1.1))
         if abs(dx) < 0.02:
             dx = 0.02 if dx >= 0 else -0.02
+        tracker.predict(dx)
+        dx_last = dx
         _turn_camera(dx)
         time.sleep(0.15)
-        box = _door_box(self) or _any_door_box(self)
+        box = None
     return False
 
 

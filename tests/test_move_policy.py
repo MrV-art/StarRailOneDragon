@@ -59,3 +59,28 @@ def test_unstick_limited_to_three() -> None:
 
     assert MP.MOVE_POLICY["unstick"]["max_times"] == 3  # 作者：脱困 3 次
     assert MP.MOVE_POLICY["approach_enemy"]["step_seconds"] <= 0.5  # 小幅向前
+
+
+def test_door_tracker_occlusion_means_centered() -> None:
+    """作者口径：角色挡住门 = 门在中心。跟踪器应把这种情况判成"已居中"。"""
+    from sr_od.app.div_uni.m7a_port.door_tracker import DoorTracker
+
+    tr = DoorTracker(center_px=960.0)
+    # 逼近中心的过程（实测序列）
+    for meas, dx in ((120.5, -0.313), (1203.5, 0.034), (1089.5, 0.022), (1024.5, 0.020)):
+        tr.predict(dx)
+        tr.update(meas, dx)
+    assert abs(tr.error()) < 120, f"跟踪器误差过大: {tr.error()}"
+    # 之后被角色遮挡，连续丢失
+    tr.miss()
+    assert tr.likely_centered(60), f"遮挡时应判为已居中（误差 {tr.error()}）"
+
+
+def test_door_tracker_not_centered_when_far() -> None:
+    from sr_od.app.div_uni.m7a_port.door_tracker import DoorTracker
+
+    tr = DoorTracker(center_px=960.0)
+    tr.predict(0.0)
+    tr.update(200.0, 0.0)          # 门在很左边
+    tr.miss()
+    assert not tr.likely_centered(60), "门还在边上时不能判已居中"
