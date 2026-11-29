@@ -28,18 +28,31 @@ CHOICE_TITLES = ("请选择奇物", "请选择祝福", "请选择方程", "请�
 MARK_H = (14, 26)
 MARK_S = (65, 115)
 MARK_V_MIN = 165
-#: 卡片右上角取样区（相对卡片：x 55%~100%，y 0%~32%）
-MARK_ROI = (0.55, 0.00, 0.45, 0.32)
+#: 卡片右上角取样区（相对卡片：x 78%~100%，y 0%~16%）
+#: ★ 2026-11-29 14:0x 作者指出"最左边这个祝福的右上角就有个绿标"后重标定：
+#:   旧值 (0.55,0,0.45,0.32) 取样区偏大偏下，抓到的是卡面插画而不是角标；
+#:   实测绿标中心在卡片内相对 (0.883, 0.068) ⇒ 收窄到右上角小块。
+MARK_ROI = (0.83, 0.00, 0.17, 0.12)
 #: 黄标判定：米黄像素在取样区里的占比 ≥ 该值
 MARK_MIN_RATIO = 0.08
+#: 绿标颜色（HSV）—— 来源：2026-11-29 实机截图实测中位值 H=87 S=97 V=248
+GREEN_H = (55, 100)
+GREEN_S = (120, 255)
+GREEN_V_MIN = 150
+#: 绿标判定：绿色像素在取样区里的占比 ≥ 该值
+GREEN_MIN_RATIO = 0.05
 
 #: 确认按钮位置（相对画面；实测 选择奇物/选择祝福 都在 (0.885, 0.90) 附近）
 CONFIRM_XY = (0.885, 0.898)
 
-#: 三张卡的中心 x（相对画面宽）：等距三列
-CARD_CX = (0.183, 0.500, 0.817)
-#: 卡片取样框（相对画面）：中心 ±0.13 宽、中心 ±0.22 高
-CARD_BOX = (0.130, 0.220)
+#: 三张卡的中心 x（相对画面宽）—— ★ 2026-11-29 14:0x 按实机截图重标定
+#:   实测（1600x900 截图）：卡1 x 228~578、卡2 635~985、卡3 1040~1390
+#:   ⇒ 中心 0.251 / 0.506 / 0.759（旧值 0.183/0.500/0.817 第 1、3 张偏很多）
+CARD_CX = (0.251, 0.506, 0.759)
+#: 卡片取样框（相对画面）：半宽 0.110、半高 0.300（实测卡高 195~710 / 900 = 0.217~0.789）
+CARD_BOX = (0.110, 0.300)
+#: 卡片纵向范围（相对画面高）—— 实测 1600x900 帧：卡面 y 195~710 ⇒ 0.217~0.789
+CARD_Y = (0.217, 0.789)
 
 _ROOT = Path(__file__).resolve().parents[5]
 _SAVED: set = set()
@@ -56,8 +69,10 @@ def card_rects(bgr):
     out = []
     for cx in CARD_CX:
         bw, bh = CARD_BOX
-        out.append((int((cx - bw) * w), int(0.30 * h),
-                    int((cx + bw) * w), int((0.30 + 2 * bh) * h)))
+        # ★ 2026-11-29 14:1x 画框核对后修正：原来 y 写死 0.30h~0.90h，
+        #   而实际卡面是 0.217h~0.789h ⇒ 右上角绿标(y≈0.256h)落在框外、永远测不到。
+        out.append((int((cx - bw) * w), int(CARD_Y[0] * h),
+                    int((cx + bw) * w), int(CARD_Y[1] * h)))
     return out
 
 
@@ -77,6 +92,29 @@ def mark_ratio(bgr, rect) -> float:
     hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
     m = cv2.inRange(hsv, (MARK_H[0], MARK_S[0], MARK_V_MIN),
                     (MARK_H[1], MARK_S[1], 255))
+    return float(m.sum()) / (255.0 * m.size)
+
+
+def green_ratio(bgr, rect) -> float:
+    """卡片右上角里**绿色标**的像素占比（0~1）。
+
+    作者 2026-11-29：「最左边这个祝福的右上角就有个绿标」——
+    实测 HSV 中位 H=87 S=97 V=248，与黄标（H20 S87 V240）明显不同。
+    """
+    import cv2
+
+    x1, y1, x2, y2 = rect
+    cw, ch = x2 - x1, y2 - y1
+    rx1 = x1 + int(MARK_ROI[0] * cw)
+    ry1 = y1 + int(MARK_ROI[1] * ch)
+    rx2 = rx1 + int(MARK_ROI[2] * cw)
+    ry2 = ry1 + int(MARK_ROI[3] * ch)
+    crop = bgr[max(0, ry1):ry2, max(0, rx1):rx2]
+    if crop.size == 0:
+        return 0.0
+    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+    m = cv2.inRange(hsv, (GREEN_H[0], GREEN_S[0], GREEN_V_MIN),
+                    (GREEN_H[1], GREEN_S[1], 255))
     return float(m.sum()) / (255.0 * m.size)
 
 
@@ -118,13 +156,18 @@ def pick_card(bgr):
     for i, r in enumerate(rects):
         info.append({"idx": i,
                      "mark": round(mark_ratio(bgr, r), 4),
+                     "green": round(green_ratio(bgr, r), 4),
                      "star": star_score(bgr, r)})
-    # ① 黄标（多个黄标时：星级高优先，再取最左）
+    # ① 黄标（图鉴未收集）：多个时星级高优先，再取最左
     marked = [it for it in info if it["mark"] >= MARK_MIN_RATIO]
     if marked:
         marked.sort(key=lambda it: (-it["star"], it["idx"]))
         return marked[0]["idx"], {"rule": "yellow_mark", "detail": info}
-    # ② 绿标：暂无素材（作者 2026-11-28 决定先不做），留占位
+    # ② 绿标（作者 2026-11-29 指出：最左卡右上角那个绿圆标）
+    greens = [it for it in info if it["green"] >= GREEN_MIN_RATIO]
+    if greens:
+        greens.sort(key=lambda it: (-it["star"], it["idx"]))
+        return greens[0]["idx"], {"rule": "green_mark", "detail": info}
     # ③ 无标 ⇒ 取最左（与 M7A 的兜底一致）
     return 0, {"rule": "no_mark_leftmost", "detail": info}
 

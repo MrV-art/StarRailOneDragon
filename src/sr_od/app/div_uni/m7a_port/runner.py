@@ -4033,9 +4033,17 @@ def _handle_choice_page() -> bool:
     #   而 _left_click_at → SetCursorPos 要**原生**坐标 ⇒ 必须 ×_native_scale()。
     _k_sel = _native_scale() or 1.0
     _left_click_at(int(cx * _k_sel), int(cy * _k_sel))
-    time.sleep(0.45)
+    # ★ 2026-11-29 14:1x 实测「选择方程/祝福」交互顺序：
+    #   ① 点卡片 → 卡片亮白边框；② 右下「确认」才从描边变实心白（才可点）；③ 点确认 → 面板关闭。
+    #   所以点完卡要**等选中生效**，别 0.45 秒就点确认（原来就是这里失败）。
+    time.sleep(0.70)
     _left_click_at(int(kx * _k_sel), int(ky * _k_sel))
-    time.sleep(1.4)
+    time.sleep(1.2)
+    # 确认可能需要点两下（第一下只是把按钮激活，实测面板有时没关）
+    if _choice_page_title():
+        log.info("选择页：第一次确认没关 ⇒ 再点一次确认")
+        _left_click_at(int(kx * _k_sel), int(ky * _k_sel))
+        time.sleep(1.0)
     ok = not _choice_page_title()
     _decide("choice_page_result", title=title, card=idx + 1, gone=ok)
     log.info("选择页%s（%s）", "已关闭" if ok else "仍存在", "success" if ok else "blocked")
