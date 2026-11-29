@@ -1337,8 +1337,9 @@ def _observe_for_advance(self) -> dict:
 #: 只放**已实机验证需要**的：
 #:   · 随意门 —— 过门（2/13→3/13、4/13→5/13 实测）
 #:   · 事件   —— 事件交互（超验之镜、剑术练习 实测）
-#: 未验证的一律不进（战利品/药箱/结束/退出/阮•梅/调试台…），要用请先给实测证据。
-F_PRESS_WHITELIST = ("随意门", "事件")
+#:   · 战利品 / 结束 / 退出 —— 拾取与结算/离场（作者 2026-11-29 11:3x 明确列为白名单）
+#: 未列入的一律不进（药箱/阮•梅/造物调试台…），要用请先给实测证据。
+F_PRESS_WHITELIST = ("随意门", "事件", "战利品", "结束", "退出")
 
 
 def _should_press_f(label: str) -> bool:
@@ -2560,9 +2561,9 @@ def _steer_until_f(self, max_seconds: float = 20.0, target=None) -> bool:
                     _strafe_checked("a", 1.0)     # 右侧被挡就试左侧
                 time.sleep(0.3)
                 continue
-            # 2026-11-29 11:1x（作者：没要求点阮梅）：F 必须过标签白名单才按
+            # 2026-11-29 11:2x（作者：白名单制，不用黑名单）：F 只按白名单里的标签，其余一律跳过
             if lab and not _should_press_f(lab):
-                log.info("F 标签=%r 不在白名单 ⇒ 不按，拉黑该候选", lab)
+                log.info("F 标签=%r 不在白名单 ⇒ 跳过（纯白名单制，不维护黑名单）", lab)
                 return False
             log.info("闭环绕向到位：F 提示=%r ⇒ 按 F", lab)
             if _press_f_series(key0):

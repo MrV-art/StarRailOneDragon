@@ -77,8 +77,9 @@ def main() -> int:
 
     # ---------- ①.5 按 F 的标签白名单（事件也必须按，2026-11-28 20:2x 实机） ----------
     # ★ 2026-11-29 11:2x 作者改白名单制：只允许 随意门/事件，其余一律不按
-    for lab, want in (("随意门", True), ("事件", True), ("战利品", False), ("结束", False),
-                      ("阮•梅", False), ("造物调试台", False), ("马桶", False), ("", False)):
+    for lab, want in (("随意门", True), ("事件", True), ("战利品", True), ("结束", True),
+                      ("退出", True), ("药箱", False), ("阮•梅", False),
+                      ("造物调试台", False), ("马桶", False), ("", False)):
         got = R._should_press_f(lab)
         check(got is want, f"_should_press_f({lab!r}) = {got}（期望 {want}）")
 
