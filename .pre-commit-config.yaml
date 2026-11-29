@@ -99,3 +99,11 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      # ⑫ 设计意图保护（L6）：意图必须指到真实存在的闸门；未保护额度只许降
+      #    由来：找门"两等级 + 快速重置"的意图没变成结构约束 ⇒ r99 空转 150 秒
+      - id: intent-gate
+        name: 设计意图保护（意图必须有闸门）
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/intent_gate_test.py
+        language: system
+        pass_filenames: false
+        always_run: true
