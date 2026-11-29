@@ -44,8 +44,11 @@ def test_move_policy_matches_author_rules() -> None:
     #    微调是**阻尼闭环**（作者 2026-11-29：不限次数，像阻尼振荡逼近中心）
     fine = MP.turn_params(MP.TURN_FINE)
     assert fine["dx_ratio"] < MP.turn_params(MP.TURN_SEARCH)["dx_ratio"]
-    assert 0.0 < fine["damping"] < 1.0, "必须有阻尼系数（过冲衰减）"
-    assert fine["tol_px"] > 0 and fine["max_iter"] >= 8, "闭环需要收敛容差与足够迭代"
+    # 微调是 PI 闭环（作者 2026-11-29）：必须有 kp / ki / 积分限幅 / 收敛容差
+    assert fine["kp"] > 0, "PI 控制需要比例系数"
+    assert fine["ki"] > 0, "PI 控制需要积分系数"
+    assert fine["i_clamp_px"] > 0, "必须有积分限幅（防 windup）"
+    assert fine["tol_px"] > 0 and fine["max_iter"] >= 8
 
     # ④ fail-closed：未登记的理由一律不允许
     assert not MP.move_allowed("something_not_registered")

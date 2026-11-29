@@ -98,9 +98,12 @@ TURN_SEARCH = "search"
 
 #: 两级转视角的物理参数（幅度用 `_turn_camera` 的 dx_ratio 表示，0.14≈45°）
 TURN_PARAMS: dict[str, dict] = {
-    # 微调=**阻尼闭环**（作者 2026-11-29：不要限次数，要像阻尼振荡一样逼近中间）
-    TURN_FINE: {"dx_ratio": 0.05, "max_iter": 12, "tol_px": 60, "damping": 0.55,
-                "note": "微调：闭环比例控制 + 过冲衰减（越接近中心步长越小），收敛到 ±60px 内"},
+    # 微调=**PI 闭环**（作者 2026-11-29：用 PI 控制闭环就好）
+    #   e = 门中心 - 画面中心（px）；out = kp*e + ki*∫e
+    #   条件积分（|e|>tol 且未饱和才累积）防 windup；符号翻转时积分减半（抑制超调）
+    TURN_FINE: {"dx_ratio": 0.05, "max_iter": 14, "tol_px": 60,
+                "kp": 0.90, "ki": 0.35, "i_clamp_px": 900.0,
+                "note": "PI 闭环：比例项快速收敛 + 积分项消除稳态偏差；条件积分防 windup"},
     TURN_SEARCH: {"dx_ratio": 0.62, "max_times": 8, "note": "搜索：转一圈（8×45°）"},
 }
 

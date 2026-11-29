@@ -2029,13 +2029,16 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
         return True
     _decide("sweep", phase="end", hit=bool(hit), seconds=max_seconds)
     return hit
+def _turn_to_door(self, box, max_steps: int = 14) -> bool:
+    """把镜头**PI 闭环**地对准门中心（作者 2026-11-29：用 PI 控制闭环就好）。
 
-def _turn_to_door(self, box, max_steps: int = 12) -> bool:
-    """把镜头**阻尼闭环**地对准门中心（作者 2026-11-29：不要限次数，要像阻尼振荡逼近）。
+    e = 门中心 − 画面中心（px）
+    out = kp·e + ki·∫e  → 转 `out / 1920 * 1.1`
 
-    每轮都重新检测门框 → 算偏差 → 按偏差比例转一点，并**过冲就减半步长**，
-    逐步收敛到画面中心 ±``tol_px``。比原来"固定 4 步 + 固定幅度"稳：
-    接近中心时步长自然变小，不会左右来回甩。
+    工程细节：
+      · **条件积分**（只在 |e| > tol 且输出未饱和时累积）⇒ 防积分饱和 windup；
+      · e 符号翻转（越过中心）⇒ 积分减半，抑制超调；
+      · 连续两次 |e| ≤ tol ⇒ 认为已居中（避免临界抖动）。
     """
     from sr_od.app.div_uni.m7a_port import move_policy as MP
 
@@ -2043,26 +2046,38 @@ def _turn_to_door(self, box, max_steps: int = 12) -> bool:
         log.info("转视角被策略拒绝：door_in_view_center/fine")
         return False
     fine = MP.turn_params(MP.TURN_FINE)
-    tol = int(fine.get("tol_px", 60))
-    damping = float(fine.get("damping", 0.55))
+    tol = float(fine.get("tol_px", 60))
+    kp = float(fine.get("kp", 0.9))
+    ki = float(fine.get("ki", 0.35))
+    i_clamp = float(fine.get("i_clamp_px", 900.0))
     frame = _frame_grab()
     center_x = (frame.shape[1] / 2) if frame is not None else 960.0
-    gain = 0.55
+
+    integral = 0.0
     prev_err = None
+    small_rounds = 0
     for _ in range(max_steps):
         if not box:
             return False
         cx = (box[0][0] + box[1][0]) / 2.0
         err = cx - center_x
         if abs(err) <= tol:
-            log.info("门已居中（偏差 %.0f px ≤ %d）", err, tol)
-            return True
-        # 过冲（符号翻转）⇒ 阻尼减半步长，避免左右来回甩
-        if prev_err is not None and err * prev_err < 0:
-            gain *= damping
-            log.info("过冲 ⇒ 步长衰减到 %.2f", gain)
+            small_rounds += 1
+            if small_rounds >= 2:
+                log.info("门已居中（偏差 %.0f px ≤ %.0f，PI 收敛）", err, tol)
+                return True
+            # 已进入死区：不再积分，只做微小修正
+            integral *= 0.5
+        else:
+            small_rounds = 0
+            if prev_err is not None and err * prev_err < 0:
+                integral *= 0.5          # 超调 ⇒ 积分衰减
+            out_raw = kp * err + ki * integral
+            if abs(out_raw) < 1.1 * 1920 * 0.45:   # 未饱和才积分（条件积分）
+                integral = max(-i_clamp, min(i_clamp, integral + err))
         prev_err = err
-        dx = (err / 1920.0) * 1.1 * gain
+        out = kp * err + ki * integral
+        dx = (out / 1920.0) * 1.1
         dx = max(-0.45, min(0.45, dx))
         if abs(dx) < 0.02:
             dx = 0.02 if dx >= 0 else -0.02
