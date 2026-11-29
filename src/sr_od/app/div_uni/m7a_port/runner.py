@@ -2848,51 +2848,44 @@ Z_TEMPLATE = "./assets/asud/imgs/divergent/z.jpg"
 
 
 def _check_divergent_z() -> bool:
-    """（新版）查**顶部、敌人名牌左侧**的「Z」提示。
+    """顶部「Z」提示是否出现（= 前方有可攻击目标）。
 
-    ★ 2026-11-29 11:5x 作者纠正：
-        「Z 图标是在屏幕顶部，名牌的左边；Z 和名牌是一体的，
-          有的区域敌人离得比较远，不会显示名牌，也就不会有 Z」
-      旧实现查的是**底部中央**（`Z_CENTER`/`Z_WINDOW`）⇒ 今天所有 `Z=False` 都是这个原因。
-      新判据：先找顶部名牌文字「等级N」，再在它左边一小块找 Z 模板；
-              名牌文字都没有 ⇒ 直接 False（远处不显示）。
+    ★ 2026-11-29 12:1x 修 r65 实测的**误报**（日志出现 Z=True 但 名牌=False）：
+        旧实现只要顶部 OCR 到「等级N」就返回 True ⇒ 任何带等级的文字（状态面板/残留）都算命中。
+        新判据：① 顶部必须有「等级N」（名牌存在）**且**
+                ② 名牌文字**左边** 120px 内有 Z 模板命中（作者：Z 在名牌左边，两者一体）。
+        Z 模板用全宽匹配会误命中 UI，所以只在名牌左侧那一小块找。
     """
+    import re as _re
+
     from sr_od.app.div_uni.m7a_compat import auto
 
     try:
         auto.take_screenshot()
-        top = (0.0, 0.0, 1.0, 0.22)
-        txt = auto.get_single_line_text(crop=top, max_retries=1) or ""
+        auto.perform_ocr()
     except Exception:                        # noqa: BLE001
         return False
-    import re as _re
-
-    if not _re.search(r"等级\s*\d+|Lv\.?\s*\d+", txt):
-        return False                          # 名牌都没有 ⇒ 也不会有 Z
-    # 名牌在顶部 ⇒ 在顶部区域用 Z 模板再确认一次（区域放大到整条顶栏）
-    try:
-        return bool(auto.find_element(Z_TEMPLATE, "image", Z_THRESHOLD,
-                                      crop=(0.0, 0.0, 1.0, 0.22)))
-    except Exception:                        # noqa: BLE001
-        return True                           # 名牌在就算有目标
-    """查屏幕**底部中央**的「Z」提示（= 前方有可攻击/可交互目标）。
-
-    ★ 2026-11-28 15:5x 由 M7A 源码 diver.py:1126 标定：
-      它判定"可以开战"**不看怪物**，只看这个 20x24 的小模板。
-      我们之前查的是顶部敌人名牌（enemy.png）——位置完全错了。
-    """
-    from sr_od.app.div_uni.m7a_compat import auto
-
-    cx, cy = Z_CENTER
-    half_w, half_h = Z_WINDOW[0] / 2, Z_WINDOW[1] / 2
-    crop = (max(0.0, cx - half_w), max(0.0, cy - half_h),
-            min(1.0, Z_WINDOW[0]), min(1.0, Z_WINDOW[1]))
-    try:
-        hit = auto.find_element(Z_TEMPLATE, "image", Z_THRESHOLD, crop=crop)
-    except Exception:                        # noqa: BLE001
-        return False
-    return bool(hit)
-
+    pat = _re.compile(r"等级\s*\d+|Lv\.?\s*\d+")
+    for b, (txt, _sc) in (auto.ocr_result or []):
+        if not pat.search(txt or ""):
+            continue
+        try:
+            tl, br = auto.calculate_text_position(b, False)
+        except Exception:                    # noqa: BLE001
+            continue
+        if tl[1] > 0.22 * 1080:              # 只在顶部 22% 内算名牌
+            continue
+        # 名牌左侧一块：x 从 tl[0]-120 到 tl[0]，同高度
+        x0 = max(0, tl[0] - 120)
+        crop = (x0 / 1920.0, max(0.0, (tl[1] - 10) / 1080.0),
+                120 / 1920.0, 40 / 1080.0)
+        try:
+            if auto.find_element(Z_TEMPLATE, "image", Z_THRESHOLD, crop=crop):
+                log.info("Z 命中：名牌左侧 (%d,%d) 附近", tl[0], tl[1])
+                return True
+        except Exception:                    # noqa: BLE001
+            continue
+    return False
 
 #: 进新区域是否先"战术退出"归位（M7A 的做法；关掉只影响效率，不影响正确性）
 ORIENT_ON_AREA_ENTRY = True
