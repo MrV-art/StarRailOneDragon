@@ -417,8 +417,9 @@ def _native_scale() -> float:
             return NATIVE_SCALE
     except Exception as exc:                        # noqa: BLE001
         log.debug('_native_scale 忽略异常', exc)
-    NATIVE_SCALE = 1.0
-    return NATIVE_SCALE
+    # 2026-11-29 12:3x 审查发现4：**失败不缓存**。原来把 1.0 永久写进 NATIVE_SCALE，
+    #   之后所有原生点击静默按 1080 坐标落点（4K 下全部点偏一半）。
+    return 1.0
 
 
 def _px(frame, v1080: float, default: float = 1.0) -> int:
@@ -1252,6 +1253,8 @@ def _press_f_series(key0=None) -> bool:
             log.info("按 F 后阶段推进：%r → %r", key0, _stage_text())
             _decide("press_f", phase="result", label=_label, outcome="stage_changed")
             return True
+        if k is not None:
+            none_streak = 0                  # 2026-11-29 12:3x 审查发现7：必须归零，否则"累计2次"被当"连续2次"
         if k is None:
             none_streak += 1
             # ★ 2026-11-25 19:0x：**别一消失就报成功** —— 面板弹出也会让阶段行消失，
@@ -2506,7 +2509,7 @@ def _world_text_blocks(clean: bool = False, bgr=None) -> list[tuple[int, int]]:
             return []
         bgr = cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
 
-    h = min(TEXT_BLOCK_ROWS_FALLBACK, bgr.shape[0])
+    h = min(TEXT_BLOCK_ROWS_1080, bgr.shape[0])   # 2026-11-29 12:3x 审查发现10：统一用 M7A 原值 497
     scr = bgr[:h]
     mask = np.zeros((h, scr.shape[1]), dtype=np.uint8)
     mask_zero = np.zeros((h, scr.shape[1]), dtype=np.uint8)
@@ -2815,9 +2818,10 @@ def _ours_advance_after_battle(self, before: str, max_wait: float = 20.0) -> boo
     #   3 个位置×8 方向都找不到；而这类区域的门通常在走廊尽头 ⇒ 先沿当前朝向前压 20 秒。
     if advanced():
         return True
-    log.info("搜门前先沿当前朝向连续前进 + 轮询 F（20 秒）")
-    if _walk_until_f_or_stage(self, max_seconds=20.0):
-        return True
+    # 2026-11-29 12:3x 审查发现6：这段"20 秒盲走找门"就是作者要求去掉的兜底，
+    #   原来只是把上一处调用点改成 `and False`，这里原样还在 ⇒ 一并删除，交给上层判定。
+    log.info("没找到门 ⇒ 不再盲走兜底（WALK_F_BLIND_FALLBACK=False），上报上层")
+    _decide("find_door", result="no_candidate")
     if advanced():
         log.info("前压后阶段已变：%r → %r", before, _stage_text())
         return True
@@ -3118,8 +3122,9 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
                     except Exception as exc:                    # noqa: BLE001
                         log.debug('_battle_engage_by_z 忽略异常', exc)
                     time.sleep(0.45)
-                    _d_now = _sig_diff(_sig_before, _screen_sig())
-                    if _d_now > 0.3 and _enemy_info_open():
+                    # 2026-11-29 12:3x 审查发现2：走路本身让整屏差 4.31 ⇒ 这个像素门恒真、
+                    #   等同于没有节流、还白付一次 _screen_sig。直接用语义判据。
+                    if _enemy_info_open():
                         log.info("走位中按 Z 弹出「敌方信息」⇒ 确认有敌人，停止周期按")
                         _decide("z_periodic", round=round_i + 1, hit=True)
                         saw_z = True
@@ -3804,9 +3809,12 @@ def _handle_choice_page() -> bool:
             log.debug('_handle_choice_page 忽略异常', exc)
     cx, cy = CH.card_point(frame, idx)
     kx, ky = CH.confirm_point(frame)
-    _left_click_at(cx, cy)
+    # 2026-11-29 12:3x 审查发现1：card_point/confirm_point 返回**1920 标准帧**坐标，
+    #   而 _left_click_at → SetCursorPos 要**原生**坐标 ⇒ 必须 ×_native_scale()。
+    _k_sel = _native_scale() or 1.0
+    _left_click_at(int(cx * _k_sel), int(cy * _k_sel))
     time.sleep(0.45)
-    _left_click_at(kx, ky)
+    _left_click_at(int(kx * _k_sel), int(ky * _k_sel))
     time.sleep(1.4)
     ok = not _choice_page_title()
     _decide("choice_page_result", title=title, card=idx + 1, gone=ok)
@@ -4299,10 +4307,8 @@ def _click_confirm_icon(margin: float = 0.85) -> bool:
     cy = y0 + loc[1] + t.shape[0] // 2
     log.info("确定图标命中（%.3f）⇒ 点击 (%d, %d)", mx, cx, cy)
     _decide("event_confirm_icon", score=round(float(mx), 3))
-    try:
-        auto.click(cx, cy) if hasattr(auto, "click") else None
-    except Exception as exc:                        # noqa: BLE001
-        log.debug('_click_confirm_icon 忽略异常', exc)
+    # 2026-11-29 12:3x 审查发现1：auto 无 click 方法 ⇒ 原本恒 no-op，已删；
+    #   这里统一走 _left_click_at（SendInput，原生坐标）。
     try:
         _left_click_at(cx, cy)
     except Exception as exc:                        # noqa: BLE001
