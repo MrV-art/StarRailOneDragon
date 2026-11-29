@@ -3669,7 +3669,21 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS) -> bool:
                 _decide("exit_door_reject", width=_w, min_width=_min_w)
                 box = None
             else:
-                log.info("清场找门：转 %d 步看到门（宽 %d px）", i, _w)
+                # 审查修正①（2026-11-29 19:3x）：眼睛命中后再用**整门模板确认一次**
+                #   （只做 1 次，约 0.7s；不能每步都做，144 步会跑到 100 秒）。
+                #   两者中心差 < 0.5 个门宽 ⇒ 认为是同一扇门；模板没命中就只做记录、不否决
+                #   （远距离/斜视时模板会退化，眼睛更可靠）。
+                _tbox, _tsc, _tname = _find_door_by_templates(bgr=_frame)
+                if _tbox is not None:
+                    _ecx = (box[0][0] + box[1][0]) / 2.0
+                    _etcx = (_tbox[0][0] + _tbox[1][0]) / 2.0
+                    _agree = abs(_ecx - _etcx) < 0.5 * _w
+                    _decide("door_confirm", tpl=_tname, score=round(_tsc, 3), agree=_agree)
+                    if _agree:
+                        box = _tbox          # 用模板框（边界更准）
+                        _w = box[1][0] - box[0][0]
+                log.info("清场找门：转 %d 步看到门（宽 %d px，模板确认=%s）",
+                         i, _w, _tname if _tbox is not None else "无")
                 _decide("exit_door_strict", phase="door_seen", turn=i)
                 break
         if _press_if_door_label():
@@ -3694,13 +3708,36 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS) -> bool:
             # 未收敛：重抓门框再试一次（检测抖动很常见）
             box = _frame_door_box() or box
         try:
-            if _walk_f_gated(8.0, key0) == "f_pressed":
+            _walk_res = _walk_f_gated(8.0, key0)
+            if _walk_res == "f_pressed":
                 return True
+            if _walk_res == "enemy_seen":
+                # 审查修正②（2026-11-29 19:3x）：路上出现敌人名牌 ⇒ **交回上层开怪**
+                #   （作者规则：所有怪必打）。原来会继续往下走并重置，把找到的门也丢了。
+                log.info("清场找门：走向门途中看到敌人 ⇒ 交回上层开怪（不重置）")
+                _decide("exit_door_strict", phase="enemy_on_the_way")
+                return False
         except Exception as exc:             # noqa: BLE001
             log.warning("清场找门：走向门异常 %s: %s", type(exc).__name__, exc)
         # 走一段后再试一次按 F（可能贴得还不够）
         if _press_if_door_label():
             return True
+        # 审查修正③（2026-11-29 19:3x）：**找到门但没过去** ⇒ 再试一轮居中+走，
+        #   而不是直接重置（重置要 25 秒，而门就在眼前）。两轮都不行才落到重置。
+        for _retry in range(2):
+            _b = _frame_door_box()
+            if _b is None:
+                break
+            try:
+                _turn_to_door(_b)
+            except Exception:                # noqa: BLE001
+                pass
+            if _walk_f_gated(6.0, key0) == "f_pressed":
+                return True
+            if _press_if_door_label():
+                return True
+        log.info("清场找门：找到门但两轮都没过去 ⇒ 才重置")
+        _decide("exit_door_strict", phase="door_found_not_passed")
 
     # ③ 转完一圈（或走到也失败）仍没门 ⇒ 重置位置，重进后门在前方
     log.info("清场找门：一圈没找到「睁眼的门」⇒ 重置位置（重进后门在前方）")
