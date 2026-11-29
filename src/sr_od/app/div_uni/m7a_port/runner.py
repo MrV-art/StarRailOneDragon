@@ -3831,6 +3831,32 @@ def _door_box_plausible(box) -> bool:
 
 
 
+
+def _sendinput_click(x: int, y: int) -> bool:
+    """用 **SendInput 前台点击**（不是控制器后台消息）点一下。
+
+    ★ 2026-11-29 11:0x 实测（wincu 三次实验）：
+        · 控制器 click  → **不选中**（能 hover 但不能点选）
+        · wincu SendInput → **立刻选中**，并弹出「确定」
+      这与 AGENTS.md 的判据一致：能截图、点不动 ⇒ 输入通路问题。
+    """
+    try:
+        import ctypes
+        import time as _t
+
+        ctypes.windll.user32.SetCursorPos(int(x), int(y))
+        _t.sleep(0.12)
+        MOUSEEVENTF_LEFTDOWN = 0x0002
+        MOUSEEVENTF_LEFTUP = 0x0004
+        ctypes.windll.user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+        _t.sleep(0.05)
+        ctypes.windll.user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+        return True
+    except Exception as exc:                 # noqa: BLE001
+        log.warning("SendInput 点击失败：%s", exc)
+        return False
+
+
 def _click_first_event_option() -> bool:
     """事件页是**选项页**时，点第一个选项。
 
@@ -3874,13 +3900,20 @@ def _click_first_event_option() -> bool:
     y = int(round(y * _k))
     log.info("选项页：点第一个选项 @(%d, %d)  %r（坐标×%.2f）", x, y, txt, _k)
     _decide("event_option", x=x, y=y, text=txt)
-    try:
-        _left_click_at(x, y)
-    except Exception:                        # noqa: BLE001
+    # ★ 2026-11-29 11:0x：控制器点击**选不中**（实测只能 hover），必须走 SendInput。
+    ok = _sendinput_click(x, y)
+    if not ok:
         try:
-            auto.click(x, y)
+            _left_click_at(x, y)
         except Exception:                    # noqa: BLE001
             return False
+    # 选中后卡片右下会弹「确定」（实测 4K 约 (3417, 988)）；点它完成选择
+    time.sleep(0.7)
+    fx, fy = int(x + 289 * _k), int(y + 96 * _k)
+    log.info("选项已选中 ⇒ 点「确定」@(%d, %d)", fx, fy)
+    _decide("event_confirm_click", x=fx, y=fy)
+    _sendinput_click(fx, fy)
+    time.sleep(0.8)
     return True
 
 
