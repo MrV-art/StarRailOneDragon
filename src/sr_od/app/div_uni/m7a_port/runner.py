@@ -1431,7 +1431,12 @@ def _parse_stage(txt: str):
     if not any(k in station for k in STATION_KEYWORDS):
         # 残读（如「战」「首领」掉字）或新区域：一律视为无效读，不参与"是否推进"的判断
         return None
-    return (cur, total, plane, station)
+    # ★ 2026-11-29 20:2x（r96 假过区根因）：**位面字归一化成 "?"**。
+    #   `_stage_key()` 被大量 `!= key0` 用来判"是否过区"，而 OCR 会把「第二位面」
+    #   读成「第工位面/第丁位面」⇒ 同一状态下 key 不同 ⇒ 误判"已过区"
+    #   （r96：直线走 12 秒什么都没变，却报"已过区"，然后空转到 125 秒 LOOP_ERROR）。
+    #   位面本来就不参与进度判断（_progress_key 也丢弃它），界面显示仍用 _stage_text 原文。
+    return (cur, total, "?", station)
 
 
 def _progress_key(key=None):
@@ -2161,9 +2166,9 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
 
     log.info("连续前进 %.0f 秒，其间轮询 F 提示（不依赖门框）", max_seconds)
     _decide("sweep", phase="start", max_seconds=max_seconds)
-    auto.press_key_down("w")
+    _send_key_raw("w", up=False)
     if sprint:
-        auto.press_key_down("shift")
+        _send_key_raw("shift", up=False)
     hit = False
     # ★ 2026-11-25 19:4x 实机：扫场 3 方向×20 秒后，同一扇门的屏幕签名 (766,604,830) 反复出现
     #   ⇒ 角色其实是**顶着栏杆/花坛原地走**。这里补一段"受阻检测 + 转向换路"。
@@ -2191,36 +2196,36 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
                         #   侧移左右各一次都无效才转向。
                         if _sweep_blocked == 3:
                             log.info("连续受阻 ⇒ 先向右侧移 1.4 秒（沿障碍滑行）")
-                            auto.press_key_up("w")
+                            _send_key_raw("w", up=True)
                             if sprint:
-                                auto.press_key_up("shift")
+                                _send_key_raw("shift", up=True)
                             if not _strafe_checked("d", 1.4):
                                 log.info("右侧滑行无效（画面没平移）⇒ 下一轮改左侧")
-                            auto.press_key_down("w")
+                            _send_key_raw("w", up=False)
                             if sprint:
-                                auto.press_key_down("shift")
+                                _send_key_raw("shift", up=False)
                         elif _sweep_blocked == 4:
                             log.info("仍受阻 ⇒ 向左侧移 1.4 秒")
-                            auto.press_key_up("w")
+                            _send_key_raw("w", up=True)
                             if sprint:
-                                auto.press_key_up("shift")
+                                _send_key_raw("shift", up=True)
                             if not _strafe_checked("a", 1.4):
                                 log.info("左侧滑行也无效（画面没平移）⇒ 交给转向")
-                            auto.press_key_down("w")
+                            _send_key_raw("w", up=False)
                             if sprint:
-                                auto.press_key_down("shift")
+                                _send_key_raw("shift", up=False)
                         else:
                             _ang = 0.24 if _sweep_blocked == 5 else (0.48 if _sweep_blocked == 6 else 0.75)
                             log.info("侧移无效（第 %d 次）⇒ 松开 W 转向约 %.0f°",
                                      _sweep_blocked, _ang / 0.24 * 35)
-                            auto.press_key_up("w")
+                            _send_key_raw("w", up=True)
                             if sprint:
-                                auto.press_key_up("shift")
+                                _send_key_raw("shift", up=True)
                             _turn_ctx("door_in_view_center", "fine", _ang)
                             time.sleep(0.3)
-                            auto.press_key_down("w")
+                            _send_key_raw("w", up=False)
                             if sprint:
-                                auto.press_key_down("shift")
+                                _send_key_raw("shift", up=False)
                         _sweep_blocked_total = locals().get("_sweep_blocked_total", 0) + 1
                         if _sweep_blocked_total >= 9:
                             log.warning("连续受阻 %d 次 ⇒ 放弃本段扫场（交给上层换策略）",
@@ -2253,9 +2258,9 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
                         log.info("F 提示来自「%s」（加权奇物台座）⇒ 不按，继续找事件/出口", _lab)
                         time.sleep(1.0)
                         continue
-                    auto.press_key_up("w")
+                    _send_key_raw("w", up=True)
                     if sprint:
-                        auto.press_key_up("shift")
+                        _send_key_raw("shift", up=True)
                     log.info("F 提示稳定出现 ⇒ 按一次 F")
                     if _press_f_series(key0):
                         for _b in (getattr(self, "detect_events", lambda: [])() or []):
@@ -2263,17 +2268,17 @@ def _walk_until_f_or_stage(self, max_seconds: float = 20.0, sprint: bool = True)
                         return True
                     log.info("按 F 未生效 ⇒ 冷却 4 秒（避免高频误操作）")
                     time.sleep(4.0)
-                    auto.press_key_down("w")
+                    _send_key_raw("w", up=False)
                     if sprint:
-                        auto.press_key_down("shift")
+                        _send_key_raw("shift", up=False)
                     continue
             if advanced():
                 hit = True
                 return True
     finally:
-        auto.press_key_up("w")
+        _send_key_raw("w", up=True)
         if sprint:
-            auto.press_key_up("shift")
+            _send_key_raw("shift", up=True)
     if advanced():
         return True
     _decide("sweep", phase="end", hit=bool(hit), seconds=max_seconds)
