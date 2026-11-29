@@ -2228,7 +2228,7 @@ def _frame_door_box():
     box = _find_door_by_eyes(bgr=frame)
     return box
 
-def _rotate_feature_to_center(getter, tol_ratio: float = 0.02, max_iters: int = 40,
+def _rotate_feature_to_center(getter, tol_ratio: float = 0.02, max_iters: int = 12,
                               settle: float = 0.06, label: str = "feature", box0=None):
     """**角度闭环**：把某个画面特征转到屏幕中心（P3，BetterGI 的分级增益做法）。
 
@@ -3503,7 +3503,12 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS) -> bool:
             #     现在：假门 ⇒ box=None **继续转**，只有真门才 break。
             # 相对判据：门宽应 ≥ 2.0 倍眼径（两眼皮距就有 1.0~2.6 倍，门比那更宽）
             _too_narrow = (_ed > 0 and _w < 2.0 * _ed) or (_w < _min_w)
-            if _too_narrow:
+            if not _door_box_plausible(box, _frame.shape[1], _frame.shape[0]):
+                log.info("清场找门：第 %d 步框位置不合理（贴边/HUD区）⇒ 继续扫", i)
+                _decide("exit_door_reject", reason="implausible_roi",
+                        box=[list(box[0]), list(box[1])])
+                box = None
+            elif _too_narrow:
                 log.info("清场找门：第 %d 步疑似假门（宽 %d px < %d）⇒ 继续扫", i, _w, _min_w)
                 _decide("exit_door_reject", width=_w, min_width=_min_w)
                 box = None
