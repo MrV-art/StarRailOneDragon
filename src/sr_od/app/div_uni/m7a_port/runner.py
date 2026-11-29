@@ -5848,17 +5848,23 @@ def _interact_event(self, box, key0=None) -> bool:
     cx = (box[0][0] + box[1][0]) / 2.0
     log.info("互动事件：候选 cx=%.0f ⇒ FINE 居中", cx)
     try:
-        _turn_to_door(box, max_steps=3)
+        _ok_center = _turn_to_door(box, max_steps=3)
+        log.info("互动事件[1]：FINE 居中 → %s", "已居中" if _ok_center else "未收敛")
     except Exception as exc:                     # noqa: BLE001
-        log.warning("互动事件：居中异常 %s", type(exc).__name__)
+        log.warning("互动事件[1]：居中异常 %s", type(exc).__name__)
 
     # 走近（复用既有 approach_door 通道：F 提示为唯一闸门）
     try:
-        if not _approach_door_until_f(18.0) == "f_pressed":
+        log.info("互动事件[2]：开始走近（≤18s，按 W 并轮询 F）")
+        _walk_res = _approach_door_until_f(18.0)
+        log.info("互动事件[2]：走近结果 = %r", _walk_res)
+        if _walk_res != "f_pressed":
             # 走近没出现 F ⇒ 再按一次 F 兜底（可能已贴身但提示区域没读到）
+            log.info("互动事件[3]：走近没出现 F ⇒ 试按一次 F（会过白名单）")
             if not _press_f_series(key0):
-                log.info("互动事件：走近后没有 F 提示 ⇒ 该候选跳过")
+                log.info("互动事件[3]：按 F 未通过/未生效 ⇒ 该候选跳过")
                 return False
+            log.info("互动事件[3]：按 F 已生效 ⇒ 进入对话")
     except Exception as exc:                     # noqa: BLE001
         log.warning("互动事件：走近异常 %s: %s", type(exc).__name__, exc)
         return False
@@ -5889,6 +5895,7 @@ def _interact_event(self, box, key0=None) -> bool:
         if not picked:
             # 三角箭头 ▶▶▶：直接点画面右下偏中（对话推进区）
             _send_click_norm(0.72, 0.80)
+            log.info("互动事件[4]：第 %d 步没找到选项 ⇒ 点▶▶▶推进 (0.72,0.80)", step)
         time.sleep(0.6)
         if time.monotonic() - t0 > _EV_DIALOG_SECONDS:
             break
