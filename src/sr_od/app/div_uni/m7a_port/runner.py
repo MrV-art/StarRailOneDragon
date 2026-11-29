@@ -1365,6 +1365,20 @@ def _parse_stage(txt: str):
     return (cur, total, plane, station)
 
 
+def _progress_key(key=None):
+    """**过区判定专用**键：只保留「进度 + 区域类型」，**丢弃位面**。
+
+    ★ 2026-11-29 17:0x（r83 实录）：日志出现
+        `battle 环第 2 轮 approach ⇒ 阶段推进成功（('9','13','一','首领') → ('9','13','二','首领')）`
+      可实际进度还是 9/13 —— 位面那一个字 OCR 在「一/二」之间抖动，被当成了"过区成功"。
+      这种假成功比失败更危险：它让状态机以为已经过区。
+    """
+    k = key if key is not None else _stage_key()
+    if not k:
+        return None
+    return (k[0], k[1], k[3] if len(k) > 3 else "")
+
+
 def _stage_key():
     """阶段行 → (序号, 总数, 位面, 区域)（每次都重新 OCR，供外部调用）。"""
     return _parse_stage(_stage_text())
@@ -1772,7 +1786,10 @@ def _advance_stage_loop(self, max_seconds: float = 150.0, tag: str = "advance") 
         blocked = blocked + 1 if moved is False else 0
 
         k2 = _stage_key()
-        changed = k0 is not None and k2 != k0
+        # ★ 2026-11-29 17:1x：**过区判定不能用原始阶段键** —— 位面那一个字 OCR 在
+        #   「一/二」之间抖动（r83 实录 9/13 一→二 被当成过区成功）。用 _progress_key。
+        changed = (_progress_key(k0) is not None
+                   and _progress_key(k2) != _progress_key(k0))
         _receipt({"kind": tag, "round": rounds, "stage": k,
                   "door_w": obs["door_w"], "f": obs["f"], "label": obs["label"]},
                  action, {"stage_after": k2, "moved": moved},
