@@ -32,7 +32,14 @@ repos:
         language: system
         pass_filenames: false
 
-      # ④ pytest 套件：敌人识别回归 / 热循环吞吐 / 推进策略 / 冒烟
+      # ④ 闸门自测（变异测试替代品）：故意改坏代码，验证每道闸门真会红
+      - id: gate-selftest
+        name: 闸门自测（变异）
+        entry: .venv/Scripts/python.exe tools/dbg/gate_selftest.py
+        language: system
+        pass_filenames: false
+
+      # ⑤ pytest 套件：敌人识别回归 / 热循环吞吐 / 推进策略 / 冒烟
       - id: pytest-gates
         name: pytest（质量闸门全套）
         entry: S:/_PROGRAM_Python/python.exe -m pytest tests -q

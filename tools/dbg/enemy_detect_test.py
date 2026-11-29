@@ -48,7 +48,19 @@ def main() -> int:
         print("  X fixture 缺失")
         return 1
     # ① 先测**实时模板路径**（≈5-10ms，真机每 0.1~0.2 秒都跑这个）
-    from sr_od.app.div_uni.m7a_port import runner as R
+    #    DU_RUNNER_PATH 可指向"被故意改坏"的 runner 副本（闸门自测/变异测试用）
+    import os
+
+    override = os.environ.get("DU_RUNNER_PATH")
+    if override:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("runner_override", override)
+        R = importlib.util.module_from_spec(spec)
+        sys.modules["runner_override"] = R
+        spec.loader.exec_module(R)
+    else:
+        from sr_od.app.div_uni.m7a_port import runner as R
 
     for f in pos + neg:
         want = f.parent.name == "positive"

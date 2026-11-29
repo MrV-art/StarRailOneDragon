@@ -96,6 +96,7 @@ def main() -> int:
     ok &= _run([py, str(ROOT / "tools" / "dbg" / "latency_lint.py")])
     ok &= _run([py, str(ROOT / "tools" / "dbg" / "stage_order_test.py")])
     ok &= _run([py, str(ROOT / "tools" / "dbg" / "advance_loop_test.py")])
+    ok &= _run([py, str(ROOT / "tools" / "dbg" / "gate_selftest.py")])
     ok &= _run([py, str(ROOT / "tools" / "dbg" / "hot_loop_test.py")])
     ok &= _run([py, str(ROOT / "tools" / "dbg" / "enemy_detect_test.py")])
     print("[4/4] 回归：loop_smoke")

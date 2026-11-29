@@ -23,6 +23,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 TARGET = ROOT / "src" / "sr_od" / "app" / "div_uni" / "m7a_port" / "runner.py"
+if len(sys.argv) > 1:                      # 允许指定待检查文件（闸门自测用）
+    TARGET = Path(sys.argv[1])
 FUNC = "_our_battle_stage"
 BEFORE = "_battle_engage_by_z"      # 必须先发生的
 AFTER = "_walk_f_gated"             # 必须在它之后才允许

@@ -27,6 +27,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 TARGET = ROOT / "src" / "sr_od" / "app" / "div_uni" / "m7a_port" / "runner.py"
+if len(sys.argv) > 1:                      # 允许指定待检查文件（闸门自测用）
+    TARGET = Path(sys.argv[1])
 
 #: 已知昂贵（实测量级）：放进热循环必然把采样率打到 1 次/秒以下
 COSTLY = {
