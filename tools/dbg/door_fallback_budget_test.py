@@ -16,6 +16,8 @@ r99 的教训：一圈没有之后还去「逐扇排除候选门 → 盲走 → 
 
 from __future__ import annotations
 
+import re as _re
+
 import ast
 import re
 import sys
@@ -63,6 +65,46 @@ def _check_truthiness() -> list[str]:
     return out
 
 
+def _check_event_enum() -> list[str]:
+    """R7：事件枚举/互动必须符合 I11 规格（作者 2026-11-29 定稿）。
+
+    · 事件区必须调用 `_enumerate_events()`（完整枚举，不许退回单帧 3 轮循环）；
+    · `_interact_event` 必须有"回到区域"完成判据（`_back_to_area`）；
+    · 对话/枚举必须有上限（`_EV_DIALOG_STEPS` / `_EV_PROBE_MAX`），不许 while True；
+    · 枚举只许 FINE 微调补帧，不许 SEARCH 转大圈 / 扫场。
+    """
+    src = (ROOT / "src" / "sr_od" / "app" / "div_uni" / "m7a_port" / "runner.py").read_text(encoding="utf-8")
+    out: list[str] = []
+    ev = _re.search(r"(?ms)^def _our_event_stage\(.*?(?=^def )", src)
+    if not ev:
+        return ["找不到 _our_event_stage"]
+    body = ev.group(0)
+    if "_enumerate_events(" not in body:
+        out.append("事件区没有调用 _enumerate_events()（I11 要求完整枚举）")
+    for banned in FORBIDDEN:
+        if banned + "(" in body:
+            out.append(f"事件区仍调用 {banned}()（I11 要求统一过门链）")
+    it = _re.search(r"(?ms)^def _interact_event\(.*?(?=^def )", src)
+    if not it:
+        out.append("找不到 _interact_event()")
+    else:
+        ib = it.group(0)
+        if "_back_to_area(" not in ib:
+            out.append("_interact_event 没有『回到区域』判据 _back_to_area()")
+        if "_EV_DIALOG_STEPS" not in ib and "_EV_DIALOG_SECONDS" not in ib:
+            out.append("_interact_event 没有对话步数/时间上限")
+        if "while True" in ib:
+            out.append("_interact_event 里出现 while True（禁止开放式循环）")
+    en = _re.search(r"(?ms)^def _enumerate_events\(.*?(?=^def )", src)
+    if en:
+        eb = en.group(0)
+        if "_EV_PROBE_MAX" not in eb:
+            out.append("_enumerate_events 没有补帧上限 _EV_PROBE_MAX")
+        if '"search"' in eb:
+            out.append("_enumerate_events 用了 SEARCH（枚举只许 FINE 微调）")
+    return out
+
+
 def main() -> int:
     tree = ast.parse(TARGET.read_text(encoding="utf-8"))
     src = TARGET.read_text(encoding="utf-8")
@@ -75,6 +117,7 @@ def main() -> int:
     bad: list[str] = []
     bad.extend(_check_event_area())
     bad.extend(_check_truthiness())
+    bad.extend(_check_event_enum())
 
     # R1 禁止的兜底
     for name in sorted(FORBIDDEN):

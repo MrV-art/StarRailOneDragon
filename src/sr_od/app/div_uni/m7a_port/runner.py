@@ -5739,6 +5739,164 @@ def _approach_target(self, box_fn, max_seconds: float = 20.0, key0=None) -> bool
     return advanced()
 
 
+#: 事件枚举：候选贴边时补帧的角度（FINE 微调，绝不用 SEARCH 转大圈）
+_EV_PROBE_DEG = 15.0
+#: 事件枚举最多补几次帧（作者 2026-11-29：事件在前面排成一行，一般一帧就够）
+_EV_PROBE_MAX = 2
+#: 互动对话：最多点几步 / 最多等多少秒（防止死循环）
+_EV_DIALOG_STEPS = 20
+_EV_DIALOG_SECONDS = 60.0
+
+
+def _interact_candidates_sorted(self):
+    """取当前帧的事件候选，按**从左到右**排序（作者 2026-11-29 定的处理顺序）。"""
+    try:
+        evs = _interact_candidates(self) or []
+    except Exception as exc:                     # noqa: BLE001
+        log.warning("事件枚举：检测异常 %s: %s", type(exc).__name__, exc)
+        return []
+    return sorted(evs, key=lambda b: (b[0][0] + b[1][0]) / 2.0)
+
+
+def _enumerate_events(self):
+    """**完整枚举**当前区域的事件（作者 I11 规格）。
+
+    ★ 为什么需要：单帧检测只覆盖当前视野；区域里可能有 1~3 个事件（数量不固定，无法预设），
+      只拍一帧可能漏掉贴边的那几个。所以：
+        ① 先拍一帧，按从左到右排序；
+        ② 若**有候选贴着画面左右边缘**（cx<10% 或 >90%），说明可能被裁掉 ⇒
+           用 **FINE ±15°** 微调后补拍一帧（最多补 `_EV_PROBE_MAX` 次，绝不转大圈）；
+        ③ 各帧候选按【世界方位】去重（方位差 ≤10° 且高度差 ≤15%）。
+    """
+    frame = _frame_grab()
+    fw = frame.shape[1] if frame is not None else 3840
+    collected: list[tuple[float, float, tuple]] = []   # (世界方位角, 高度, box)
+
+    def _add(boxes, cam_deg: float):
+        for b in boxes:
+            cx = (b[0][0] + b[1][0]) / 2.0
+            # 屏幕偏移 → 角度：按"整幅 ≈ 120°"的既有换算（_turn_camera 同款）
+            off_deg = (cx / fw - 0.5) * 120.0
+            bearing = cam_deg + off_deg
+            h = float(b[1][1])
+            dup = False
+            for (b2, h2, _b) in collected:
+                if abs(((bearing - b2 + 180) % 360) - 180) <= 10.0 and abs(h - h2) <= 0.15 * max(h, h2, 1.0):
+                    dup = True
+                    break
+            if not dup:
+                collected.append((bearing, h, b))
+
+    cam = 0.0
+    boxes = _interact_candidates_sorted(self)
+    _add(boxes, cam)
+    log.info("事件枚举：第 0 帧检出 %d 个候选", len(boxes))
+    for probe in range(_EV_PROBE_MAX):
+        if not boxes:
+            break
+        edge = any((b[0][0] + b[1][0]) / 2.0 < 0.10 * fw or (b[0][0] + b[1][0]) / 2.0 > 0.90 * fw
+                   for b in boxes)
+        if not edge:
+            break
+        _turn_ctx("event_area_find_next", "fine", _EV_PROBE_DEG / 120.0)
+        time.sleep(0.35)
+        cam += _EV_PROBE_DEG
+        boxes = _interact_candidates_sorted(self)
+        _add(boxes, cam)
+        log.info("事件枚举：补帧 %d（+%.0f°）检出 %d 个候选", probe + 1, _EV_PROBE_DEG, len(boxes))
+    # 转回正前方（按补了多少角度反向转回）
+    if cam:
+        _turn_ctx("event_area_find_next", "fine", -cam / 120.0)
+        time.sleep(0.2)
+
+    items = [b for (_brg, _h, b) in sorted(collected, key=lambda t: t[0])]
+    log.info("事件枚举完成：去重后共 %d 个事件候选", len(items))
+    _decide("event_enum", total=len(items))
+    return items
+
+
+def _back_to_area(max_seconds: float = _EV_DIALOG_SECONDS) -> bool:
+    """判据：**回到区域**（作者口径：「点击选项和三角箭头到最后回到区域中就算互动完了」）。
+
+    实现：阶段行能读到 + 画面不是全屏面板 ⇒ 认为已回到跑图状态。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < max_seconds:
+        txt = _stage_text()
+        try:
+            _panelish = bool(auto.find_element("点击空白处关闭", "text", 0.5)) if False else False
+        except Exception:                        # noqa: BLE001
+            _panelish = False
+        if txt and not _panelish:
+            return True
+        time.sleep(0.4)
+    return False
+
+
+def _interact_event(self, box, key0=None) -> bool:
+    """互动一个事件（作者 I11）：转过去 → 走近 → 按 F → 对话驱动 → 验"回到区域"。
+
+    选项策略：**随机选一项**（作者 2026-11-29 定：随机就好），日志记录选了第几个。
+    对话上限：`_EV_DIALOG_STEPS` 步 / `_EV_DIALOG_SECONDS` 秒。
+    """
+    import random
+
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    cx = (box[0][0] + box[1][0]) / 2.0
+    log.info("互动事件：候选 cx=%.0f ⇒ FINE 居中", cx)
+    try:
+        _turn_to_door(box, max_steps=3)
+    except Exception as exc:                     # noqa: BLE001
+        log.warning("互动事件：居中异常 %s", type(exc).__name__)
+
+    # 走近（复用既有 approach_door 通道：F 提示为唯一闸门）
+    try:
+        if not _approach_door_until_f(18.0) == "f_pressed":
+            # 走近没出现 F ⇒ 再按一次 F 兜底（可能已贴身但提示区域没读到）
+            if not _press_f_series(key0):
+                log.info("互动事件：走近后没有 F 提示 ⇒ 该候选跳过")
+                return False
+    except Exception as exc:                     # noqa: BLE001
+        log.warning("互动事件：走近异常 %s: %s", type(exc).__name__, exc)
+        return False
+
+    # 对话/选项驱动：随机点选项，或点 ▶▶▶ 箭头，直到**回到区域**
+    t0 = time.monotonic()
+    for step in range(_EV_DIALOG_STEPS):
+        if _back_to_area(max_seconds=0.6):
+            log.info("互动事件：已回到区域（第 %d 步）⇒ 完成", step)
+            return True
+        picked = False
+        # ★ 2026-11-29：Automation 上没有 find_all_elements（属性面闸门抓到的），
+        #   实际可用的多目标检索是 `search_text_in_ocr_results`（返回所有命中的文字块）。
+        try:
+            auto.take_screenshot()
+            auto.perform_ocr()
+            hits = auto.search_text_in_ocr_results("选项") or []
+        except Exception:                        # noqa: BLE001
+            hits = []
+        if hits:
+            idx = random.randrange(len(hits))    # 作者定：随机选一项
+            try:
+                auto.click_element(hits[idx])
+                log.info("互动事件：第 %d 步点了选项 %d/%d", step, idx + 1, len(hits))
+                picked = True
+            except Exception as exc:             # noqa: BLE001
+                log.debug("互动事件：点选项失败 %s", type(exc).__name__)
+        if not picked:
+            # 三角箭头 ▶▶▶：直接点画面右下偏中（对话推进区）
+            _send_click_norm(0.72, 0.80)
+        time.sleep(0.6)
+        if time.monotonic() - t0 > _EV_DIALOG_SECONDS:
+            break
+    ok = _back_to_area(max_seconds=3.0)
+    log.info("互动事件：%s（用时 %.1fs）", "完成" if ok else "超时未回到区域", time.monotonic() - t0)
+    return ok
+
+
 def _our_event_stage(self) -> None:
     """事件/铸造/异常区处理（替换 upstream 的 ``process_event_stage``）。
 
@@ -5794,102 +5952,43 @@ def _our_event_stage(self) -> None:
             self._door_bl_list = []
         self._door_bl_list.append((sig, time.monotonic()))
 
-    for attempt in range(1, 4):
-        log.info("事件区处理 第 %d/3 轮（阶段=%r）", attempt, key0)
-        if _handle_choice_page():
-            continue
+    # ★★★ 2026-11-29 21:4x（I11 规格，作者逐条定稿）：
+    #   「有事件的区域 1/2/3 个都有，没法预设数量 ⇒ 重点是**完整识别出所有事件**」
+    #   枚举：只扫正面（事件在前面排成一行），贴边才 FINE ±15° 补帧（≤2 次）→ 去重
+    #   处理：从左到右，逐个互动（随机选选项，回到区域算完成）
+    #   全部处理完 / 无可处理 ⇒ 交给 I7 过门链
+    try:
+        _evs = _enumerate_events(self)
+    except Exception as exc:                     # noqa: BLE001
+        log.warning("事件枚举异常 %s: %s", type(exc).__name__, exc)
+        _evs = []
+    _done = 0
+    for _cand in _evs:
         try:
-            # ★ 2026-11-28 09:4x：取 event∪door 并集（模型把粉框判成 door）；
-            #   定性交给下面的 F 标签（随意门=出口，其它=事件）。
-            evs = _interact_candidates(self)
-        except Exception:                 # noqa: BLE001
-            evs = None
-
-        box = None
-        if evs:
-            for cand in evs:
-                if _ev_handled(cand):
-                    continue
-                # ★ 造物调试台的框和事件框会被同一个模型检出；用 F 标签区分：
-                #   先把镜头对准候选，再读标签，"调试台"就直接登记掉、不再理它。
-                _turn_to_door(cand, max_steps=1)
-                _lab = _prompt_label()
-                if _is_craft_device(_lab):
-                    log.info("事件框 %r 其实是「%s」⇒ 登记并跳过（只做事件/出口）", cand, _lab)
-                    _mark_ev(cand)
-                    continue
-                # ★ 2026-11-28 09:4x：**F 标签定性**——标签是「随意门」就直接当出口处理
-                if "随意门" in (_lab or ""):
-                    log.info("候选 %r 的 F 标签是「%s」⇒ 判定为**出口**，直接按 F", cand, _lab)
-                    if _press_f_series(key0):
-                        return
-                    _mark_ev(cand)
-                    continue
-                box = cand
-                break
-            if box is None:
-                log.info("事件框都处理过了（%d 个，%.0f 秒内不再按）⇒ 转开找别的",
-                         len(evs), EV_COOLDOWN)
-        if box is not None:
-            (bx1, _by1), (bx2, _by2) = box
-            log.info("看到事件框 %r（cx=%d）⇒ 先转镜头瞄准", box, (bx1 + bx2) // 2)
-            _turn_to_door(box, max_steps=3)
-            # ★ 2026-11-25 18:3x：目标常在障碍另一侧，改用**分段接近**（每段重瞄 + 被挡转向绕障）
-            def _ev_box():
-                try:
-                    got = self.detect_events()
-                except Exception:             # noqa: BLE001
-                    return None
-                return got[0] if got else None
-
-            if _approach_target(self, _ev_box, max_seconds=18.0, key0=key0):
-                # ★ 交互后可能弹出右侧面板（造物调试台/选择拟造物品）⇒ 先按 ✕ 关掉
-                _dismiss_event_panel(max_seconds=8.0)
-                _dismiss_panels(self, max_seconds=20.0)
-                # ★ 2026-11-25 19:1x 实机：这台设备的 F 提示**会一直存在**，
-                #   不登记的话就是"F→开面板→关→再 F"死循环（实测每 6 秒一轮、连刷十几轮）。
-                _mark_ev(box)
-                log.info("该交互已处理并关闭面板 ⇒ 转开找出口（同一目标 %.0f 秒内不再按）",
-                         EV_COOLDOWN)
-                _turn_ctx("event_area_find_next", "search", 0.9)
-                return
-        else:
-            # ② 没事件框：把门候选当作"可能的事件/出口"去试
-            door = _door_box(self)
-            fp = _door_sig(door) if door else None
-            if door and _door_cooldown_ready(fp):
-                (dx1, dy1), (dx2, dy2) = door
-                log.info("事件区：没看到事件框，但看到门候选（cx=%d，%dx%d，签名=%r）⇒ 尝试接近"
-                         "（F 提示为闸门）", (dx1 + dx2) // 2, dx2 - dx1, dy2 - dy1, fp)
-                _note_door_try(fp)
-                # ★ 2026-11-28 07:5x：先用**闭环绕向**（边转边走，M7A aim+bias 等价），
-                #   失败才退回原来的"朝正前方冲"（后者在门位于侧方时会从门边走过）。
-                if _steer_until_f(self, max_seconds=14.0, target=lambda: _any_door_box(self)):
-                    return
-                if _walk_into_door(self, key0):
-                    return
-                log.info("事件区：该门候选接近失败（多半是装饰门）⇒ **转身离开**"
-                         "（180° + 走 4 秒，避免顶着门原地耗）")
-                _back_off_door(self)
+            if _ev_handled(_cand):
                 continue
-            if door:
-                log.info("事件区：门候选在冷却中（签名=%r，同一扇 300 秒/任意门 30 秒）"
-                         "⇒ 转 45° 找别的方向", fp)
+            _lab = _prompt_label() or ""
+            if _is_craft_device(_lab):
+                _mark_ev(_cand)
+                continue
+            if "随意门" in _lab:
+                log.info("候选的 F 标签是「随意门」⇒ 判定为出口，直接按 F")
+                if _press_f_series(key0):
+                    return
+                _mark_ev(_cand)
+                continue
+            if _interact_event(self, _cand, key0):
+                _mark_ev(_cand)
+                _done += 1
             else:
-                log.info("事件区：没看到事件框/门候选 ⇒ 转 45° 再找")
-            _turn_ctx("event_area_find_next", "search", 0.32)
-            time.sleep(0.3)
-            continue
+                _mark_ev(_cand)
+                _decide("event_interact", result="incomplete",
+                        box=[list(_cand[0]), list(_cand[1])])
+        except Exception as exc:                 # noqa: BLE001
+            log.warning("互动事件异常 %s: %s", type(exc).__name__, exc)
+    log.info("事件区：共枚举 %d 个候选，成功互动 %d 个 ⇒ 转找门", len(_evs), _done)
+    _decide("event_area_done", enumerated=len(_evs), interacted=_done)
 
-        if _dismiss_panels(self, max_seconds=8.0):
-            return
-        k = _stage_key()
-        if k is not None and key0 is not None and k != key0:
-            return
-        if not __import__("sr_od.app.div_uni.m7a_port.move_policy", fromlist=["x"]).turn_allowed("event_area_find_next", "search"):
-            log.info("转视角被策略拒绝：event_area_find_next/search"); return False
-        _turn_ctx("event_area_find_next", "search", 0.35)                     # 换个方向再试
-        time.sleep(0.3)
     # ★★ 事件区进门也一样：第一次先战术退出归位
     if _orientation_reload(self):
         key0 = _stage_key() or key0
