@@ -273,24 +273,32 @@ def _sig_diff(a, b) -> float:
 
 
 def _see_enemy_ocr() -> bool:
-    """OCR 兜底：顶部 30% 出现「等级N」/「Lv.N」⇒ 视野里有敌人名牌。
+    """OCR 判「名牌在不在」：**裁顶部 25% 再 OCR**，然后扫描全部文字找「等级N」。
 
-    ★ 2026-11-29 11:4x 实机标定（9/13 首领区）：
-        顶部 30% 单行 OCR = '等级92摇滚狂徒（错.'   位置 (824,45)-(1086,73)@1920
-        同一帧 `_see_enemy()` = True（模板也命中）
-      但 r62 那轮 6 次"无名牌"说明模板会漏（名牌样式/距离变化）⇒ 用「等级\d+」兜底。
+    ★ 2026-11-29 13:0x 两次实测修正（都写进注释，别再走回头路）：
+      ① 只用 17x25 的 `enemy_4k.png` 模板**没有区分度**：
+         r68 真怪帧 0.998、其余帧 0.6~0.7 ⇒ 阈值 0.6 时 108/108 全命中。
+      ② `get_single_line_text(crop=顶部)` **只返回一行**（实测返回 '(9/13）'），
+         名牌那行永远读不到 ⇒ 必须 `perform_ocr()` 拿**全部结果**再扫。
+      实测（r68 正/负帧，注入截图）：
+         正帧 : ... 等级92摇滚狂徒（错 | 144ms | Z ...   ⇒ True
+         负帧 : （9/13）第二位面-首领 | ！ | 1/3 ...      ⇒ False
     """
     import re
 
     from sr_od.app.div_uni.m7a_compat import auto
 
     try:
-        # ★ 2026-11-29 11:3x 实测：不先截图 ⇒ OCR 拿的是空帧 ⇒ 恒 False。
-        auto.take_screenshot()
-        txt = auto.get_single_line_text(crop=(0.0, 0.0, 1.0, 0.30), max_retries=1) or ""
-    except Exception:                        # noqa: BLE001
+        auto.take_screenshot(crop=(0.0, 0.0, 1.0, 0.25))
+        auto.perform_ocr()
+    except Exception as exc:                 # noqa: BLE001
+        log.debug("_see_enemy_ocr 截图/OCR 失败: %s", exc)
         return False
-    return bool(re.search(r"等级\s*\d+|Lv\.?\s*\d+", txt))
+    pat = re.compile(r"等级\s*\d+|Lv\.?\s*\d+")
+    for _b, (txt, _sc) in (auto.ocr_result or []):
+        if pat.search(txt or ""):
+            return True
+    return False
 
 
 def _see_enemy(fast_only: bool = False) -> bool:
@@ -307,8 +315,10 @@ def _see_enemy(fast_only: bool = False) -> bool:
     for tpl in (ENEMY_TEMPLATE, ENEMY_TEMPLATE_ALT):
         if tpl and auto.find_element(tpl, "image", 0.9, crop=ENEMY_CROP) is not None:
             return True
-    if fast_only:
-        return False                         # 热路径：只跑模板（125ms），不付 OCR 的 870ms
+    # ★ 2026-11-29 13:0x：删掉 `if fast_only: return False`。
+    #   它让开怪循环在**真怪在眼前**时判 False（r68 帧 000012 铁证：名牌清晰、脚本说无怪）。
+    #   模板没有区分度（见 _see_enemy_ocr 注释），所以**必须**走 OCR。
+    del fast_only                             # 参数保留兼容，但不再短路
     return _see_enemy_ocr()
 
 
