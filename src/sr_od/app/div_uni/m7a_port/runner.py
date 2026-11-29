@@ -5790,6 +5790,118 @@ def _interact_candidates_sorted(self):
     return sorted(evs, key=lambda b: (b[0][0] + b[1][0]) / 2.0)
 
 
+_EV_TITLE_MASK: dict = {}
+
+
+def _find_event_titles(bgr=None):
+    """**事件标题牌检测**（照抄 M7A `utils/diver/utils.py::get_text_position`）。
+
+    作者 2026-11-30 定：把这段"检测"抄过来，作为本区域**事件数量**的依据。
+
+    原理（M7A 原注释与代码）：
+      · 事件上方浮着「黑底白字」的标题牌，进区域后一段时间内可见，之后会淡出；
+      · 只在**屏幕最上面 497px 条带**里找；
+      · 找"纯白像素" ∩ "黑色底" ⇒ 剩下标题牌上的白字；
+      · 用两张 mask 图（`event_mask.jpg` / `event_mask_clean.jpg`）扣掉固定 UI（血条/称号等）；
+      · 膨胀(8×55)+腐蚀(6×40)×2 把字连成块；只要扁长块(h≤22)。
+    返回：标题牌中心点列表 [(cx, cy)]（1920 归一化坐标）；空列表 = 没看到标题牌。
+    """
+    import cv2
+    import numpy as np
+    from pathlib import Path
+
+    if bgr is None:
+        bgr = _frame_grab()
+    if bgr is None:
+        return []
+    base = Path(__file__).resolve().parents[5] / "assets" / "m7a" / "images" / "du_4k"
+    if not _EV_TITLE_MASK:
+        for key, fn in (("normal", "event_mask.jpg"), ("clean", "event_mask_clean.jpg")):
+            p = base / fn
+            img = cv2.imread(str(p), cv2.IMREAD_GRAYSCALE)
+            _EV_TITLE_MASK[key] = (img > 70) if img is not None else None
+        if _EV_TITLE_MASK.get("normal") is None or _EV_TITLE_MASK.get("clean") is None:
+            log.warning("事件标题牌：mask 图缺失（%s/event_mask*.jpg）⇒ 跳过标题检测", base)
+            return []
+
+    # 统一到 1920 宽的归一化坐标（M7A 的 mask 是 1920×1080 的）
+    h0, w0 = bgr.shape[:2]
+    if w0 != 1920:
+        bgr = cv2.resize(bgr, (1920, int(round(h0 * 1920.0 / w0))), interpolation=cv2.INTER_AREA)
+    scr = bgr[:497]
+    mask = np.zeros((497, scr.shape[1]), dtype=np.uint8)
+    mask_zero = np.zeros((497, scr.shape[1]), dtype=np.uint8)
+    mx = scr.max(axis=-1).astype("int16")
+    mn = scr.min(axis=-1).astype("int16")
+    flat = (mx - mn) < 3
+    mask[flat & (mx > 247)] = 255
+    mask_zero[flat & (mx < 21)] = 255
+    mask_zero = cv2.dilate(mask_zero, np.ones((10, 30), np.uint8), iterations=1)
+    mask &= mask_zero
+    m_normal = _EV_TITLE_MASK["normal"]
+    if m_normal is not None:
+        hh = min(m_normal.shape[0], mask.shape[0])
+        mask[:hh][m_normal[:hh]] = 0
+    mask = cv2.dilate(mask, np.ones((8, 55), np.uint8), iterations=1)
+    mask = cv2.erode(mask, np.ones((6, 40), np.uint8), iterations=2)
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    best_area, best_y = 0, None
+    for cnt in contours:
+        _x, y, w, h = cv2.boundingRect(cnt)
+        if h > 22:
+            continue
+        if best_area < w * h:
+            best_area, best_y = w * h, y
+    if best_area < 4 or best_y is None:
+        return []
+    out = []
+    for cnt in contours:
+        x, y, w, h = cv2.boundingRect(cnt)
+        if w * h >= 4 and abs(y - best_y) < 20:
+            out.append((x + w // 2, y + h // 2))
+    out.sort()
+    if len(out) == 2 and out[1][0] - out[0][0] < 150:
+        out = [((out[0][0] + out[1][0]) // 2, out[0][1])]
+    return out
+
+
+def _center_on_candidate(self, box, tol_px: float = 60.0, max_rounds: int = 2) -> bool:
+    """把**事件候选**转到画面中心（作者 2026-11-30 裁定 A）。
+
+    ★ 为什么不能用 `_turn_to_door`：它内部的 getter 是 `_frame_door_box()` ——
+      **用"门检测器"去闭环一个"事件"**，事件位置永远检不到门 ⇒ 2 轮全失败（18 秒），
+      而且可能把镜头转到某个"像门"的方向 ⇒ 之后按 W 走错 ⇒ F 标签为空 ⇒ 误判"事件背面"
+      ⇒ 白重置一次（r108 实测就是这个链条）。
+    ★ 这里改成：用候选自己的 cx 算角度 → FINE 开环转一次 → 再用**事件检测器**
+      （`_interact_candidates_sorted`）确认；最多 `max_rounds` 轮。
+    """
+    frame = _frame_grab()
+    if frame is None:
+        return False
+    fw = float(frame.shape[1])
+    cur = box
+    for r in range(max_rounds):
+        cx = (cur[0][0] + cur[1][0]) / 2.0
+        err = cx - fw / 2.0
+        log.info("事件居中[%d/%d]：cx=%.0f 偏差=%+.0fpx", r + 1, max_rounds, cx, err)
+        if abs(err) <= tol_px:
+            return True
+        deg = err / fw * 120.0          # 屏幕偏移 → 角度（与 _turn_camera 同一换算）
+        _turn_ctx("door_in_view_center", "fine", -deg / 120.0)
+        time.sleep(0.35)
+        cands = _interact_candidates_sorted(self)
+        if not cands:
+            log.info("事件居中：转完后没再检出候选（可能已对准/被挡）⇒ 按已对准处理")
+            return True
+        # 取离屏心最近的那个当新目标
+        cur = min(cands, key=lambda b: abs((b[0][0] + b[1][0]) / 2.0 - fw / 2.0))
+    cx = (cur[0][0] + cur[1][0]) / 2.0
+    ok = abs(cx - fw / 2.0) <= tol_px * 2
+    log.info("事件居中：%d 轮结束，最终偏差 %+.0fpx ⇒ %s", max_rounds, cx - fw / 2.0,
+             "已居中" if ok else "仍偏（继续走近）")
+    return ok
+
+
 def _enumerate_events(self):
     """**完整枚举**当前区域的事件（作者 I11 规格）。
 
@@ -5819,6 +5931,15 @@ def _enumerate_events(self):
             if not dup:
                 collected.append((bearing, h, b))
 
+    # ★★ 作者 2026-11-30 定：用 M7A 的**事件标题牌检测**作为本区域**事件数量**的依据。
+    _titles = _find_event_titles()
+    _decide("event_titles", n=len(_titles), xs=[int(t[0]) for t in _titles])
+    if _titles:
+        log.info("事件标题牌：检出 %d 个（x=%s）⇒ 本区域事件数量以它为准",
+                 len(_titles), [int(t[0]) for t in _titles])
+    else:
+        log.info("事件标题牌：没看到（可能已淡出或在背面）⇒ 退回模型框检测")
+
     cam = 0.0
     boxes = _interact_candidates_sorted(self)
     _add(boxes, cam)
@@ -5836,6 +5957,26 @@ def _enumerate_events(self):
         boxes = _interact_candidates_sorted(self)
         _add(boxes, cam)
         log.info("事件枚举：补帧 %d（+%.0f°）检出 %d 个候选", probe + 1, _EV_PROBE_DEG, len(boxes))
+    # ★★ 2026-11-30（作者定）：**标题牌数量 = 应有事件数**，模型漏检必须被发现。
+    _titles_n = len(_titles)
+    if _titles_n > len(collected):
+        log.warning("事件数量不一致：标题牌说 %d 个，模型只认出 %d 个 ⇒ FINE 补看",
+                    _titles_n, len(collected))
+        _decide("event_count_mismatch", titles=_titles_n, model=len(collected))
+        for probe in range(_EV_PROBE_MAX):
+            if len(collected) >= _titles_n:
+                break
+            _turn_ctx("event_area_find_next", "fine", _EV_PROBE_DEG / 120.0)
+            time.sleep(0.35)
+            cam += _EV_PROBE_DEG
+            more = _interact_candidates_sorted(self)
+            _add(more, cam)
+            log.info("按标题牌补看 %d：再检出 %d 个 ⇒ 累计 %d/%d",
+                     probe + 1, len(more), len(collected), _titles_n)
+        if len(collected) < _titles_n:
+            log.warning("补看后仍不足：有 %d 个事件没被模型检出（会被记为漏检）",
+                        _titles_n - len(collected))
+
     # 转回正前方（按补了多少角度反向转回）
     if cam:
         _turn_ctx("event_area_find_next", "fine", -cam / 120.0)
@@ -5886,7 +6027,7 @@ def _interact_event(self, box, key0=None):
         #   实测 `_turn_to_door(max_steps=3)` 会调 9 轮 × 每轮最多 8 次 `_frame_door_box()`
         #   （整门模板一次 0.7s）⇒ 最坏 ~50 秒没有任何日志（r101/r102 就是这样卡住的）。
         #   现在：max_steps=1（3 轮）且**失败也继续** —— 事件本来就在正面，走近后按 F 才是关键。
-        _ok_center = _turn_to_door(box, max_steps=1)
+        _ok_center = _center_on_candidate(self, box)
         log.info("互动事件[1]：FINE 居中(max_steps=1) → %s；失败也继续走近",
                  "已居中" if _ok_center else "未收敛")
     except Exception as exc:                     # noqa: BLE001
