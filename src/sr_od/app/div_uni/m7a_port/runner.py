@@ -1824,12 +1824,14 @@ def _order_guard_blocks_walk() -> bool:
       这条守卫让"顺序写反"在运行时**直接报错并拒绝执行**，而不是默默走错。
     """
     key = _current_area_key()
-    # ★ 2026-11-29 14:5x（作者：**非必要不要按方向键**）：本区域已清场 ⇒ 禁止走位。
-    #   清场后只需要 转视角找门 / 按 F / 重置位置；按方向键就会走进角落卡死。
+    # ★ 2026-11-29 16:1x **改口**（r77exit 实测 + 作者口径）：
+    #   之前我按"非必要不要按方向键"把**已清场区域一律禁走**，结果"打完首领→看到门(296px)
+    #   →被判顺序违规 → 一通重置 → blocked"。这是把两条规则混在一起了：
+    #     · 禁止的是**漫游/巡逻/扫场**（无目标乱走）；
+    #     · **看到门就走向门是必须的**（move_policy: approach_door 允许走位）。
+    #   所以清场区放行"走向门"，漫游由 _exit_door_strict 内部保证不做。
     if _CLEARED_AREA and key == _CLEARED_AREA:
-        log.error("本区域已清场 ⇒ 拒绝按方向键（只允许转视角/按F/重置）")
-        _decide("walk_refused", reason="area_cleared", area=key)
-        return True
+        return False
     if not _area_needs_engage_first():
         return False
     if key in _ENGAGE_TRIED_AREAS:
