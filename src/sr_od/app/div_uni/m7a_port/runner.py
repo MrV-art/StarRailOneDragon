@@ -1665,6 +1665,49 @@ def _advance_stage_loop(self, max_seconds: float = 150.0, tag: str = "advance") 
              {"stage": _stage_text()}, "exhausted")
     return False
 
+#: 本进程内**已尝试开怪**的区域键（用于"顺序守卫"）
+_ENGAGE_TRIED_AREAS: set = set()
+
+#: 需要"先打怪后找门"的区域类型（作者：所有怪必打）
+BATTLE_AREA_TYPES = ("首领", "战斗", "精英")
+
+
+def _area_needs_engage_first() -> bool:
+    """当前区域是不是"必须先开怪"的类型。"""
+    try:
+        k = _stage_key()
+        if k is None:
+            return False
+        return any(t in (k[3] or "") for t in BATTLE_AREA_TYPES)
+    except Exception:                        # noqa: BLE001
+        return False
+
+
+def _current_area_key() -> str:
+    k = _stage_key()
+    if k is None:
+        return ""
+    return f"{k[0]}/{k[1]}|{k[3] or ''}"
+
+
+def _order_guard_blocks_walk() -> bool:
+    """顺序守卫：战斗/首领区**未尝试开怪**就想走门 ⇒ 拦下。
+
+    ★ 2026-11-29 13:3x（作者："以后遇到问题一定要反思如何预防"）：
+      注释里写"先直走再谈开怪"，代码就真的先走了 8 秒，把怪走过去两次。
+      这条守卫让"顺序写反"在运行时**直接报错并拒绝执行**，而不是默默走错。
+    """
+    if not _area_needs_engage_first():
+        return False
+    key = _current_area_key()
+    if key in _ENGAGE_TRIED_AREAS:
+        return False
+    log.error("顺序违规：区域 %r 还没尝试开怪就想走门 ⇒ 拒绝（作者规则：所有怪必打）",
+              key)
+    _decide("order_violation", step="walk_before_engage", area=key)
+    return True
+
+
 def _walk_f_gated(seconds: float, key0=None) -> str:
     """按住 **W（不冲刺）** 前进；见到 F 提示就**立刻**按 F，并照 M7A 补 S+F。
 
@@ -1690,6 +1733,9 @@ def _walk_f_gated(seconds: float, key0=None) -> str:
     返回 ``f_pressed`` / ``blocked`` / ``timeout``（是否真过区由调用方验阶段键）。
     """
     from sr_od.app.div_uni.m7a_compat import auto
+
+    if _order_guard_blocks_walk():
+        return "refused"
 
     key0 = key0 if key0 is not None else _stage_key()
     deadline = time.monotonic() + seconds
@@ -3228,6 +3274,11 @@ def _probe_enemy_by_z() -> bool:
 
 
 def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
+    # 顺序守卫用：进入开怪即视为"本区域已尝试开怪"
+    try:
+        _ENGAGE_TRIED_AREAS.add(_current_area_key())
+    except Exception:                        # noqa: BLE001
+        pass
     """照 M7A 开怪：直走找「Z」→ 再贴近 1.5 秒 → 左键平 A 两下。
 
     对位源码（diver.py:1118~1147）：

@@ -1,0 +1,70 @@
+# -*- coding: utf-8 -*-
+"""区域处置顺序断言（静态）：战斗/首领区必须"先开怪，后找门"。
+
+由来 2026-11-29 13:2x（作者连续两次看到"从怪旁边插肩而过"）：
+    `_our_battle_stage` 里「先直走 8 秒找门」写在「开怪」之前，
+    于是那 8 秒静默期正好把怪走过去（r71 对齐：7.1s→22.7s 无 decision，
+    同期帧 14/20/21/22/25 名牌分 0.93~0.94）。
+    注释里明明写着"先直走再谈开怪"——**注释会骗人，只有断言不会**。
+
+断言内容（AST 顶层语句顺序）：
+    `_our_battle_stage` 中 **`_battle_engage_by_z` 首次出现的行号**
+    必须 **小于** `_walk_f_gated` 首次出现的行号。
+    （作者规则：所有怪必打 ⇒ 先开怪，打完才允许找门）
+"""
+
+from __future__ import annotations
+
+import ast
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+TARGET = ROOT / "src" / "sr_od" / "app" / "div_uni" / "m7a_port" / "runner.py"
+FUNC = "_our_battle_stage"
+BEFORE = "_battle_engage_by_z"      # 必须先发生的
+AFTER = "_walk_f_gated"             # 必须在它之后才允许
+
+
+def _first_lineno(fn: ast.AST, name: str) -> int | None:
+    hits = [n.lineno for n in ast.walk(fn)
+            if isinstance(n, ast.Call)
+            and (getattr(n.func, "id", None) == name
+                 or getattr(n.func, "attr", None) == name)]
+    return min(hits) if hits else None
+
+
+def main() -> int:
+    if not TARGET.is_file():
+        print(f"  X 找不到 {TARGET}")
+        return 1
+    tree = ast.parse(TARGET.read_text(encoding="utf-8"))
+    fn = next((n for n in ast.walk(tree)
+               if isinstance(n, ast.FunctionDef) and n.name == FUNC), None)
+    if fn is None:
+        print(f"  X 找不到函数 {FUNC}")
+        return 1
+
+    a = _first_lineno(fn, BEFORE)
+    b = _first_lineno(fn, AFTER)
+    if a is None:
+        print(f"  X {FUNC} 里没有调用 {BEFORE}（战斗区必须开怪）")
+        return 1
+    if b is None:
+        print(f"  OK 顺序断言通过（{FUNC} 不直接走门）")
+        return 0
+
+    if a < b:
+        print(f"  OK 顺序断言通过：{BEFORE} 行{a} < {AFTER} 行{b}（先开怪后找门）")
+        return 0
+
+    print(f"  X 顺序违规：{FUNC} 里 {AFTER} 在行{b}，早于 {BEFORE} 行{a}")
+    print("    作者规则：所有怪必打 ⇒ 战斗/首领区必须先开怪，打完才允许找门。")
+    print("    后果实例：r70/r71 直走 8 秒静默期内把怪走过去了（名牌 0.93 的帧被跳过）。")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
