@@ -2295,9 +2295,13 @@ def _rotate_feature_to_center(getter, tol_ratio: float = 0.02, max_iters: int = 
             if abs(dpx_actual) >= 4:
                 gain_obj.record(counts_last, dpx_actual)
         prev_err = err
-        want_px = err * ratio
+        # ★ 2026-11-29 17:1x（r83 实测：门找到后一去居中就"连续丢失 ⇒ 放弃"）：
+        #   标定增益在 4K 像素下偏大 ⇒ 一步就把门甩出画面。
+        #   **硬性单步上限**：单步最多修正 1/4 屏宽、counts ≤ 500。
+        #   宁可多迭代几轮，也不允许一步把目标甩出视野。
+        want_px = max(-0.25 * width, min(0.25 * width, err * ratio))
         counts = int(round(gain_obj.counts_for_px(want_px)))
-        counts = max(-1500, min(1500, counts))   # 限幅，防标定异常时一次甩飞
+        counts = max(-500, min(500, counts))
         if counts == 0:
             counts = -1 if want_px > 0 else 1
         counts_last = counts
