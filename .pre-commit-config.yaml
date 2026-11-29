@@ -1,0 +1,40 @@
+# 提交前自动检查（pre-commit 框架）
+# 安装 hook：   S:\_PROGRAM_Python\python.exe -m pre_commit install
+# 手动全跑：    S:\_PROGRAM_Python\python.exe -m pre_commit run --all-files
+#
+# 设计（2026-11-29，作者要求"插件化"）：
+#   · 不再手写 .git/hooks/pre-commit，改由 pre-commit 管理；每条检查=一个独立 hook（配置即插件）
+#   · 检查脚本本身用 **系统 python**（它装了 ruff / pytest / pre-commit）；
+#     被检查的业务代码由脚本内部用项目 .venv 的 python 执行，环境不混。
+repos:
+  - repo: local
+    hooks:
+      # ① 语法 + 静态检查（ruff）：未定义名 / 重复定义 / 未使用变量
+      - id: ruff-fatal
+        name: ruff（F821/F811/F841）
+        entry: S:/_PROGRAM_Python/python.exe -m ruff check --select F821,F811,F841 --output-format concise
+        language: system
+        types: [python]
+        pass_filenames: false
+        args: [src/sr_od/app/div_uni/m7a_port/runner.py]
+
+      # ② 热循环延迟审计：昂贵函数（OCR 等）不许出现在 while 高频循环里
+      - id: latency-lint
+        name: 热循环延迟审计
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/latency_lint.py
+        language: system
+        pass_filenames: false
+
+      # ③ 战斗区顺序约束：先开怪、后找门
+      - id: stage-order
+        name: 战斗区顺序断言
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/stage_order_test.py
+        language: system
+        pass_filenames: false
+
+      # ④ pytest 套件：敌人识别回归 / 热循环吞吐 / 推进策略 / 冒烟
+      - id: pytest-gates
+        name: pytest（质量闸门全套）
+        entry: S:/_PROGRAM_Python/python.exe -m pytest tests -q
+        language: system
+        pass_filenames: false
