@@ -2042,6 +2042,8 @@ def _turn_to_door(self, box, max_steps: int = 4) -> None:
     off0 = (x1 + x2) // 2 - 960
     if abs(off0) <= 90:
         return
+    if not __import__("sr_od.app.div_uni.m7a_port.move_policy", fromlist=["x"]).turn_allowed("door_in_view_center", "fine"):
+        log.info("转视角被策略拒绝：door_in_view_center/fine"); return False
     _turn_camera(0.15)
     time.sleep(0.18)
     nb = _door_box(self)
@@ -2056,6 +2058,8 @@ def _turn_to_door(self, box, max_steps: int = 4) -> None:
         off = (ax1 + ax2) // 2 - 960
         if abs(off) <= 90:
             return
+        if not __import__("sr_od.app.div_uni.m7a_port.move_policy", fromlist=["x"]).turn_allowed("door_in_view_center", "fine"):
+            log.info("转视角被策略拒绝：door_in_view_center/fine"); return False
         _turn_camera(sign * min(0.40, max(0.12, abs(off) / 1920 * 1.1)))
         time.sleep(0.15)
         nb = _door_box(self)
@@ -5056,6 +5060,8 @@ def _our_event_stage(self) -> None:
                 _mark_ev(box)
                 log.info("该交互已处理并关闭面板 ⇒ 转开找出口（同一目标 %.0f 秒内不再按）",
                          EV_COOLDOWN)
+                if not __import__("sr_od.app.div_uni.m7a_port.move_policy", fromlist=["x"]).turn_allowed("event_area_find_next", "search"):
+                    log.info("转视角被策略拒绝：event_area_find_next/search"); return False
                 _turn_camera(0.9)
                 return
         else:
@@ -5091,6 +5097,8 @@ def _our_event_stage(self) -> None:
         k = _stage_key()
         if k is not None and key0 is not None and k != key0:
             return
+        if not __import__("sr_od.app.div_uni.m7a_port.move_policy", fromlist=["x"]).turn_allowed("event_area_find_next", "search"):
+            log.info("转视角被策略拒绝：event_area_find_next/search"); return False
         _turn_camera(0.35)                     # 换个方向再试
         time.sleep(0.3)
     # ★★ 事件区进门也一样：第一次先战术退出归位
