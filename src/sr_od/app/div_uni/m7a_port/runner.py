@@ -2926,6 +2926,49 @@ def _orientation_reload(self) -> bool:
 ATTACK_ENABLED = False
 
 
+
+def _probe_enemy_by_z() -> bool:
+    """按一次 **Z** 看是否弹出敌人信息（作者 2026-11-29：有名牌时按 Z 可显示敌人信息）。
+
+    ★ 用途：开怪前的"确认视野内有可攻击目标"闸门。
+      `_see_enemy()` 可能因模板漏检为 False，但 Z 一旦弹出敌人信息面板，
+      就说明前方**确实有敌人** ⇒ 值得贴近开怪。
+      判定：按 Z 前后对比画面/读"敌人信息"类文字，出现即 True。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    try:
+        auto.take_screenshot()
+        before = _screen_sig()
+        txt0 = auto.get_single_line_text(crop=(0.0, 0.0, 1.0, 0.35), max_retries=1) or ""
+    except Exception:                        # noqa: BLE001
+        before, txt0 = None, ""
+    try:
+        auto.press_key("z")
+    except Exception:                        # noqa: BLE001
+        return False
+    time.sleep(0.6)
+    try:
+        auto.take_screenshot()
+        after = _screen_sig()
+        txt1 = auto.get_single_line_text(crop=(0.0, 0.0, 1.0, 0.35), max_retries=1) or ""
+    except Exception:                        # noqa: BLE001
+        return False
+    hit = any(k in (txt1 or "") for k in ("敌人信息", "等级", "弱点", "抗性"))
+    changed = before is not None and _sig_diff(before, after) > 0.25
+    ok = bool(hit or changed)
+    _decide("z_probe", text=txt1[:24], changed=round(float(_sig_diff(before, after)), 2) if before is not None else None, ok=ok)
+    log.info("Z 探针：%s（text=%r changed=%s）", "有敌人" if ok else "无反应", txt1[:18],
+             None if before is None else round(float(_sig_diff(before, after)), 2))
+    if ok:
+        try:
+            auto.press_key("z")              # 关掉敌人信息面板
+            time.sleep(0.3)
+        except Exception:                    # noqa: BLE001
+            pass
+    return ok
+
+
 def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
     """照 M7A 开怪：直走找「Z」→ 再贴近 1.5 秒 → 左键平 A 两下。
 
@@ -2964,7 +3007,10 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
             #   两者都没有就说明根本没走到怪跟前（被挡/走错方向），这一轮直接跳过，
             #   由上层"朝名牌走"重新定位。绝不把"空点两下"当成开怪。
             if not saw_z and not _see_enemy():
-                log.info("开怪第 %d 轮：既无 Z 也无敌人名牌 ⇒ 不空按，回头找怪", round_i + 1)
+                if _probe_enemy_by_z():
+                    log.info("开怪第 %d 轮：Z 探针确认有敌人 ⇒ 继续贴近", round_i + 1)
+                else:
+                    log.info("开怪第 %d 轮：既无 Z 也无敌人名牌、Z 探针也没反应 ⇒ 不空按，回头找怪", round_i + 1)
                 _decide("engage", z=saw_z, round=round_i + 1, skip="no_target")
                 time.sleep(0.5)
                 continue
