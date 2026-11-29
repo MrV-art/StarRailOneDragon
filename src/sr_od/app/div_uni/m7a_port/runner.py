@@ -3140,11 +3140,20 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
             if time.monotonic() - started > max_seconds:
                 break
             auto.press_key_down("w")
-            auto.press_key_down("shift")
+            # 2026-11-29 13:0x（作者：一直往前走没有任何停顿）：**不冲刺** ——
+            #   冲刺 3 秒约跑十几米，而一次名牌 OCR 要 0.4~1.6 秒，检测追不上移动速度。
+            #   M7A 的 forward_until 也只按 W（见 docstring 对位源码）。
             t0 = time.monotonic()
-            _z_next = time.monotonic() + 1.2          # 周期性按 Z（作者 2026-11-29 11:5x）
+            _z_next = time.monotonic() + 2.0          # 周期性按 Z（作者 2026-11-29 11:5x）
             _z_periodic = False
             while time.monotonic() - t0 < 3.0:
+                # 2026-11-29 13:0x：**先查名牌**（125ms 模板），命中就立刻松键停下。
+                #   原来只靠 _check_divergent_z()（OCR+模板 1~2 秒），3 秒窗口只能查 1~2 次。
+                if _see_enemy(fast_only=True):
+                    saw_z = True
+                    log.info("走位中看到敌人名牌 ⇒ 立刻停下（第 %d 轮）", round_i + 1)
+                    _decide("engage_see_enemy", round=round_i + 1)
+                    break
                 if _check_divergent_z():
                     saw_z = True
                     break
@@ -3169,7 +3178,10 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
                         _close_enemy_info()              # 关掉面板，保持能看名牌
                         break
                 time.sleep(0.1)
-            time.sleep(2.0)                  # ★ 再贴近（怪在前方 2~3 只成排，M7A 用 1.5，这里给 2.0）
+            # 2026-11-29 13:0x：**只在真的看到目标时**才贴近 1.5 秒。
+            #   原来无条件贴 2 秒 ⇒ 每轮 3+2=5 秒高速位移，看起来"一直往前走没有停顿"。
+            if saw_z:
+                time.sleep(1.5)
             auto.press_key_up("w")
             auto.press_key_up("shift")
             # ★ 2026-11-28 23:3x（作者：所有怪必打；r46 实测 Z=False 空按 9 次、一分钟没伤到怪）：
