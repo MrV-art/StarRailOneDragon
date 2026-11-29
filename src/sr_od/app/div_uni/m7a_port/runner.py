@@ -1333,6 +1333,14 @@ def _observe_for_advance(self) -> dict:
     }
 
 
+#: 按 F 的**白名单**（作者 2026-11-29 11:2x：白名单制，未列入的一律不点）。
+#: 只放**已实机验证需要**的：
+#:   · 随意门 —— 过门（2/13→3/13、4/13→5/13 实测）
+#:   · 事件   —— 事件交互（超验之镜、剑术练习 实测）
+#: 未验证的一律不进（战利品/药箱/结束/退出/阮•梅/调试台…），要用请先给实测证据。
+F_PRESS_WHITELIST = ("随意门", "事件")
+
+
 def _should_press_f(label: str) -> bool:
     """**该不该按 F** 的唯一判据（按标签白名单，不按颜色/形状/距离）。
 
@@ -1344,9 +1352,7 @@ def _should_press_f(label: str) -> bool:
       · 其它（造物调试台、马桶、游戏机…）**一律不按**，只侧移避开。
     """
     lab = label or ""
-    if _is_random_door_label(lab):
-        return True
-    return any(k in lab for k in ("事件", "战利品", "药箱", "结束", "退出"))
+    return any(k in lab for k in F_PRESS_WHITELIST)
 
 
 def _choose_advance_action(obs: dict, blocked: int, no_door: int = 0) -> str:
