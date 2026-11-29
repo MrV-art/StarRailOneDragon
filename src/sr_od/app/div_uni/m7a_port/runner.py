@@ -3074,12 +3074,17 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
                     break
                 if time.monotonic() >= _z_next:
                     _z_next = time.monotonic() + 1.2
+                    # ★ 2026-11-29 11:5x 修"不动"：原来每次按 Z 后都做一次 OCR 面板检测
+                    #   （≈1.2s）⇒ 3 秒的走位窗口几乎全被 OCR 吃掉，人物几乎不前进。
+                    #   改成**先比像素差**（≈2ms），变化明显才 OCR 确认。
+                    _sig_before = _screen_sig()
                     try:
                         auto.press_key("z")
                     except Exception:                    # noqa: BLE001
                         pass
                     time.sleep(0.45)
-                    if _enemy_info_open():
+                    _d_now = _sig_diff(_sig_before, _screen_sig())
+                    if _d_now > 0.3 and _enemy_info_open():
                         log.info("走位中按 Z 弹出「敌方信息」⇒ 确认有敌人，停止周期按")
                         _decide("z_periodic", round=round_i + 1, hit=True)
                         saw_z = True
