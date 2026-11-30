@@ -220,7 +220,40 @@ def _write_failure(dir_path: Path, payload: dict, ctl, session_dir: Path | None)
     return str(dir_path / "summary.json")
 
 
+LOCK_PATH = Path(__file__).resolve().parents[2] / "debug" / "m2_live.lock"
+
+
+def single_instance() -> bool:
+    """**单实例锁**：两个 m2_live 同时跑 = 一个按 ESC 另一个也在按 = 作者看到的"疯狂按 ESC"。
+
+    返回 True = 拿到锁，可以继续；False = 已有实例在跑，直接退出。
+    """
+    import os
+
+    LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        if LOCK_PATH.exists():
+            old = int(LOCK_PATH.read_text(encoding="utf-8").strip() or "0")
+            if old > 0:
+                try:
+                    os.kill(old, 0)          # 还活着
+                    print(f"  ✗ 已有 m2_live 实例在运行（pid={old}）⇒ 本次不启动")
+                    return False
+                except OSError:
+                    pass                     # 僵尸锁，继续接管
+        LOCK_PATH.write_text(str(os.getpid()), encoding="utf-8")
+        import atexit
+
+        atexit.register(lambda: LOCK_PATH.unlink(missing_ok=True))
+        return True
+    except Exception as exc:                 # noqa: BLE001
+        print(f"  ! 单实例锁异常（继续运行）：{exc}")
+        return True
+
+
 def main() -> int:
+    if not single_instance():
+        return 2
     ap = argparse.ArgumentParser(description="M2 实机验证（带预期 / 早停 / 失败快照）")
     ap.add_argument("--minutes", type=float, default=12.0, help="主循环预算（分钟）")
     ap.add_argument("--fps", type=float, default=1.0, help="录制帧率")

@@ -130,3 +130,10 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      # ⑯ 状态机完备性（L11）：每个状态必须有出边；unknown 不许动；m2_live 必须单实例
+      - id: state-machine
+        name: 状态机完备性（每状态有出边 + 单实例锁）
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/state_machine_test.py
+        language: system
+        pass_filenames: false
+        always_run: true
