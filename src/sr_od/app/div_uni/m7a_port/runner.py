@@ -7604,6 +7604,7 @@ _FLOW_SEQ = 0
 
 #: 上一次选中的画框指纹（宽, 高, 平均BGR）—— 用来发现"换了个目标"
 _EV_ID_FP: tuple | None = None
+_EV_SWITCH_VOTES = 0
 
 
 def _box_fingerprint(frame, box):
@@ -7654,6 +7655,33 @@ def _dx_for_want(want_px: float) -> float:
 
 
 
+#: 事件框合理性闸门（作者 2026-11-30 裁定 A）
+EV_MIN_W = 100
+EV_X_RANGE = (200, 1720)
+EV_SWITCH_CONFIRM = 2
+
+
+def _ev_plausible(box, fp=None) -> bool:
+    """候选框是否像事件：尺寸 / 位置 / 颜色（偏紫）。"""
+    try:
+        x1, y1 = box[0]
+        x2, y2 = box[1]
+        w = float(x2 - x1)
+        h = float(y2 - y1)
+        cx = (x1 + x2) / 2.0
+        if w < EV_MIN_W or h < 1.5 * w:
+            return False
+        if not (EV_X_RANGE[0] <= cx <= EV_X_RANGE[1]):
+            return False
+        if fp is not None:
+            r, g, b = fp[2]
+            if not (b > g + 15 and r > g + 15):
+                return False
+        return True
+    except Exception:                                # noqa: BLE001
+        return False
+
+
 def _pick_event_box(frame, boxes, fp_locked=None):
     """从候选框里挑出"同一个事件"的那个（作者 2026-11-30 裁定 A：目标要锁定）。
 
@@ -7663,8 +7691,10 @@ def _pick_event_box(frame, boxes, fp_locked=None):
       3. 没有锁定指纹 ⇒ 取最靠中心的一个。
     取"最靠中心"而不是 boxes[0]，是因为同一区域可能同时有 2 个紫色框。
     """
+    boxes = [b for b in (boxes or []) if _ev_plausible(b, _box_fingerprint(frame, b))]
     if not boxes:
         return None, None, "none"
+    global _EV_SWITCH_VOTES
     def _cx(b):
         return (b[0][0] + b[1][0]) / 2.0
     if fp_locked is not None:
@@ -7672,9 +7702,13 @@ def _pick_event_box(frame, boxes, fp_locked=None):
                 for b in boxes]
         same_ok = [b for (b, ok) in same if ok]
         if same_ok:
+            _EV_SWITCH_VOTES = 0
             best = min(same_ok, key=lambda b: abs(_cx(b) - 960))
             return best, _box_fingerprint(frame, best), "same"
+        _EV_SWITCH_VOTES += 1
         best = min(boxes, key=lambda b: abs(_cx(b) - 960))
+        if _EV_SWITCH_VOTES < EV_SWITCH_CONFIRM:
+            return None, None, "pending"
         return best, _box_fingerprint(frame, best), "switched"
     best = min(boxes, key=lambda b: abs(_cx(b) - 960))
     return best, _box_fingerprint(frame, best), "new"
@@ -7760,6 +7794,8 @@ def _flow_step_once_raw() -> str:
     if boxes:
         global _EV_ID_FP
         box, fp, why = _pick_event_box(frame, boxes, _EV_ID_FP)
+        if why == "pending":
+            return "候选都与锁定目标不同源（待确认 {}/{}）⇒ 本轮不动作".format(_EV_SWITCH_VOTES, EV_SWITCH_CONFIRM)
         cx = int((box[0][0] + box[1][0]) / 2)
         fp_txt = f"id=w{fp[0]}xh{fp[1]} 均值{fp[2]} 选={why}" if fp else "id=?"
         if why == "switched":
