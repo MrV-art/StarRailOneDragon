@@ -24,10 +24,18 @@ def _r():
     return runner
 
 
-def _fake_frame(w: int = 3840, h: int = 2160, color=(120, 90, 140)) -> np.ndarray:
-    """纯色假帧：颜色可控，用来验证"偏紫"判据。"""
+def _fake_frame(w: int = 3840, h: int = 2160, color=(120, 90, 140),
+                colorful: bool = False) -> np.ndarray:
+    """假帧：colorful=True 时画彩色块（模拟事件画心，S/CF 都够高）。"""
     img = np.zeros((h, w, 3), dtype=np.uint8)
     img[:, :] = color
+    if colorful:
+        rng = np.random.default_rng(7)
+        for _ in range(40):
+            x = int(rng.integers(0, max(1, w - 80)))
+            y = int(rng.integers(0, max(1, h - 80)))
+            c = tuple(int(v) for v in rng.integers(30, 255, size=3))
+            img[y:y + 80, x:x + 80] = c
     return img
 
 
@@ -38,7 +46,7 @@ def _box(cx: float, cy: float, w: float, h: float):
 def test_plausible_accepts_real_event():
     """真事件（185×307、cx=1149、紫色）必须通过。"""
     R = _r()
-    frame = _fake_frame(color=(128, 88, 115))          # BGR：偏紫
+    frame = _fake_frame(color=(128, 88, 115), colorful=True)   # 彩色画心
     fp = R._box_fingerprint(frame, _box(1149, 300, 185, 307))
     assert R._ev_plausible(_box(1149, 300, 185, 307), fp) is True
 
@@ -81,7 +89,7 @@ def test_pick_returns_none_when_all_rejected():
 def test_pick_prefers_center_when_no_lock():
     """没有锁定时，多个合法候选里取最靠中心的那个。"""
     R = _r()
-    frame = _fake_frame(color=(128, 90, 116))
+    frame = _fake_frame(color=(128, 90, 116), colorful=True)
     boxes = [_box(700, 300, 180, 300), _box(1000, 300, 180, 300)]
     box, _fp, why = R._pick_event_box(frame, boxes, None)
     assert box is not None

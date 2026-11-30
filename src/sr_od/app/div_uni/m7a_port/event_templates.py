@@ -242,7 +242,28 @@ def find_event_boxes(bgr, min_shell_score: float = 0.45) -> list[tuple]:
     for b in boxes + direct_template_boxes(bgr):
         if not any(_iou(b, c) > 0.7 for c in out):
             out.append(b)
-    return out
+
+    # ★ 2026-11-30（作者裁定 A）：出口统一做**颜色/饱和度校验**。
+    #   灰度模板只负责"找候选"；"是不是事件"由 verify_event_crop 决定。
+    #   实测：灯泡/文字这类灰度物体 S≈35，事件 S≈107+ ⇒ 在这里被挡掉。
+    try:
+        _h, _w = bgr.shape[:2]
+        _k = _frame_scale(_w)
+        _keep: list[tuple] = []
+        for _b in out:
+            _x1, _y1 = int(_b[0][0] * _k), int(_b[0][1] * _k)
+            _x2, _y2 = int(_b[1][0] * _k), int(_b[1][1] * _k)
+            _crop = bgr[max(0, _y1):_y2, max(0, _x1):_x2]
+            if _crop.size == 0:
+                continue
+            _ok, _smean, _cf = verify_event_crop(_crop)
+            if _ok:
+                _keep.append(_b)
+            else:
+                print("  [EV] 剔除不可信候选 S=%.1f CF=%.1f" % (_smean, _cf), flush=True)
+        return _keep
+    except Exception:                                  # noqa: BLE001
+        return out
 
 
 

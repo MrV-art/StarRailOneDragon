@@ -7661,7 +7661,7 @@ EV_X_RANGE = (200, 1720)
 EV_SWITCH_CONFIRM = 2
 
 
-def _ev_plausible(box, fp=None) -> bool:
+def _ev_plausible(box, fp=None, frame=None) -> bool:
     """候选框是否像事件：尺寸 / 位置 / 颜色（偏紫）。"""
     try:
         x1, y1 = box[0]
@@ -7673,7 +7673,21 @@ def _ev_plausible(box, fp=None) -> bool:
             return False
         if not (EV_X_RANGE[0] <= cx <= EV_X_RANGE[1]):
             return False
-        if fp is not None:
+        # ★ 2026-11-30（作者裁定 A）：颜色判据**复用 event_templates 的唯一实现**
+        #   （原来手写 R/B>G+15；事件材质各异，改用饱和度+色彩丰富度更稳）
+        if frame is not None:
+            from sr_od.app.div_uni.m7a_port.event_templates import (
+                _frame_scale, verify_event_crop)
+            _k = _frame_scale(frame.shape[1])
+            _crop = frame[max(0, int(y1 * _k)):int(y2 * _k),
+                          max(0, int(x1 * _k)):int(x2 * _k)]
+            if _crop.size == 0:
+                return False
+            _ok_color, _s, _cf = verify_event_crop(_crop)
+            if not _ok_color:
+                return False
+        elif fp is not None:
+            # 没有整帧时的退路：仍用指纹均值做弱颜色判断（离线用例用）
             r, g, b = fp[2]
             if not (b > g + 15 and r > g + 15):
                 return False
@@ -7732,7 +7746,7 @@ def _pick_event_box(frame, boxes, fp_locked=None):
       3. 没有锁定指纹 ⇒ 取最靠中心的一个。
     取"最靠中心"而不是 boxes[0]，是因为同一区域可能同时有 2 个紫色框。
     """
-    boxes = [b for b in (boxes or []) if _ev_plausible(b, _box_fingerprint(frame, b))]
+    boxes = [b for b in (boxes or []) if _ev_plausible(b, _box_fingerprint(frame, b), frame)]
     if not boxes:
         return None, None, "none"
     global _EV_SWITCH_VOTES
@@ -7836,7 +7850,7 @@ def _flow_step_once_raw() -> str:
     #   否则"只剩假框"时 boxes 非空 ⇒ 走"都不可信 ⇒ 不动作"，永远到不了抖动重捕。
     _boxes_raw = boxes
     boxes = [b for b in _boxes_raw
-             if _ev_plausible(b, _box_fingerprint(frame, b))]
+             if _ev_plausible(b, _box_fingerprint(frame, b), frame)]
     if len(boxes) != len(_boxes_raw):
         log.info("事件候选过滤：%d → %d（剔除不可信）", len(_boxes_raw), len(boxes))
     if boxes:

@@ -134,8 +134,14 @@ def main() -> int:
         print("  函数目录是最新的")
         return 0
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(text, encoding="utf-8")
+    # ★ 2026-11-30：**内容没变就不写盘**。pre-commit 会因为"hook 修改了文件"判失败，
+    #   而这道 hook 每次提交都跑 ⇒ 必须幂等（实测两次哈希一致，但原子写仍会改 mtime）。
+    cur = OUT.read_text(encoding="utf-8") if OUT.is_file() else ""
     n = text.count("\n| `")
+    if cur == text:
+        print(f"  函数目录已是最新（约 {n} 个函数，未写盘）")
+        return 0
+    OUT.write_text(text, encoding="utf-8")
     print(f"  已生成 {OUT}（约 {n} 个函数）")
     return 0
 
