@@ -5318,6 +5318,12 @@ def _handle_event_ui(max_pages: int = 12) -> bool:
     same = 0
     _event_prev_sig = _screen_sig()
     for i in range(max_pages):
+        # ★ 2026-12-01：**领奖弹窗**（reward_popup）要先点空白关掉，否则一直挡着。
+        if _screen_kind() == "reward_popup":
+            log.info("事件页：奖励弹窗 ⇒ 点空白关闭")
+            _send_click_norm(0.50, 0.90)
+            time.sleep(1.2)
+            continue
         if _stage_text():
             log.info("事件页已处理完（阶段行恢复），共 %d 次点击", i)
             _decide("event_page", clicks=i, done=True)
