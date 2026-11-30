@@ -2382,8 +2382,13 @@ def _find_door_by_templates(bgr=None, min_score: float = 0.65):
 
 
 
-def _frame_door_box():
+def _frame_door_box(fast: bool = False):
     """从**当前帧**取门框：**整门模板优先**，眼睛法兜底。
+
+    ``fast=True``：**只用五档整门模板**（≈0.9s），跳过眼睛法(1.5s)与眼睛锚点(≈4s)。
+    2026-11-30 实测：`_frame_door_box()` 全链 **6.6 秒**/次（模板 0.9 + 眼睛 1.5 + 锚点 4.2），
+    而 SEARCH 每步都调它 ⇒ 80 步 = 8.8 分钟（r113 实测 20 步 3 分钟）。
+    SEARCH 是"远处扫一圈找门"，模板（五档覆盖远/中远/中/中近/贴门）足够 ⇒ 用 fast。
 
     2026-11-29 19:3x（作者要求"多几个素材更稳"）：五档手工模板覆盖 远/中远/中/中近/贴门，
     模板命中即直接用它的框（边界天然一致，不会随距离漂移）；都没命中才退回眼睛法。
@@ -2395,6 +2400,8 @@ def _frame_door_box():
     if box is not None:
         log.debug("门：整门模板命中 %s（分 %.3f）", name, sc)
         return box
+    if fast:
+        return None                      # fast：不跑眼睛法/眼睛锚点（那 5.7 秒留给别处）
     return _find_door_by_eyes(bgr=frame)
 
 
@@ -3893,10 +3900,10 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS) -> bool:
         _decide("door_v2", terminal=name, ok=ok, resets=_resets)
         return ok
 
-    def _judge_door():
-        """M1：原地判门（一次抓帧，模板优先/眼睛兜底）。"""
+    def _judge_door(fast: bool = False):
+        """判门：模板优先/眼睛兜底。``fast=True`` 只跑模板（SEARCH 每步用）。"""
         try:
-            return _frame_door_box()
+            return _frame_door_box(fast=fast)
         except Exception as exc:             # noqa: BLE001
             log.warning("判门异常 %s: %s", type(exc).__name__, exc)
             return None
@@ -3906,7 +3913,7 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS) -> bool:
         for i in range(_search_steps):
             _turn_ctx("after_battle_find_door", "search", _search_step_deg / 120.0)
             time.sleep(0.28)
-            box = _judge_door()
+            box = _judge_door(fast=True)      # ★ 实测：全链 6.6s/步 ⇒ SEARCH 必须用 fast(0.9s)
             if box is not None:
                 log.info("SEARCH 第 %d/%d 步命中门 %r", i + 1, _search_steps, box)
                 _decide("door_v2", phase="search_hit", step=i + 1)
@@ -3961,6 +3968,7 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS) -> bool:
     if _resets < 1:
         _resets += 1
         log.info("找不到门 ⇒ 重置位置（第 %d/1 次，暂离重进约 25s）", _resets)
+        _clear_ev_marks("过门链重置后")
         _decide("door_v2", phase="reset", count=_resets)
         try:
             _reset_position_closed(timeout=90.0)
@@ -4665,6 +4673,19 @@ def _ev_handled(box) -> bool:
 
 def _mark_ev(box) -> None:
     _EV_DONE.append((_ev_sig(box), time.monotonic()))
+
+
+def _clear_ev_marks(why: str = "") -> None:
+    """清空"事件已处理"标记（**重置位置之后必须清**）。
+
+    ★ 2026-11-30 实测（r113）：事件被判 BEHIND 时被 `_mark_ev` 标成"处理过"，
+      重置回到正面后同一事件仍被跳过（日志「共枚举 1 个候选，成功互动 0 个」），
+      ⇒ 事件永远不互动。重置 = 位置变了，旧标记不该继续生效。
+    """
+    n = len(_EV_DONE)
+    _EV_DONE.clear()
+    if n:
+        log.info("事件标记已清空（%d 条）%s", n, f"：{why}" if why else "")
 
 
 def _any_handled_in_view(owner) -> bool:
@@ -6243,6 +6264,7 @@ def _our_event_stage(self) -> None:
                 _reset_position_closed(timeout=90.0)
             except Exception as exc:             # noqa: BLE001
                 log.warning("事件背面重置异常 %s: %s", type(exc).__name__, exc)
+            _clear_ev_marks("事件背面重置后")       # ★ 位置变了，旧"已处理"标记作废
             continue                                  # 重置后**重新枚举**
         break
     log.info("事件区：共枚举 %d 个候选，成功互动 %d 个 ⇒ 转找门", len(_evs), _done)
