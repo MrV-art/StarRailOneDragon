@@ -101,3 +101,50 @@ def test_merge_keeps_template_box(frame):
     assert tpl
     merged = R._interact_candidates(None, use_templates=True, bgr=frame) or []
     assert any(_iou(tpl[0], b) >= 0.5 for b in merged), "合并后模板框丢了"
+
+
+# --------------------------------------------------------------------------- 外壳几何
+def _fixture(name: str):
+    import cv2
+    import numpy as np
+
+    from tests_support import FIXTURES  # noqa: F401  (占位，实际下面直接算路径)
+
+    p = FIXTURES / name
+    return cv2.imdecode(np.fromfile(str(p), dtype=np.uint8), cv2.IMREAD_COLOR)
+
+
+def test_shell_finds_event_without_using_painting():
+    """外壳几何（只看紫色边框形状，不看画心）必须命中事件、且落在事件框附近。"""
+    from pathlib import Path
+
+    import cv2
+    import numpy as np
+
+    from sr_od.app.div_uni.m7a_port import event_templates as ET
+
+    fx = Path(__file__).resolve().parent / "fixtures" / "ui" / "in_run__事件在正面_标题牌1.png"
+    img = cv2.imdecode(np.fromfile(str(fx), dtype=np.uint8), cv2.IMREAD_COLOR)
+    shells = ET.shell_boxes(img)
+    assert shells, "外壳检测没找到事件（紫色边框 + 四边形）"
+    (x1, y1), (x2, y2) = shells[0]
+    assert 200 < x1 < 400 and 200 < y1 < 320, f"外壳位置异常：{shells[0]}"
+    assert 0.55 <= (x2 - x1) / (y2 - y1) <= 0.95, "宽高比不在事件画框范围"
+    score = ET.confirm_by_shell_template(img, shells[0])
+    assert score >= 0.45, f"框套模板复核分过低：{score:.3f}"
+
+
+def test_shell_no_false_positive_on_other_ui():
+    """暂停面板 / 差分宇宙主页 不该冒出"事件外壳"（防误报）。"""
+    from pathlib import Path
+
+    import cv2
+    import numpy as np
+
+    from sr_od.app.div_uni.m7a_port import event_templates as ET
+
+    base = Path(__file__).resolve().parent / "fixtures" / "ui"
+    for name in ("pause__暂停面板.png", "du_home__乐园漫记.png"):
+        img = cv2.imdecode(np.fromfile(str(base / name), dtype=np.uint8), cv2.IMREAD_COLOR)
+        assert ET.shell_boxes(img) == [], f"{name} 上误检出了事件外壳"
+        assert ET.find_event_boxes(img) == [], f"{name} 上合并入口误检"

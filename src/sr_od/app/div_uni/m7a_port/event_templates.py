@@ -1,12 +1,18 @@
 # -*- coding: utf-8 -*-
-"""**事件模板检测**（作者 2026-11-30：拍了两张事件素材，做多尺度模板匹配）
+"""**事件检测：外壳几何 + 掩码模板确认**（作者 2026-11-30 裁定 C）
 
-为什么加：事件原来只有 YOLO（概率性）—— 同一帧有时检出、有时 0 个，
-`_rotate_feature_to_center` 拿到抖动的 getter 就会"居中 2 轮丢框 ⇒ 转开镜头"。
-门的模板匹配是确定性的、每帧都给框，所以门居中能收敛。这里给事件补上同类能力。
+为什么不能像门那样"一张模板走天下"：门的图案固定；事件的**画心各不相同**，
+但**外框是同一套**（紫色花纹边框 + 黑白锯齿边 + 硬质画架腿 + 统一 3:4 比例）。
+所以这里只看外壳，不看画心：
 
-用法（由 `runner._interact_candidates(use_templates=True)` 调用，**保持单一入口**）：
-    本模块只提供"给定帧 → 事件框列表（1920 空间）"，不自己调检测/不走流程。
+  ① 外壳几何（与画心无关，因此**能推广到任意事件**）
+        HSV 紫色掩码 → 形态学 → 轮廓 → approxPolyDP 四边 → 宽高比/面积/内部亮度筛选
+  ② 掩码模板确认（把素材的画心涂黑，只匹配框套）
+        OpenCV matchTemplate + mask（TM_CCORR_NORMED）在候选 ROI 上复核，排除"同样是紫色但形状不对"的误报
+  ③ 直接模板匹配兜底（外壳检测漏掉时仍能命中）
+
+坐标约定：返回 **1920 归一化空间**的框（与 runner 里 `_interact_candidates` 一致）。
+实测（2026-11-30）：外壳检测在正面截图上得到 (283,243)-(482,478)，与模板匹配的 (287,234)-(481,498) 几乎重合。
 """
 
 from __future__ import annotations
@@ -16,27 +22,144 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[5]
 TPL_DIR = ROOT / "assets" / "images" / "screen" / "divergent_universe"
 
-#: 事件模板（原生 4K 裁切）。目前只有两档：中近(608×828) / 近(336×456)
+#: 紫色外壳的 HSV 范围（两张素材实测：H 中位 144，p05~p95 = 135~168）
+H_LO, H_HI = 135, 175
+S_MIN, V_MIN = 60, 60
+#: 宽高比（事件画框约 3:4；留余量给透视）
+AR_LO, AR_HI = 0.55, 0.95
+#: 面积下限（占整帧比例）
+AREA_MIN_RATIO = 0.004
+
+
 def template_paths() -> list[Path]:
     return sorted(TPL_DIR.glob("event_4k_*.png"))
 
 
 _TPL_CACHE: dict[str, object] = {}
-
-#: 尺度扫描范围（相对模板原始尺寸）。4K 帧上事件从 ~110px 到 ~900px 高都可能出现
 SCALES = (0.16, 0.20, 0.24, 0.29, 0.34, 0.40, 0.47, 0.55, 0.64, 0.74,
           0.85, 0.97, 1.10, 1.25)
 
 
-def find_event_boxes(bgr, min_score: float = 0.62, max_hits: int = 3) -> list[tuple]:
-    """返回事件框列表 ``[((x1,y1),(x2,y2)), ...]``，坐标是 **1920 归一化空间**。
-
-    两段式（照抄门那套性能做法）：
-      ① 粗搜：把帧和模板都缩到 1/4，扫所有尺度，取分数最高的一批位置；
-      ② 精修：只在命中 ROI 上用原分辨率试 ±0.03/±0.06 五个尺度，取最高分。
-    """
+def _load(path: Path, flag: int):
     import cv2
     import numpy as np
+
+    key = f"{path}:{flag}"
+    got = _TPL_CACHE.get(key)
+    if got is None:
+        img = cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), flag)
+        if img is None:
+            return None
+        _TPL_CACHE[key] = img
+        got = img
+    return got
+
+
+def _frame_scale(w: int) -> float:
+    """4K 帧 → 1920 空间的缩放比。"""
+    return w / 1920.0
+
+
+# ----------------------------------------------------------------------------- ① 外壳
+def shell_boxes(bgr) -> list[tuple]:
+    """外壳几何检测，返回 1920 空间的框（不含画心信息，故对任意事件成立）。"""
+    import cv2
+    import numpy as np
+
+    if bgr is None:
+        return []
+    k = _frame_scale(bgr.shape[1])
+    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+    mask = cv2.inRange(hsv, np.array([H_LO, S_MIN, V_MIN]), np.array([H_HI, 255, 255]))
+    kk = np.ones((9, 9), np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kk, iterations=2)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kk, iterations=1)
+    cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    H, W = bgr.shape[:2]
+    out = []
+    for c in cnts:
+        if cv2.contourArea(c) < W * H * AREA_MIN_RATIO:
+            continue
+        peri = cv2.arcLength(c, True)
+        quad = cv2.approxPolyDP(c, 0.02 * peri, True)
+        if len(quad) != 4:
+            continue
+        x, y, w, h = cv2.boundingRect(quad)
+        if h <= 0 or w <= 0:
+            continue
+        ar = w / float(h)
+        if not (AR_LO <= ar <= AR_HI):
+            continue
+        inner = bgr[y + int(h * 0.15): y + int(h * 0.85), x + int(w * 0.15): x + int(w * 0.85)]
+        if inner.size == 0 or inner.reshape(-1, 3).mean() < 40:
+            continue
+        out.append(((x / k, y / k), ((x + w) / k, (y + h) / k)))
+    return out
+
+
+# ----------------------------------------------------------------------------- ② 掩码模板
+def _shell_template(path: Path, inner: float = 0.70):
+    """把素材的画心涂黑，只留"框套"，返回 (彩图, 掩码)。"""
+    import cv2
+    import numpy as np
+
+    img = _load(path, cv2.IMREAD_COLOR)
+    if img is None:
+        return None, None
+    h, w = img.shape[:2]
+    tpl = img.copy()
+    mask = np.full((h, w), 255, np.uint8)
+    x0, x1 = int(w * (1 - inner) / 2), int(w * (1 + inner) / 2)
+    y0, y1 = int(h * (1 - inner) / 2), int(h * (1 + inner) / 2)
+    tpl[y0:y1, x0:x1] = 0             # 画心涂黑
+    mask[y0:y1, x0:x1] = 0            # 画心不参与匹配
+    return tpl, mask
+
+
+def confirm_by_shell_template(bgr, box, min_score: float = 0.45) -> float:
+    """用"框套模板"在候选 ROI 上复核，返回最高分（0~1）。"""
+    import cv2
+
+    if bgr is None:
+        return 0.0
+    k = _frame_scale(bgr.shape[1])
+    (x1, y1), (x2, y2) = box
+    X1, Y1, X2, Y2 = int(x1 * k), int(y1 * k), int(x2 * k), int(y2 * k)
+    pad_x = int((X2 - X1) * 0.25)
+    pad_y = int((Y2 - Y1) * 0.25)
+    rx0, ry0 = max(0, X1 - pad_x), max(0, Y1 - pad_y)
+    rx1 = min(bgr.shape[1], X2 + pad_x)
+    ry1 = min(bgr.shape[0], Y2 + pad_y)
+    roi = bgr[ry0:ry1, rx0:rx1]
+    if roi.size == 0:
+        return 0.0
+    roi_g = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+    best = 0.0
+    for p in template_paths():
+        tpl, mask = _shell_template(p)
+        if tpl is None:
+            continue
+        tpl_g = cv2.cvtColor(tpl, cv2.COLOR_BGR2GRAY)
+        for s in (0.85, 0.95, 1.05, 1.15):
+            w = int((X2 - X1) * s)
+            h = int((Y2 - Y1) * s)
+            if w < 40 or h < 40 or w >= roi_g.shape[1] or h >= roi_g.shape[0]:
+                continue
+            t = cv2.resize(tpl_g, (w, h), interpolation=cv2.INTER_AREA)
+            m = cv2.resize(mask, (w, h), interpolation=cv2.INTER_NEAREST)
+            try:
+                res = cv2.matchTemplate(roi_g, t, cv2.TM_CCORR_NORMED, mask=m)
+            except cv2.error:
+                continue
+            _mn, mx, _ml, _loc = cv2.minMaxLoc(res)
+            best = max(best, float(mx))
+    return best
+
+
+# ----------------------------------------------------------------------------- ③ 直接模板
+def direct_template_boxes(bgr, min_score: float = 0.62, max_hits: int = 3) -> list[tuple]:
+    """原始"整图模板匹配"（外壳漏检时兜底），返回 1920 空间框。"""
+    import cv2
 
     if bgr is None:
         return []
@@ -47,30 +170,21 @@ def find_event_boxes(bgr, min_score: float = 0.62, max_hits: int = 3) -> list[tu
     H, W = gray.shape[:2]
     q = 4
     small = cv2.resize(gray, (W // q, H // q), interpolation=cv2.INTER_AREA)
-    coarse: list[tuple[float, Path, float, tuple[int, int], object]] = []
+    coarse = []
     for p in paths:
-        key = str(p)
-        tg = _TPL_CACHE.get(key)
+        tg = _load(p, cv2.IMREAD_GRAYSCALE)
         if tg is None:
-            img = cv2.imread(key, cv2.IMREAD_GRAYSCALE)
-            if img is None:
-                continue
-            _TPL_CACHE[key] = img
-            tg = img
+            continue
         for s in SCALES:
-            w = int(tg.shape[1] * s / q)
-            h = int(tg.shape[0] * s / q)
+            w, h = int(tg.shape[1] * s / q), int(tg.shape[0] * s / q)
             if w < 24 or h < 24 or w >= small.shape[1] or h >= small.shape[0]:
                 continue
             tt = cv2.resize(tg, (w, h), interpolation=cv2.INTER_AREA)
             res = cv2.matchTemplate(small, tt, cv2.TM_CCOEFF_NORMED)
             _mn, mx, _ml, loc = cv2.minMaxLoc(res)
             coarse.append((float(mx), p, s, loc, tg))
-    if not coarse:
-        return []
     coarse.sort(key=lambda t: -t[0])
-    hits: list[tuple] = []
-    used: list[tuple[int, int]] = []
+    hits, used = [], []
     for score0, p, s0, loc, tg in coarse:
         if len(hits) >= max_hits:
             break
@@ -99,7 +213,35 @@ def find_event_boxes(bgr, min_score: float = 0.62, max_hits: int = 3) -> list[tu
             continue
         x, y, w, h = best[1]
         used.append((cx, cy))
-        k = W / 1920.0                       # 4K → 1920 归一化
-        hits.append((((x / k), (y / k)), ((x + w) / k, (y + h) / k)))
-        del np
+        k = _frame_scale(W)
+        hits.append(((x / k, y / k), ((x + w) / k, (y + h) / k)))
     return hits
+
+
+# ----------------------------------------------------------------------------- 合并入口
+def find_event_boxes(bgr, min_shell_score: float = 0.45) -> list[tuple]:
+    """**唯一入口**：外壳检测 → 掩码模板确认 → 直接模板兜底 → 去重。"""
+    boxes: list[tuple] = []
+    for b in shell_boxes(bgr):
+        score = confirm_by_shell_template(bgr, b)
+        if score >= min_shell_score:
+            boxes.append(b)
+    if not boxes:                                  # 外壳一个都没过 ⇒ 兜底
+        boxes = direct_template_boxes(bgr)
+    out: list[tuple] = []
+    for b in boxes + direct_template_boxes(bgr):
+        if not any(_iou(b, c) > 0.7 for c in out):
+            out.append(b)
+    return out
+
+
+def _iou(a, b) -> float:
+    ax1, ay1 = a[0]
+    ax2, ay2 = a[1]
+    bx1, by1 = b[0]
+    bx2, by2 = b[1]
+    ix = max(0.0, min(ax2, bx2) - max(ax1, bx1))
+    iy = max(0.0, min(ay2, by2) - max(ay1, by1))
+    inter = ix * iy
+    union = (ax2 - ax1) * (ay2 - ay1) + (bx2 - bx1) * (by2 - by1) - inter
+    return inter / union if union > 0 else 0.0
