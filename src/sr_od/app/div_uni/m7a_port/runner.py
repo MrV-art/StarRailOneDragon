@@ -6608,6 +6608,13 @@ def _screen_kind() -> str:
     #   用我们自己的帧 OCR 判断（OneDragon 通道在这个场景也不可靠）。
     # ★★ 2026-11-30：**手机菜单**（角色/商店/好友/委托…）。在世界里按 ESC 会打开它；
     #   原来把它判成 unknown，然后 unknown 分支又按 ESC ⇒ 开/关死循环。
+    # ★★ 2026-11-30：**继续进度后的确认弹窗**
+    #   「提示 / 当前存档非本周演算进度…确定继续进度吗？ / 取消 / 确认」
+    #   重置流程原来没有这个状态 ⇒ 点了「继续进度」后停在弹窗上、报 unknown 卡死。
+    _JOIN = "".join(t for (t, _rx, _ry) in _rows)
+    if "确定继续进度" in _JOIN or ("确认" in _JOIN and "取消" in _JOIN and "提示" in _JOIN):
+        return "du_confirm"
+
     _PHONE_KW = ("商店", "好友", "委托", "背包", "成就", "指南", "旅途事记")
     _phone_hits = sum(1 for (t, _rx, _ry) in _rows if any(k in t for k in _PHONE_KW))
     if _phone_hits >= 2:
@@ -6621,14 +6628,13 @@ def _screen_kind() -> str:
     except Exception as exc:                        # noqa: BLE001
         log.debug('_screen_kind 忽略异常', exc)
     return "unknown"
+def _click_reset_button(text: str, crop, exact: bool = True) -> bool:
+    """在指定区域里找到**按钮文字**并点它。
 
-def _click_reset_button(text: str, crop) -> bool:
-    """在指定区域里找到文字并点它（作者 2026-11-30：**全部改用我们自己的帧**）。
-
-    ★ 为什么不能用 `auto.ocr_result`：差分宇宙暂停面板（週期演算 overlay）会遮住
-      OneDragon 那条截图通道 —— 它拿到的帧里根本没有面板 ⇒ 读不到「暂离」
-      ⇒ 判定对了也点不到。这里改成：帧 OCR（`_ocr_frame_norm`）+ 比例坐标点击
-      （`_send_click_norm`），全链路不依赖 auto 通道。
+    ★★ 2026-11-30 作者实测纠正：「弹窗里我点的是『…确定继续进度吗？』这段**正文**，
+      不是『继续进度』按钮」。根因是原来用**子串匹配**（`text in t`）——
+      正文里含有「继续进度」四个字就会被当成按钮 ⇒ 鼠标一直点正文、界面毫无反应。
+      ⇒ 默认改成**精确相等**（去空白后 `t == text`）；只有显式 `exact=False` 才允许包含匹配。
     """
     rows = _ocr_frame_norm()
     if not rows:
@@ -6636,16 +6642,24 @@ def _click_reset_button(text: str, crop) -> bool:
         return False
     x1, y1 = crop[0], crop[1]
     x2, y2 = x1 + crop[2], y1 + crop[3]
-    cand = [(rx, ry, t) for (t, rx, ry) in rows if text in t and x1 <= rx <= x2 and y1 <= ry <= y2]
+
+    def _in_crop(rx, ry) -> bool:
+        return x1 <= rx <= x2 and y1 <= ry <= y2
+
+    def _norm(t: str) -> str:
+        return (t or "").replace(" ", "").replace("\u3000", "").strip()
+
+    want = _norm(text)
+    cand = [(rx, ry, t) for (t, rx, ry) in rows if _in_crop(rx, ry) and (
+        _norm(t) == want if exact else want in _norm(t))]
+    if not cand and exact:
+        # 精确匹配不到：打印该区域内的文字，便于判断是"按钮没出现"还是"文字被拆开"
+        inside = [(t, round(rx, 3), round(ry, 3)) for (t, rx, ry) in rows if _in_crop(rx, ry)]
+        log.warning("重置：区域 %r 内没有**精确等于**「%s」的文字；区域内文字=%r",
+                    crop, text, [t for (t, _rx, _ry) in inside][:8])
+        return False
     if not cand:
-        # ★ 2026-11-30：UI 布局和旧裁剪区可能不一致 ⇒ 退化成**整帧查找**（并记录）
-        cand = [(rx, ry, t) for (t, rx, ry) in rows if text in t]
-        if cand:
-            log.info("重置：「%s」不在区域 %r 内，改为整帧命中", text, crop)
-        else:
-            log.warning("重置：整帧也没找到「%s」；屏幕文字=%r", text,
-                        [t for (t, _rx, _ry) in rows][:8])
-            return False
+        return False
     cand.sort(key=lambda p: abs(p[0] - (x1 + x2) / 2) + abs(p[1] - (y1 + y2) / 2))
     rx, ry, t = cand[0]
     log.info("重置：点「%s」@(%.3f, %.3f)", t, rx, ry)
@@ -6764,6 +6778,16 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
                 last_action = _t.monotonic()
                 expect_until = last_action + ESC_IN_TRANSITION_GRACE
                 log.info("重置：世界入口按 F 进差分宇宙界面")
+
+        elif kind == "du_confirm":
+            # 确认继续进度（整帧区域内找「确认」并点）
+            if _act_allowed():
+                if _click_reset_button("确认", (0.0, 0.0, 1.0, 1.0)):
+                    acts["leave"] += 1        # 计入"推进"
+                    expect_until = _t.monotonic() + ESC_IN_TRANSITION_GRACE
+                else:
+                    log.warning("重置：du_confirm 里没点到「确认」")
+                last_action = _t.monotonic()
 
         elif kind == "du_home":
             if _act_allowed():
