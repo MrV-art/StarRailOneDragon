@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-FIXTURES = ROOT / "debug" / "fixtures" / "ui"
+FIXTURES = ROOT / "tests" / "fixtures" / "ui"
 sys.path.insert(0, str(ROOT / "src"))
 
 
