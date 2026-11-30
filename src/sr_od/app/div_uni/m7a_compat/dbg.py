@@ -85,7 +85,9 @@ def decide(gate: str, **fields) -> None:
         _hud.set(state=_state_s, action=_act, detail=_det)
         _ctx = "  ".join(f"{k}={v}" for k, v in _CONTEXT.items())
         _det2 = (_det + "  " + _ctx).strip() if _ctx else _det
+        _HEARTBEAT.update(state=_state_s, action=_act, detail=_det2)
         _write_status_json(_state_s, _act, _det2)
+        start_heartbeat()        # 第一次决策就把心跳开起来（幂等）
     except Exception:                    # noqa: BLE001
         pass
     payload = {}
@@ -189,3 +191,37 @@ def _write_status_json(state: str, action: str, detail: str) -> None:
                       ensure_ascii=False)
     except Exception:                        # noqa: BLE001
         pass
+
+# ---------------------------------------------------------------------------
+# 心跳：只要**进程活着**就刷新状态文件的 ts
+# ---------------------------------------------------------------------------
+# 作者 2026-11-30：「状态卡没更新」 —— 原来只在 decide() 时写文件，
+# 而入口链（OneDragon 的 entry 流程）长时间不调用我们的 decide ⇒ 卡片一直显示旧数据。
+# 现在起一个后台线程，每 1.5 秒把"最后一次状态"重写一遍（ts = now），
+# 脚本一挂掉 ts 就不再更新 ⇒ 卡片自动变红提示"脚本没在跑"。
+_HEARTBEAT = {"on": False, "state": "start", "action": "", "detail": ""}
+
+
+def start_heartbeat(interval: float = 1.5) -> None:
+    if _HEARTBEAT["on"]:
+        return
+    _HEARTBEAT["on"] = True
+    import threading
+    import time as _beat_t
+
+    def _beat():
+        # ★ 2026-11-30：原来这里用 `_time.sleep`，而 `_time` 只在别的函数里局部导入
+        #   ⇒ 第一轮就 NameError，线程静默死掉，状态卡永远不刷新（作者当场发现）。
+        while _HEARTBEAT["on"]:
+            try:
+                _write_status_json(_HEARTBEAT["state"], _HEARTBEAT["action"],
+                                   _HEARTBEAT["detail"])
+            except Exception:                # noqa: BLE001
+                pass
+            _beat_t.sleep(interval)
+
+    threading.Thread(target=_beat, name="divuni-status-heartbeat", daemon=True).start()
+
+
+def stop_heartbeat() -> None:
+    _HEARTBEAT["on"] = False
