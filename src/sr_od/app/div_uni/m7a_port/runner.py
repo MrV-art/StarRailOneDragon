@@ -7682,6 +7682,47 @@ def _ev_plausible(box, fp=None) -> bool:
         return False
 
 
+#: 抖动重捕：单次幅度（dx/px≈0.000267 ⇒ 0.010 ≈ 37px）与每个事件的预算
+WIGGLE_DX = 0.010
+WIGGLE_BUDGET = 2
+_WIGGLE_USED: dict = {}          # 目标指纹 -> 已抖动次数（每个事件 ≤ WIGGLE_BUDGET）
+
+
+def _wiggle_reacquire(getter, label: str = "event", key: str = ""):
+    """**抖动重捕**（唯实现）：小幅转 → 反向转 → 回正，每步都检测一次。
+
+    ★ 2026-11-30 作者定案：**只在"没有历史位置"时用**（有历史就交给 `TargetTracker` 预测，
+      回头重抓是浪费时间）。场景：
+        · 刚进事件区：标题牌≥1 但画框=0，且跟踪器没有位置
+        · 退出事件面板回来，跟踪器已过期（调用方先 `clear()`）
+      净转角为 0（-dx → +2dx → -dx），不会把已经对准的方向转歪。
+
+    :param getter: 无参函数，返回候选框或 None（复用调用方的检测，不新写检测）
+    :param key:    预算记账用的键（一般传目标指纹或 "session"）
+    :return: (box | None, 说明文本)
+    """
+    used = _WIGGLE_USED.get(key, 0)
+    if used >= WIGGLE_BUDGET:
+        return None, f"抖动预算已用尽（{used}/{WIGGLE_BUDGET}）⇒ 不再抖动"
+    _WIGGLE_USED[key] = used + 1
+
+    from sr_od.app.div_uni.m7a_port import move_policy as _wig_mp
+
+    plan = ((-WIGGLE_DX, 1), (+2 * WIGGLE_DX, 2), (-WIGGLE_DX, 3))
+    for dx, step in plan:
+        _turn_ctx("event_area_enter", _wig_mp.TURN_FINE, dx)
+        time.sleep(0.55)
+        box = getter()
+        if box is not None:
+            log.info("%s 抖动重捕：第 %d 下抓到（dx=%+.3f，本轮预算 %d/%d）",
+                     label, step, dx, _WIGGLE_USED[key], WIGGLE_BUDGET)
+            print(f"    {label} 抖动重捕：第 {step} 下抓到 dx={dx:+.3f}", flush=True)
+            return box, f"抖动第 {step} 下抓到"
+    print(f"    {label} 抖动重捕：3 下都没抓到（本轮预算 {_WIGGLE_USED[key]}/{WIGGLE_BUDGET}）",
+          flush=True)
+    return None, f"抖动 3 下仍无框（预算 {_WIGGLE_USED[key]}/{WIGGLE_BUDGET}）"
+
+
 def _pick_event_box(frame, boxes, fp_locked=None):
     """从候选框里挑出"同一个事件"的那个（作者 2026-11-30 裁定 A：目标要锁定）。
 
@@ -7835,10 +7876,19 @@ def _flow_step_once_raw() -> str:
                 f"（标题牌={len(titles)} 画框={len(boxes)}）")
     if titles or _EV_TRK.x is not None:
         if _EV_TRK.x is None:
-            # 本进程还没有过任何成功观测 ⇒ 谈不上预测，退回"小步转向重看"
-            _turn_step("event_area_enter", _mv.TURN_FINE, sign=-1)
+            # 作者 2026-11-30 定案：无历史位置时用**抖动重捕**（净回正），
+            # 不再"单向转一小步"（那是净偏移，会越转越歪）。
+            from sr_od.app.div_uni.m7a_port import event_templates as _et3
+            _key = f"{_EV_ID_FP}" if _EV_ID_FP is not None else "session"
+            _box, _note = _wiggle_reacquire(lambda: (_et3.find_event_boxes(_frame_grab()) or [None])[0],
+                                            label="event", key=_key)
+            if _box is not None:
+                _cx = int((_box[0][0] + _box[1][0]) / 2)
+                _EV_TRK.update(_cx, 0.0)
+                return (f"有标题牌{[(int(x), int(y)) for x, y in titles]}但画框=0"
+                        f"（无历史位置）⇒ {_note} cx={_cx}（标题牌=1）")
             return (f"有标题牌{[(int(x), int(y)) for x, y in titles]}但画框=0"
-                    f"（无历史位置）⇒ 左转一小步重看（不乱走）")
+                    f"（无历史位置）⇒ {_note} ⇒ 本轮不动作")
         pred = _EV_TRK.miss()
         if pred is not None:
             # ★ 卡尔曼：画框被角色挡住时，用预测位置继续决策（不判"没目标"）
