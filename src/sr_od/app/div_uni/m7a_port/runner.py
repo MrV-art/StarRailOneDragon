@@ -2596,7 +2596,7 @@ def _rotate_feature_to_center(getter, tol_ratio: float = 0.02, max_iters: int = 
             # ★ 2026-11-30 实测：dx>0 ⇒ 镜头左转 ⇒ 特征右移；想让特征往左（err<0）就发 dx>0
             #   ⇒ dx = err * 标定（dx/px），一次到位；仍走唯一受控入口 _turn_ctx。
             global _TURN_DX_PER_PX, _TURN_DX_SAMPLES
-            dx = max(-0.06, min(0.06, err * _TURN_DX_PER_PX))
+            dx = _dx_for_want(-err)          # want = 960 - cx = -err
             if abs(dx) < 0.002:
                 log.info("%s 居中完成：偏差 %.0fpx 已在死区（adaptive, 第 %d 轮）", label, err, i)
                 return True
@@ -2608,7 +2608,8 @@ def _rotate_feature_to_center(getter, tol_ratio: float = 0.02, max_iters: int = 
             time.sleep(max(settle, 0.55))
             if prev_err is not None and abs(err - prev_err) >= 25:
                 est = abs(dx) / abs(err - prev_err)
-                _TURN_DX_PER_PX = 0.7 * _TURN_DX_PER_PX + 0.3 * est
+                _old_cal = _TURN_DX_PER_PX
+                _TURN_DX_PER_PX = 0.7 * _old_cal + 0.3 * est
                 _TURN_DX_SAMPLES += 1
             prev_err = err
             continue
@@ -7751,7 +7752,7 @@ def flow_step_once() -> str:
         _ok_step = _rotate_feature_to_center(
             lambda: (__import__("sr_od.app.div_uni.m7a_port.event_templates", fromlist=["x"]).find_event_boxes(_frame_grab()) or [None])[0],
             tol_ratio=0.015, max_iters=1, iter_cap=1, adaptive=True, label="event")
-        dx_step = max(-0.06, min(0.06, err * _TURN_DX_PER_PX))
+        dx_step = _dx_for_want(-err)
         _turn_ctx("event_area_enter", _mv.TURN_FINE, dx_step)
         _EV_TRK.predict(dx_step)
         return (f"事件 cx={cx} {fp_txt} err={err:+d}px ⇒ **自适应转向 dx={dx_step:+.4f}** "
@@ -7776,7 +7777,7 @@ def flow_step_once() -> str:
                 return (f"画框=0 ⇒ 跟踪预测 cx={cx_p} 已居中 ⇒ 走一步 W 0.5s"
                         f"（miss={_EV_TRK.misses}）")
             # 用**控制量 dx**预测（不是角度）：dx>0 ⇒ 镜头左转 ⇒ 特征右移
-            dx_p = max(-0.06, min(0.06, err * _TURN_DX_PER_PX))
+            dx_p = _dx_for_want(-err)
             _turn_ctx("event_area_enter", _mv.TURN_FINE, dx_p)
             _EV_TRK.predict(dx_p)
             return (f"画框=0 ⇒ 跟踪预测 cx={cx_p} err={err:+d}px ⇒ "

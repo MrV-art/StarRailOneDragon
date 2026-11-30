@@ -144,6 +144,15 @@ def scan(rows, magic: dict[str, set[str]], files=SCAN_FILES, target: Path | None
             if TURN_CTX_LITERAL.search(line) and "def _turn_ctx" not in line:
                 bad.append(f"{fname}:{ln} [{owner or '模块层'}] _turn_ctx() 里出现数字字面量 ⇒ "
                            f"固定角度必须用 _turn_step(reason, scope)，参数只能来自 TURN_PARAMS")
+            # R5（作者 2026-11-30 裁定 A：符号错第二次了）dx 算法唯一
+            #   除 _dx_for_want 外，任何地方都不许自己拿 _TURN_DX_PER_PX 做乘法
+            if ("_TURN_DX_PER_PX" in line
+                    and owner != "_dx_for_want"
+                    and not line.strip().startswith("global ")
+                    and "def _dx_for_want" not in line):
+                if re.search(r"_TURN_DX_PER_PX\s*\*|\*\s*_TURN_DX_PER_PX", line):
+                    bad.append(f"{fname}:{ln} [{owner or '模块层'}] 自己算 dx ⇒ "
+                               f"必须调用 _dx_for_want(want_px)（dx 的唯一算法）")
     return bad
 
 
