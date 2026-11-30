@@ -126,6 +126,18 @@ def ensure_ready(controller, *, enter_run: bool = True, retries: int = 2) -> boo
         log.info("已在局内，跳过入口")
         return True
 
+    # ★★ 2026-11-30（作者裁定 A）：**unknown 状态 fail-closed** ——
+    #   认不出界面时**不许点击**（入口链里点「指南」@固定坐标曾经把界面点成每日实训）。
+    #   只等一小会儿看状态会不会自己稳定下来；仍 unknown 就明确报"认不出界面"，不乱动。
+    _waited = 0.0
+    while _screen_kind() == "unknown" and _waited < 15.0:
+        time.sleep(1.0)
+        _waited += 1.0
+    if _screen_kind() == "unknown":
+        log.warning("入口：界面持续 unknown（%.0fs）⇒ fail-closed，不做任何点击", _waited)
+        _decide("entry", result="blocked", why="unknown_screen")
+        return False
+
     for attempt in range(1, retries + 2):
         log.info("入口尝试 %d/%d（enter_run=%r）", attempt, retries + 1, enter_run)
         try:
@@ -6762,6 +6774,16 @@ def _screen_kind(bgr=None) -> str:
     #   用我们自己的帧 OCR 判断（OneDragon 通道在这个场景也不可靠）。
     # ★★ 2026-11-30：**手机菜单**（角色/商店/好友/委托…）。在世界里按 ESC 会打开它；
     #   原来把它判成 unknown，然后 unknown 分支又按 ESC ⇒ 开/关死循环。
+    # ★★ 2026-11-30（作者裁定 A）：把**入口链**也纳入状态机。
+    #   `guide` = 星际和平指南页（默认停在「每日实训」标签，有「星际和平指南」标题）
+    if "星际和平指南" in _JOIN:
+        _rec_kind("guide", bgr, _rows)
+        return "guide"
+    # `du_mode_select` = 差分宇宙「模式选择」页（常规演算 / 周期演算 / 继续进度）
+    if ("模式选择" in _JOIN) or ("常规演算" in _JOIN and "周期演算" in _JOIN):
+        _rec_kind("du_mode_select", bgr, _rows)
+        return "du_mode_select"
+
     # ★ 2026-11-30：**积分奖励面板**（周期演算的奖励一览，右上角有 X）。实测它曾被判成
     #   world_entrance（背后世界的 F 提示被读到）⇒ 重置流程卡在它上面。
     if ("积分奖励" in _JOIN and "规则说明" in _JOIN):

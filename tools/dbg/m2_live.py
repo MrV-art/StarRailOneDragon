@@ -248,6 +248,7 @@ def main() -> int:
         return 2
 
     sess = None
+    keeper = None            # ★ 超时/异常清理路径会用，必须先绑定（原来 UnboundLocalError）
     if not args.no_session:
         sess = dbg.attach(ctl, name=args.name, fps=args.fps, note="M2 实机验证")
         print(f"  录像 session：{sess.dir}")
