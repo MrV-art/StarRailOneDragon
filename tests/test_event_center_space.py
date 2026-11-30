@@ -47,7 +47,7 @@ def patched(monkeypatch):
     monkeypatch.setattr(ET, "find_event_boxes",
                         lambda bgr, **kw: [((700, 300), (796, 500))])
 
-    def _fake_rotate(getter, tol_ratio=0.02, max_iters=12, label="", box0=None):
+    def _fake_rotate(getter, tol_ratio=0.02, max_iters=12, label="", box0=None, **kw):
         calls["rotate"] += 1
         calls["box0"] = box0
         calls["getter_box"] = getter()

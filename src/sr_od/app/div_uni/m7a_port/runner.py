@@ -2417,10 +2417,11 @@ def _frame_door_box(fast: bool = False):
 
 
 def _rotate_feature_to_center(getter, tol_ratio: float = 0.02, max_iters: int = 12,
+                           iter_cap: int = 2,
                               settle: float = 0.06, label: str = "feature", box0=None):
     # ★ 作者裁定 C（2026-11-29 22:3x）：**一次检测 → 转一次 → 再检测一次**，
     #   不收敛就算了（该走就走 / 该重置就重置），不再做多轮收敛。
-    max_iters = min(int(max_iters), 2)
+    max_iters = min(int(max_iters), int(iter_cap))
     """**角度闭环**：把某个画面特征转到屏幕中心（P3，BetterGI 的分级增益做法）。
 
     控制律（不用 PI 的两大项，改为"已知增益 + 分级比例 + 死区 + 超时"）：
@@ -4010,12 +4011,20 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS, allow_search: bool = True) 
             log.info("首次搜索 ⇒ 只做 FINE 扫 ±45°（%.0f°/步 × %d 步），不用 SEARCH",
                      _fine_step, _fine_steps)
             box = None
-            for i in range(_fine_steps):
-                _turn_step("event_area_enter", _MP.TURN_FINE, sign=+1)
+            # ★ 2026-11-30 作者裁定：**左右扫 + 回正**
+            #   （原来 sign=+1 单向转 8 次 = +48°，把镜头推到了事件背面）
+            #   右扫 h 步 → 左扫 2h 步（覆盖到 −h 步）→ 回正 h 步：结束时朝向与开始时一致。
+            box = None
+            _h = max(1, _fine_steps // 2)
+            _plan = ([+1] * _h) + ([-1] * (2 * _h)) + ([+1] * _h)
+            for _i, _sg in enumerate(_plan, 1):
+                _turn_step("event_area_enter", _MP.TURN_FINE, sign=_sg)
                 box = _judge_door(fast=True)
                 if box is not None:
-                    log.info("FINE 扫第 %d/%d 步命中", i + 1, _fine_steps)
+                    log.info("FINE 扫第 %d/%d 步命中（覆盖 ±%d°）", _i, len(_plan), _h * 6)
                     break
+            if box is None:
+                log.info("FINE 左右扫完 %d 步（已回正）仍无门", len(_plan))
     if box is not None:
         r = _center_and_pass(box)
         if r is True:
@@ -6183,7 +6192,8 @@ def _interact_event(self, box, key0=None):
         #   于是它**一次都没转**就朝偏 19° 的方向直走 18 秒 ⇒ 与事件擦肩而过。
         #   收紧到 0.015（4K 死区≈58px ≈ 1920 空间 29px ≈ 2.6°）。
         _TOL = 0.015
-        _ok_center = _rotate_feature_to_center(_ev_getter, tol_ratio=_TOL, max_iters=4,
+        _ok_center = _rotate_feature_to_center(_ev_getter, tol_ratio=_TOL, max_iters=6,
+                                               iter_cap=6,
                                                label="事件居中", box0=_box0)
         # 放行前**再验一次**最终偏差（不许"函数说收敛了其实没对准"）
         if _ok_center:
@@ -6211,7 +6221,10 @@ def _interact_event(self, box, key0=None):
             _decide("event_center_failed", cx=int((box[0][0] + box[1][0]) / 2))
             return "BEHIND"
     except Exception as exc:                     # noqa: BLE001
-        log.warning("互动事件[1]：居中异常 %s ⇒ 照样继续走近", type(exc).__name__)
+        # ★ 2026-11-30：居中**异常也不许走**（与"未收敛"同等对待）
+        log.warning("互动事件[1]：居中异常 %s ⇒ 放弃走近（按未收敛处理）", type(exc).__name__)
+        _decide("event_center_failed", why="exception", err=type(exc).__name__)
+        return "BEHIND"
 
     # 走近（复用既有 approach_door 通道：F 提示为唯一闸门）
     try:
@@ -6749,6 +6762,12 @@ def _screen_kind(bgr=None) -> str:
     #   用我们自己的帧 OCR 判断（OneDragon 通道在这个场景也不可靠）。
     # ★★ 2026-11-30：**手机菜单**（角色/商店/好友/委托…）。在世界里按 ESC 会打开它；
     #   原来把它判成 unknown，然后 unknown 分支又按 ESC ⇒ 开/关死循环。
+    # ★ 2026-11-30：**积分奖励面板**（周期演算的奖励一览，右上角有 X）。实测它曾被判成
+    #   world_entrance（背后世界的 F 提示被读到）⇒ 重置流程卡在它上面。
+    if ("积分奖励" in _JOIN and "规则说明" in _JOIN):
+        _rec_kind("reward_panel", bgr, _rows)
+        return "reward_panel"
+
     _PHONE_KW = ("商店", "好友", "委托", "背包", "成就", "指南", "旅途事记")
     _phone_hits = sum(1 for (t, _rx, _ry) in _rows if any(k in t for k in _PHONE_KW))
     if _phone_hits >= 2:
@@ -6919,6 +6938,15 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
                 last_action = _t.monotonic()
                 expect_until = last_action + ESC_IN_TRANSITION_GRACE
                 log.info("重置：关掉世界手机菜单（ESC 第 %d/2 次）", _menu_esc_done)
+
+        elif kind == "reward_panel":
+            # 右上角 X（实测 0.944, 0.312）；关闭后回到差分宇宙主页
+            if _act_allowed():
+                log.info("重置：关闭积分奖励面板（点右上角 X）")
+                _send_click_norm(0.944, 0.312)
+                acts["leave"] += 1
+                last_action = _t.monotonic()
+                expect_until = last_action + ESC_IN_TRANSITION_GRACE
 
         elif kind == "world_entrance":
             # 在世界的差分宇宙入口：按 F 打开差分宇宙界面（下一步会出现「继续进度」）
