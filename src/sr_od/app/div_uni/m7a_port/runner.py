@@ -6860,6 +6860,7 @@ _NEXT_ACTION = {
     "phone_menu": "ESC 一次关掉手机菜单",
     "world_entrance": "按 F 进差分宇宙",
     "login": "点「点击进入」进游戏",
+    "reward_popup": "点空白处关闭奖励弹窗",
     "event_panel": "事件界面：读正文/选选项（选择逻辑待实现）",
     "unknown": "什么都不做，只等待（fail-closed）",
 }
@@ -6923,6 +6924,12 @@ def _screen_kind(bgr=None) -> str:
         return "du_confirm"
 
     # ★ 2026-11-30（作者裁定 B + 修正）：**登录/进入游戏界面**
+    # ★ 2026-11-30 实机（事件闭环最后一段）：**获得物品弹窗**
+    #   判据：「获得物品」+「点击空白处关闭」。它没有差分宇宙标题、也没阶段行，必须单独判。
+    if "获得物品" in _JOIN and ("点击空白处关闭" in _JOIN or "点击空白" in _JOIN):
+        _rec_kind("reward_popup", bgr, _rows)
+        return "reward_popup"
+
     #   作者要求：**不能只认「点击进入」**，要认整个界面（多锚点 + 几何）。
     #   判据（至少命中两条）：
     #     ① 右侧竖排图标区（x 0.90~1.00, y 0.02~0.45）≥2 个：公告/更新/设置/登出/退出

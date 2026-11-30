@@ -28,6 +28,10 @@ sys.path.insert(0, str(ROOT / "src"))
 STATE_ROWS: dict[str, list[tuple[str, float, float]]] = {
     "in_run": [("(10/13)第三位面-奖励", 0.10, 0.03), ("状态效果", 0.86, 0.10)],
     # ★ 2026-11-30 实机 OCR（按 F 进入事件界面后抓到的真实文字与坐标）
+    "reward_popup": [
+        ("获得物品", 0.50, 0.12),
+        ("点击空白处关闭", 0.50, 0.93),
+    ],
     "event_panel": [("差分宇宙", 0.074, 0.046), ("事件", 0.067, 0.072),
                     ("模拟宇宙", 0.722, 0.509),
                     ("你走进阴暗的档案资料馆，库存史料散发出腐朽的气息", 0.821, 0.543),
@@ -59,6 +63,8 @@ STATE_ROWS: dict[str, list[tuple[str, float, float]]] = {
 TRANSITIONS: dict[tuple[str, str], str] = {
     ("in_run", "key:esc"): "pause",
     ("in_run", "key:f"): "event_panel",
+    ("event_panel", "click:确定"): "reward_popup",
+    ("reward_popup", "click:blank"): "in_run",
     ("event_panel", "key:esc"): "in_run",
     ("pause", "key:esc"): "in_run",
     ("pause", "click:暂离"): "world_entrance",
