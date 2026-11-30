@@ -7650,6 +7650,32 @@ def _dx_for_want(want_px: float) -> float:
 
 
 
+def _pick_event_box(frame, boxes, fp_locked=None):
+    """从候选框里挑出"同一个事件"的那个（作者 2026-11-30 裁定 A：目标要锁定）。
+
+    规则（按优先级）：
+      1. 有锁定指纹时，优先挑与它 `same_fp` 的框（可能有多个，取最靠中心的）；
+      2. 都不与锁定指纹同源 ⇒ 视为"换目标"，取最靠中心的一个（并报告换了）；
+      3. 没有锁定指纹 ⇒ 取最靠中心的一个。
+    取"最靠中心"而不是 boxes[0]，是因为同一区域可能同时有 2 个紫色框。
+    """
+    if not boxes:
+        return None, None, "none"
+    def _cx(b):
+        return (b[0][0] + b[1][0]) / 2.0
+    if fp_locked is not None:
+        same = [(b, _fp_same(fp_locked, _box_fingerprint(frame, b)))
+                for b in boxes]
+        same_ok = [b for (b, ok) in same if ok]
+        if same_ok:
+            best = min(same_ok, key=lambda b: abs(_cx(b) - 960))
+            return best, _box_fingerprint(frame, best), "same"
+        best = min(boxes, key=lambda b: abs(_cx(b) - 960))
+        return best, _box_fingerprint(frame, best), "switched"
+    best = min(boxes, key=lambda b: abs(_cx(b) - 960))
+    return best, _box_fingerprint(frame, best), "new"
+
+
 def flow_step_once() -> str:
     """**自动化单步**：判界面 → 自己选一个动作 → 只做这一个 → 返回结论。
 
@@ -7697,10 +7723,10 @@ def flow_step_once() -> str:
     # in_run：事件优先（**画框丢失时用卡尔曼预测位置**，作者 2026-11-30 要求）
     if boxes:
         global _EV_ID_FP
-        cx = int((boxes[0][0][0] + boxes[0][1][0]) / 2)
-        fp = _box_fingerprint(frame, boxes[0])
-        fp_txt = f"id=w{fp[0]}xh{fp[1]} 均值{fp[2]}" if fp else "id=?"
-        if _EV_ID_FP is not None and fp is not None and not _fp_same(_EV_ID_FP, fp):
+        box, fp, why = _pick_event_box(frame, boxes, _EV_ID_FP)
+        cx = int((box[0][0] + box[1][0]) / 2)
+        fp_txt = f"id=w{fp[0]}xh{fp[1]} 均值{fp[2]} 选={why}" if fp else "id=?"
+        if why == "switched":
             log.info("换目标：旧 id=w%dxh%d 均值%s → 新 %s ⇒ 跟踪器清零",
                      _EV_ID_FP[0], _EV_ID_FP[1], _EV_ID_FP[2], fp_txt)
             _EV_TRK.clear()
