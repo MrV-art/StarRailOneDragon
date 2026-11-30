@@ -7902,6 +7902,11 @@ def _flow_step_once_raw() -> str:
         return "界面=reward_panel ⇒ 点了右上角 X"
     if kind == "unknown":
         return "界面=unknown ⇒ **不动作**（fail-closed）"
+    if kind in ("event_panel", "reward_popup"):
+        # ★ 2026-12-01（作者裁定 C）：事件面板/领奖弹窗 ⇒ 复用既有 _handle_event_ui 收尾。
+        _ok = _handle_event_ui(max_pages=12)
+        return (f"界面={kind} ⇒ 调 _handle_event_ui 收尾：结果={_ok}，"
+                f"现在界面={_screen_kind()}")
     if kind != "in_run":
         return f"界面={kind} ⇒ 单步暂不处理（只记录）"
 
