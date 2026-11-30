@@ -6967,7 +6967,12 @@ def _screen_kind(bgr=None) -> str:
         ("CNPROD" in t.upper() or "PROD" in t.upper())
         for (t, _rx, _ry) in _rows if _in_box(_rx, _ry, _VER)
     )
+    # ★ 2026-12-01：登录页有「开始游戏 / 星穹列车」两个按钮，其中 **「星穹列车」只在登录页出现**
+    #   （差分宇宙主界面没有）。用它当强信号，压住 du_home 的「开始游戏」误命中。
+    _train_hit = any("星穹列车" in t for (t, _rx, _ry) in _rows)
     _login_score = int(_right_hits >= 2) + int(_bottom_hit) + int(_ver_hit)
+    if _train_hit:
+        _login_score += 2
     if _login_score >= 2:
         log.info("界面=login（右侧图标 %d 个 / 点击进入=%s / 版本号=%s）",
                  _right_hits, _bottom_hit, _ver_hit)
@@ -6976,8 +6981,15 @@ def _screen_kind(bgr=None) -> str:
 
     # ★ 2026-11-30：差分宇宙主界面/模式选择页 —— 关键词改成**精确等于按钮文字**，
     #   不用子串（否则任何正文里带「继续进度」都会误判）。
-    _DUMENU_KW = ("继续进度", "开始游戏", "结束并结算")
-    if any(t.strip() in _DUMENU_KW for (t, _rx, _ry) in _rows):
+    # ★ 2026-12-01：**收紧**。「开始游戏」在登录页也有 ⇒ 单独出现不算 du_home；
+    #   必须有「继续进度 / 结束并结算」，或「开始游戏 + 模式选择/常规演算/周期演算」才算。
+    _menu_texts = {t.strip() for (t, _rx, _ry) in _rows}
+    _has_resume = bool(_menu_texts & {"继续进度", "结束并结算"})
+    _has_start = "开始游戏" in _menu_texts
+    _has_home_title = "乐园漫记" in _menu_texts          # 差分宇宙主界面标题
+    # 登录页特征（星穹列车/点击进入）—— 有它们就说明「开始游戏」是登录按钮，不能算 du_home
+    _login_like = _train_hit or _bottom_hit
+    if _has_resume or _has_home_title or (_has_start and not _login_like):
         _rec_kind("du_home", bgr, _rows)
         return "du_home"
     # ★★ 2026-11-30：**世界里的差分宇宙入口**（F 提示「差分宇宙」）。
