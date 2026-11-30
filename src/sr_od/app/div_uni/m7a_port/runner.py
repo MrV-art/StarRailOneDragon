@@ -7599,6 +7599,9 @@ from sr_od.app.div_uni.m7a_port.door_tracker import same_fp as _same_fp
 
 _EV_TRK = _TargetTracker()
 
+#: flow 单步序号（作者要求：每条结论带序号+时间戳，避免读到旧日志行）
+_FLOW_SEQ = 0
+
 #: 上一次选中的画框指纹（宽, 高, 平均BGR）—— 用来发现"换了个目标"
 _EV_ID_FP: tuple | None = None
 
@@ -7678,6 +7681,24 @@ def _pick_event_box(frame, boxes, fp_locked=None):
 
 
 def flow_step_once() -> str:
+    """**自动化单步**（外层包装）：给结论加上序号与时间戳，便于按序号核对日志。
+
+    ★ 作者 2026-11-30 要求：日志里每条结论必须唯一可识别 ——
+      之前用 `tail | grep` 读日志会读到上一条旧行，导致误判"cx 乱跳"。
+    """
+    global _FLOW_SEQ
+    _FLOW_SEQ += 1
+    stamp = time.strftime("%H:%M:%S")
+    try:
+        body = _flow_step_once_raw()
+    except Exception as exc:                        # noqa: BLE001
+        body = f"异常 {type(exc).__name__}: {exc}"
+    out = f"flow#{_FLOW_SEQ} {stamp} {body}"
+    log.info("%s", out)
+    return out
+
+
+def _flow_step_once_raw() -> str:
     """**自动化单步**：判界面 → 自己选一个动作 → 只做这一个 → 返回结论。
 
     ★ 2026-11-30 作者要求：「以后就这样单步调试，每一步我都可以看到当前状态和下一步做什么，
