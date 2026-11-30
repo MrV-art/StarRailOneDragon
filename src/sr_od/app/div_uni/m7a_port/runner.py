@@ -6858,6 +6858,7 @@ _NEXT_ACTION = {
     "guide": "指南 → 星球图标 → 差分宇宙 → 前往参与",
     "phone_menu": "ESC 一次关掉手机菜单",
     "world_entrance": "按 F 进差分宇宙",
+    "login": "点「点击进入」进游戏",
     "unknown": "什么都不做，只等待（fail-closed）",
 }
 
@@ -6918,6 +6919,37 @@ def _screen_kind(bgr=None) -> str:
     if "确定继续进度" in _JOIN or ("确认" in _JOIN and "取消" in _JOIN and "提示" in _JOIN):
         _rec_kind("du_confirm", bgr, _rows)
         return "du_confirm"
+
+    # ★ 2026-11-30（作者裁定 B + 修正）：**登录/进入游戏界面**
+    #   作者要求：**不能只认「点击进入」**，要认整个界面（多锚点 + 几何）。
+    #   判据（至少命中两条）：
+    #     ① 右侧竖排图标区（x 0.90~1.00, y 0.02~0.45）≥2 个：公告/更新/设置/登出/退出
+    #     ② 底部中间（x 0.30~0.70, y 0.88~1.00）有「点击进入」
+    #     ③ 左下角有版本号 CNPROD…
+    def _in_box(rx: float, ry: float, box) -> bool:
+        bx, by, bw, bh = box
+        return bx <= rx <= bx + bw and by <= ry <= by + bh
+
+    _RIGHT = (0.90, 0.02, 0.10, 0.43)
+    _BOTTOM = (0.30, 0.88, 0.40, 0.12)
+    _VER = (0.00, 0.93, 0.30, 0.07)
+    _right_hits = sum(
+        1 for (t, _rx, _ry) in _rows
+        if _in_box(_rx, _ry, _RIGHT) and any(k in t for k in ("公告", "更新", "设置", "登出", "退出"))
+    )
+    _bottom_hit = any(
+        "点击进入" in t for (t, _rx, _ry) in _rows if _in_box(_rx, _ry, _BOTTOM)
+    )
+    _ver_hit = any(
+        ("CNPROD" in t.upper() or "PROD" in t.upper())
+        for (t, _rx, _ry) in _rows if _in_box(_rx, _ry, _VER)
+    )
+    _login_score = int(_right_hits >= 2) + int(_bottom_hit) + int(_ver_hit)
+    if _login_score >= 2:
+        log.info("界面=login（右侧图标 %d 个 / 点击进入=%s / 版本号=%s）",
+                 _right_hits, _bottom_hit, _ver_hit)
+        _rec_kind("login", bgr, _rows)
+        return "login"
 
     # ★ 2026-11-30：差分宇宙主界面/模式选择页 —— 关键词改成**精确等于按钮文字**，
     #   不用子串（否则任何正文里带「继续进度」都会误判）。
@@ -7136,6 +7168,24 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
                 acts["leave"] += 1
                 last_action = _t.monotonic()
                 expect_until = last_action + ESC_IN_TRANSITION_GRACE
+
+        elif kind == "login":
+
+            # 登录页：点「点击进入」（文字精确匹配；OCR 读成一行就是它）
+
+            if _act_allowed():
+
+                if _click_reset_button("点击进入", (0.0, 0.0, 1.0, 1.0)):
+
+                    acts["start"] += 1
+
+                    expect_until = _t.monotonic() + ESC_IN_TRANSITION_GRACE * 3
+
+                else:
+
+                    log.warning("重置：登录页没点到「点击进入」")
+
+                last_action = _t.monotonic()
 
         elif kind == "world_entrance":
             # 在世界的差分宇宙入口：按 F 打开差分宇宙界面（下一步会出现「继续进度」）
