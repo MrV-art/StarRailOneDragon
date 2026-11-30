@@ -38,6 +38,10 @@ def template_paths() -> list[Path]:
 _TPL_CACHE: dict[str, object] = {}
 SCALES = (0.16, 0.20, 0.24, 0.29, 0.34, 0.40, 0.47, 0.55, 0.64, 0.74,
           0.85, 0.97, 1.10, 1.25)
+#: 斜视角兜底的压扁档（横向），依据实测 0.7 命中
+OBLIQUE_SQUASH = (0.75, 0.60)
+#: 斜视角兜底的缩放档
+OBLIQUE_SCALES = (0.60, 0.50)
 
 
 def _load(path: Path, flag: int):
@@ -215,7 +219,10 @@ def direct_template_boxes(bgr, min_score: float = 0.62, max_hits: int = 3) -> li
         used.append((cx, cy))
         k = _frame_scale(W)
         hits.append(((x / k, y / k), ((x + w) / k, (y + h) / k)))
-    return hits
+    if hits:
+        return hits
+    # ★ 常规档全灭 ⇒ 试斜视角（模板横向压扁），避免"斜着看就检不到"
+    return _oblique_template_boxes(bgr, min_score=0.55, max_hits=max_hits)
 
 
 # ----------------------------------------------------------------------------- 合并入口
@@ -233,6 +240,80 @@ def find_event_boxes(bgr, min_shell_score: float = 0.45) -> list[tuple]:
         if not any(_iou(b, c) > 0.7 for c in out):
             out.append(b)
     return out
+
+
+
+def _oblique_template_boxes(bgr, min_score: float = 0.55, max_hits: int = 2) -> list[tuple]:
+    """**斜视角兜底**：把模板横向压扁几档再匹配（斜看平面矩形 ≈ 一边被压扁）。
+
+    作者 2026-11-30 提示「可能是从斜方向看画框，导致识别不出来」后实测：
+      常规档 0 命中，压扁 fx=0.7 + 缩放 0.6 ⇒ 0.611 分，框准确。
+    只在 `direct_template_boxes` 全灭时调用，避免每条帧都多花时间。
+    """
+    import cv2
+
+    if bgr is None:
+        return []
+    paths = template_paths()
+    if not paths:
+        return []
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY) if bgr.ndim == 3 else bgr
+    H, W = gray.shape[:2]
+    q = 4
+    small = cv2.resize(gray, (W // q, H // q), interpolation=cv2.INTER_AREA)
+    cand = []
+    for p in paths:
+        tg = _load(p, cv2.IMREAD_GRAYSCALE)
+        if tg is None:
+            continue
+        for fx in OBLIQUE_SQUASH:
+            t_sq = cv2.resize(tg, (max(24, int(tg.shape[1] * fx)), tg.shape[0]),
+                              interpolation=cv2.INTER_AREA)
+            for sc in OBLIQUE_SCALES:
+                w, h = int(t_sq.shape[1] * sc / q), int(t_sq.shape[0] * sc / q)
+                if w < 24 or h < 24 or w >= small.shape[1] or h >= small.shape[0]:
+                    continue
+                tt = cv2.resize(t_sq, (w, h), interpolation=cv2.INTER_AREA)
+                res = cv2.matchTemplate(small, tt, cv2.TM_CCOEFF_NORMED)
+                _mn, mx, _ml, loc = cv2.minMaxLoc(res)
+                cand.append((float(mx), fx, sc, loc, t_sq))
+    cand.sort(key=lambda t: -t[0])
+    hits, used = [], []
+    for score0, fx, sc, loc, t_sq in cand:
+        if len(hits) >= max_hits:
+            break
+        cx, cy = loc[0] * q, loc[1] * q
+        if any(abs(cx - ux) < 120 and abs(cy - uy) < 120 for ux, uy in used):
+            continue
+        pad = max(80, int(t_sq.shape[1] * sc * 0.30))
+        x0, y0 = max(0, cx - pad), max(0, cy - pad)
+        x1 = min(W, cx + int(t_sq.shape[1] * sc) + pad)
+        y1 = min(H, cy + int(t_sq.shape[0] * sc) + pad)
+        roi = gray[y0:y1, x0:x1]
+        best = (0.0, None)
+        for k in (-0.05, 0.0, 0.05):
+            sc2 = sc + k
+            if sc2 <= 0.1:
+                continue
+            w, h = int(t_sq.shape[1] * sc2), int(t_sq.shape[0] * sc2)
+            if w < 40 or h < 40 or w >= roi.shape[1] or h >= roi.shape[0]:
+                continue
+            tt = cv2.resize(t_sq, (w, h), interpolation=cv2.INTER_AREA)
+            res = cv2.matchTemplate(roi, tt, cv2.TM_CCOEFF_NORMED)
+            _mn, mx, _ml, loc2 = cv2.minMaxLoc(res)
+            if mx > best[0]:
+                best = (float(mx), (x0 + loc2[0], y0 + loc2[1], w, h))
+        if best[1] is None or best[0] < min_score:
+            continue
+        x, y, w, h = best[1]
+        used.append((cx, cy))
+        k = _frame_scale(W)
+        hits.append(((x / k, y / k), ((x + w) / k, (y + h) / k)))
+        try:
+            log.info("斜视角兜底命中：fx=%.2f scale=%.2f 分%.3f", fx, sc, best[0])
+        except Exception:                    # noqa: BLE001
+            pass
+    return hits
 
 
 def _iou(a, b) -> float:
