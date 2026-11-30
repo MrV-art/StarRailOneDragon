@@ -85,7 +85,8 @@ def decide(gate: str, **fields) -> None:
         _hud.set(state=_state_s, action=_act, detail=_det)
         _ctx = "  ".join(f"{k}={v}" for k, v in _CONTEXT.items())
         _det2 = (_det + "  " + _ctx).strip() if _ctx else _det
-        _HEARTBEAT.update(state=_state_s, action=_act, detail=_det2)
+        _HEARTBEAT.update(state=_state_s, action=_act, detail=_det2,
+                          last_ts=time.time())
         _write_status_json(_state_s, _act, _det2)
         start_heartbeat()        # 第一次决策就把心跳开起来（幂等）
     except Exception:                    # noqa: BLE001
@@ -221,7 +222,10 @@ def _write_status_json(state: str, action: str, detail: str) -> None:
 # 而入口链（OneDragon 的 entry 流程）长时间不调用我们的 decide ⇒ 卡片一直显示旧数据。
 # 现在起一个后台线程，每 1.5 秒把"最后一次状态"重写一遍（ts = now），
 # 脚本一挂掉 ts 就不再更新 ⇒ 卡片自动变红提示"脚本没在跑"。
-_HEARTBEAT = {"on": False, "state": "start", "action": "", "detail": ""}
+_HEARTBEAT = {"on": False, "state": "start", "action": "", "detail": "",
+              "last_ts": 0.0}
+#: 超过这么多秒没有新决策 ⇒ 状态卡显示 idle（避免一直挂着旧状态）
+_IDLE_AFTER = 10.0
 
 
 def start_heartbeat(interval: float = 1.5) -> None:
@@ -236,6 +240,12 @@ def start_heartbeat(interval: float = 1.5) -> None:
         #   ⇒ 第一轮就 NameError，线程静默死掉，状态卡永远不刷新（作者当场发现）。
         while _HEARTBEAT["on"]:
             try:
+                # ★ 2026-11-30：超过 _IDLE_AFTER 秒没有新决策 ⇒ 明确写 idle，
+                #   避免卡片一直显示上一次的旧状态（作者看到「为什么这里还是旧的」就是这个）
+                _last = float(_HEARTBEAT.get("last_ts") or 0.0)
+                if _last and _HEARTBEAT.get("state") != "idle" and (time.time() - _last) > _IDLE_AFTER:
+                    _HEARTBEAT.update(state="idle", action="脚本未在跑",
+                                      detail="超过 %.0f 秒没有新决策" % _IDLE_AFTER)
                 _write_status_json(_HEARTBEAT["state"], _HEARTBEAT["action"],
                                    _HEARTBEAT["detail"])
             except Exception:                # noqa: BLE001
