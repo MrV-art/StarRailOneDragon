@@ -3897,7 +3897,7 @@ def _approach_door_until_f(max_seconds: float = 8.0):
             pass
     return "timeout"
 
-def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS) -> bool:
+def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS, allow_search: bool = True) -> bool:
     """**过门唯一入口**（I7 规格 v1，2026-11-29 作者逐条确认）。
 
     设计意图（作者原话）：「不管是旋转 2 圈扫描，还是居中扫描，在找不到的时候都重置位置」。
@@ -3985,8 +3985,23 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS) -> bool:
 
     box = _judge_door()
     if box is None:
-        log.info("原地无门 ⇒ SEARCH 转 2 圈（9°×80）")
-        box = _search_two_rounds()
+        if allow_search:
+            log.info("原地无门 ⇒ SEARCH 转 2 圈（9°×80）")
+            box = _search_two_rounds()
+        else:
+            # ★★ 2026-11-30 作者裁定：**首次搜索只能用 FINE**（SEARCH 一步 9° 也会跳过事件）。
+            #   FINE 扫 ±45°（6°/步，共 15 步）仍无门 ⇒ 直接走重置分支。
+            _fine_step = _MP.TURN_PARAMS[_MP.TURN_FINE]["dx_ratio"] * 120.0
+            _fine_steps = int(round(45.0 / max(1e-6, _fine_step)))
+            log.info("首次搜索 ⇒ 只做 FINE 扫 ±45°（%.0f°/步 × %d 步），不用 SEARCH",
+                     _fine_step, _fine_steps)
+            box = None
+            for i in range(_fine_steps):
+                _turn_step("event_area_enter", _MP.TURN_FINE, sign=+1)
+                box = _judge_door(fast=True)
+                if box is not None:
+                    log.info("FINE 扫第 %d/%d 步命中", i + 1, _fine_steps)
+                    break
     if box is not None:
         r = _center_and_pass(box)
         if r is True:
@@ -4634,7 +4649,7 @@ EV_SIG_TOL = (120, 100, 100)
 EV_COOLDOWN = 900.0
 
 
-def _interact_candidates(self) -> list:
+def _interact_candidates(self, use_templates: bool = True, bgr=None) -> list:
     """**可交互候选 = event ∪ door**（YOLO 两类都取），定性交给 F 标签。
 
     ★ 2026-11-28 09:4x 实测（session 20261128-082808-r27unify 的帧 3/6/10/13/14）：
@@ -4662,6 +4677,17 @@ def _interact_candidates(self) -> list:
             continue
         for b in (got or []):
             out.append(b)
+    # ★★ 2026-11-30（作者拍了两张事件素材）：YOLO 是概率性的（同一帧有时 0 个框），
+    #   模板匹配是确定性的。**在同一次调用内**合并，不另开第二个检测函数（单一入口）。
+    if use_templates:
+        try:
+            from sr_od.app.div_uni.m7a_port import event_templates as _ET
+
+            _fr = bgr if bgr is not None else _frame_grab()
+            for b in _ET.find_event_boxes(_fr) or []:
+                out.append(b)
+        except Exception as exc:                    # noqa: BLE001
+            log.debug("事件模板匹配跳过 %s: %s", type(exc).__name__, exc)
     # 去重：IoU > 0.7 视为同一个
     uniq: list = []
     for b in out:
@@ -5997,6 +6023,14 @@ def _enumerate_events(self):
                 collected.append((bearing, h, b))
 
     # ★★ 作者 2026-11-30 定：用 M7A 的**事件标题牌检测**作为本区域**事件数量**的依据。
+    _rec_titles_frame = _frame_grab()
+    try:
+        from sr_od.app.div_uni.m7a_port import recorder as _rec
+
+        _rec.record("event_scan", _rec_titles_frame,
+                    titles=[int(x) for x, _y in (_find_event_titles(bgr=_rec_titles_frame) or [])])
+    except Exception:                        # noqa: BLE001
+        pass
     _titles = _find_event_titles()
     _decide("event_titles", n=len(_titles), xs=[int(t[0]) for t in _titles])
     if _titles:
@@ -6007,6 +6041,14 @@ def _enumerate_events(self):
 
     cam = 0.0
     boxes = _interact_candidates_sorted(self)
+    try:                                     # ★ 作者要求：检测到候选的**那一帧**必须留证据
+        from sr_od.app.div_uni.m7a_port import recorder as _rec
+
+        _fr = _frame_grab()
+        _rec.record("event_cands", _fr, n=len(boxes),
+                    boxes=[[int(v) for v in b] for b in (boxes or [])[:6]])
+    except Exception:                        # noqa: BLE001
+        pass
     _add(boxes, cam)
     log.info("事件枚举：第 0 帧检出 %d 个候选", len(boxes))
     for probe in range(_EV_PROBE_MAX):
@@ -6299,8 +6341,13 @@ def _our_event_stage(self) -> None:
     #   实测依据（2026-11-29 21:1x）：奖励区那扇门是**背面**，眼睛法 score=0.000、
     #   整门模板 0.390（<0.65）⇒ 检测器本来就正确判"没有门"，是旧兜底在原地空转 90 秒。
     log.warning("事件区 3 轮未成 ⇒ 交给 I7 统一过门链（找不到门正面就重置，不再逐扇排除/盲走/扫场）")
+    # ★★ 2026-11-30 作者裁定：**首次搜索只允许 FINE** —— 只有"交互完一个事件、还有剩余"
+    #   才许 SEARCH；进区域第一次找门/找下一个事件时一步 9° 会把事件整步跳过。
+    _allow_search = _done > 0
+    log.info("过门链：allow_search=%s（本区域已成功互动 %d 个事件）", _allow_search, _done)
+    _decide("event_area_exit", phase="enter_door", allow_search=_allow_search)
     try:
-        _res = _exit_door_strict()
+        _res = _exit_door_strict(allow_search=_allow_search)
     except Exception as exc:                     # noqa: BLE001
         log.warning("事件区：过门链异常 %s: %s", type(exc).__name__, exc)
         _res = "BLOCKED"
