@@ -5943,42 +5943,42 @@ def _find_event_titles(bgr=None):
         out = [((out[0][0] + out[1][0]) // 2, out[0][1])]
     return out
 
-
 def _center_on_candidate(self, box, tol_px: float = 60.0, max_rounds: int = 2) -> bool:
-    """把**事件候选**转到画面中心（作者 2026-11-30 裁定 A）。
+    """把**事件候选**转到画面中心。
 
-    ★ 为什么不能用 `_turn_to_door`：它内部的 getter 是 `_frame_door_box()` ——
-      **用"门检测器"去闭环一个"事件"**，事件位置永远检不到门 ⇒ 2 轮全失败（18 秒），
-      而且可能把镜头转到某个"像门"的方向 ⇒ 之后按 W 走错 ⇒ F 标签为空 ⇒ 误判"事件背面"
-      ⇒ 白重置一次（r108 实测就是这个链条）。
-    ★ 这里改成：用候选自己的 cx 算角度 → FINE 开环转一次 → 再用**事件检测器**
-      （`_interact_candidates_sorted`）确认；最多 `max_rounds` 轮。
+    ★★ 2026-11-30（作者实测 + 录制帧确认）**坐标空间错配**：
+      候选框来自 1920 归一化空间（cx 例 748），而这里用 4K 帧算 fw=3840、屏心=1920
+      ⇒ err = 748-1920 = -1172px（真实只差 748-960 = -212px）
+      ⇒ deg = -36.6°（真实应为 -13°）⇒ 转过约 3 倍 ⇒ 走近时与事件"擦肩而过"。
+      修法：先把框换算到当前帧空间（box × fw/1920），再算偏差。
     """
     frame = _frame_grab()
     if frame is None:
         return False
     fw = float(frame.shape[1])
+    scale = fw / 1920.0                 # ★ 候选框是 1920 空间的
     cur = box
     for r in range(max_rounds):
-        cx = (cur[0][0] + cur[1][0]) / 2.0
+        cx = ((cur[0][0] + cur[1][0]) / 2.0) * scale
         err = cx - fw / 2.0
-        log.info("事件居中[%d/%d]：cx=%.0f 偏差=%+.0fpx", r + 1, max_rounds, cx, err)
-        if abs(err) <= tol_px:
+        log.info("事件居中[%d/%d]：cx=%.0f（4K 空间）偏差=%+.0fpx ⇒ 应转 %+.1f°",
+                 r + 1, max_rounds, cx, err, err / fw * 120.0)
+        if abs(err) <= tol_px * scale:
             return True
-        deg = err / fw * 120.0          # 屏幕偏移 → 角度（与 _turn_camera 同一换算）
+        deg = err / fw * 120.0          # 屏幕偏移 → 角度
         _turn_ctx("door_in_view_center", "fine", -deg / 120.0)
         time.sleep(0.35)
         cands = _interact_candidates_sorted(self)
         if not cands:
             log.info("事件居中：转完后没再检出候选（可能已对准/被挡）⇒ 按已对准处理")
             return True
-        # 取离屏心最近的那个当新目标
-        cur = min(cands, key=lambda b: abs((b[0][0] + b[1][0]) / 2.0 - fw / 2.0))
-    cx = (cur[0][0] + cur[1][0]) / 2.0
-    ok = abs(cx - fw / 2.0) <= tol_px * 2
+        cur = min(cands, key=lambda b: abs(((b[0][0] + b[1][0]) / 2.0) * scale - fw / 2.0))
+    cx = ((cur[0][0] + cur[1][0]) / 2.0) * scale
+    ok = abs(cx - fw / 2.0) <= tol_px * 2 * scale
     log.info("事件居中：%d 轮结束，最终偏差 %+.0fpx ⇒ %s", max_rounds, cx - fw / 2.0,
              "已居中" if ok else "仍偏（继续走近）")
     return ok
+
 
 
 def _enumerate_events(self):
