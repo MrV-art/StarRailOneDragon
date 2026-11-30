@@ -115,6 +115,52 @@ def _leave_pause_if_any(why: str = "") -> bool:
     return _screen_kind() == "in_run"
 
 
+def _confirm_watchdog(interval: float = 2.5):
+    """**入口链阻塞期间的看门狗**：只要出现「继续进度」确认框就点「确认」。
+
+    ★ 2026-11-30 作者说明：这个弹窗**只在跨周载入时**出现（「当前存档非本周演算进度…」），
+      出现才需要按。入口链 `entry.navigate_to_mode_select()` 是阻塞的，中途没人处理它
+      ⇒ 会一直停在那里（r128 实测）。所以用后台线程在**那段时间里**盯着。
+
+    用法：
+        with _confirm_watchdog():
+            entry.navigate_to_mode_select(...)
+    """
+    import threading
+
+    class _W:
+        def __init__(self):
+            self.stop = threading.Event()
+            self.thread = threading.Thread(target=self._run, daemon=True)
+            self.clicks = 0
+
+        def _run(self):
+            while not self.stop.wait(interval):
+                try:
+                    if _screen_kind() != "du_confirm":
+                        continue
+                    if _click_reset_button("确认", (0.0, 0.0, 1.0, 1.0)):
+                        self.clicks += 1
+                        log.info("看门狗：跨周确认框 ⇒ 点了「确认」（第 %d 次）", self.clicks)
+                        _decide("entry", phase="du_confirm_watchdog", count=self.clicks)
+                except Exception as exc:          # noqa: BLE001
+                    log.warning("看门狗异常：%s: %s", type(exc).__name__, exc)
+
+        def __enter__(self):
+            self.thread.start()
+            return self
+
+        def __exit__(self, *exc):
+            self.stop.set()
+            try:
+                self.thread.join(timeout=3.0)
+            except Exception:                     # noqa: BLE001
+                pass
+            return False
+
+    return _W()
+
+
 def _confirm_du_if_needed(timeout: float = 10.0) -> bool:
     """入口链尾部收尾：如果停在「继续进度」的确认弹窗上，就点「确认」。
 
@@ -183,7 +229,8 @@ def ensure_ready(controller, *, enter_run: bool = True, retries: int = 2) -> boo
     for attempt in range(1, retries + 2):
         log.info("入口尝试 %d/%d（enter_run=%r）", attempt, retries + 1, enter_run)
         try:
-            entry.navigate_to_mode_select(timeout=300, enter_run=enter_run)
+            with _confirm_watchdog():                 # ★ 跨周确认框：出现就点，不用等它返回
+                entry.navigate_to_mode_select(timeout=300, enter_run=enter_run)
         except Exception as exc:                      # noqa: BLE001
             log.warning("入口异常：%s: %s", type(exc).__name__, exc)
         if enter_run:
