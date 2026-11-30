@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
 """**事件居中的坐标空间**离线单测（作者 2026-11-30 实机发现）。
 
-bug：候选框来自 1920 归一化空间，`_center_on_candidate` 却用 4K 帧心算偏差
-⇒ 4K 下偏差被放大 2 倍、角度也放大 2 倍（-212px → -1172px，-13° → -36.6°）
-⇒ 转偏 ⇒ 走近时与事件"擦肩而过"。
+bug 1（本次锁死）：候选框来自 1920 归一化空间，旧实现拿 4K 帧心算偏差
+⇒ 偏差/角度都被放大 2 倍（-212px→-1172px，13°→36.6°）⇒ 转偏 ⇒ 走近时"擦肩而过"。
 
-本用例用假帧锁定这个不变式：**3840 宽帧 + 1920 空间候选 ⇒ 转的角度必须按 4K 像素算**。
+bug 2（符号反）：我另写的开环角度把方向搞反（r117：候选 1496→781，越转越远）。
+⇒ 现在 `_center_on_candidate` **不再自己算角度**，改为复用门居中的
+   `_rotate_feature_to_center`（同号方向 + 在线增益 + 单步上限 1/4 屏）。
+   所以本用例只锁"**坐标换算**"这一条不变式；方向/收敛交给那套已被门验证过的机器。
 """
 
 from __future__ import annotations
@@ -22,38 +24,55 @@ sys.path.insert(0, str(ROOT / "src"))
 
 
 @pytest.fixture()
-def runner_and_spy(monkeypatch):
-    """替换抓帧/转视角/候选检测，记录实际转了多少度。"""
+def spy(monkeypatch):
+    """拦截 _rotate_feature_to_center，记录它收到的 box0 与 getter 返回。"""
     from sr_od.app.div_uni.m7a_port import runner as R
 
-    calls: dict[str, float] = {"turns": 0.0, "n": 0}
+    seen: dict = {"box0": None, "got": None, "called": 0}
 
     monkeypatch.setattr(R, "_frame_grab", lambda: np.zeros((2160, 3840, 3), dtype=np.uint8))
-    monkeypatch.setattr(R, "_interact_candidates_sorted", lambda self: [])
+    monkeypatch.setattr(R, "_interact_candidates_sorted",
+                        lambda self: [((700, 300), (796, 500))])   # 1920 空间，cx=748
 
-    def _fake_turn(reason, scope, dx, duration=0.35):
-        calls["turns"] += float(dx) * 120.0      # dx → 度
-        calls["n"] += 1
+    def _fake_rotate(getter, tol_ratio=0.02, max_iters=12, settle=0.06,
+                     label="feature", box0=None):
+        seen["called"] += 1
+        seen["box0"] = box0
+        seen["got"] = getter()
         return True
 
-    monkeypatch.setattr(R, "_turn_ctx", _fake_turn)
-    return R, calls
+    monkeypatch.setattr(R, "_rotate_feature_to_center", _fake_rotate)
+    return R, seen
 
 
-def test_center_uses_frame_space(runner_and_spy):
-    """1920 空间里 cx=748（偏 -212px ⇒ 应转 ≈13.25°），不是 36.6°。"""
-    R, calls = runner_and_spy
-    box = ((700, 300), (796, 500))              # 1920 空间，中心 cx=748
-    R._center_on_candidate(None, box)
-    deg = calls["turns"]
-    assert calls["n"] >= 1, "应当至少转一次"
-    # 正确：err=-212px / 3840 * 120 = -6.6°?  不 —— 换算到 4K 后 err=-424px ⇒ 13.25°
-    assert 12.0 <= abs(deg) <= 14.5, f"应转约 13.25°，实际 {deg:.2f}°（坐标没换算会到 36.6°）"
+def test_candidate_box_is_scaled_to_frame_space(spy):
+    """1920 空间 cx=748 ⇒ 交给居中机器的框中心必须是 1496（4K 空间）。"""
+    R, seen = spy
+    R._center_on_candidate(None, ((700, 300), (796, 500)))
+    assert seen["called"] == 1
+    x1, y1 = seen["box0"][0]
+    x2, y2 = seen["box0"][1]
+    cx = (x1 + x2) / 2.0
+    assert abs(cx - 1496.0) <= 2, f"box0 中心应为 1496，实际 {cx:.0f}（没换算会停在 748）"
+    assert abs(y1 - 600.0) <= 2 and abs(y2 - 1000.0) <= 2, "纵向也要换算"
 
 
-def test_center_no_turn_when_already_centered(runner_and_spy):
-    """候选正好在 1920 空间中心（960）⇒ 换算后也在 4K 中心 ⇒ 不该转。"""
-    R, calls = runner_and_spy
-    box = ((912, 300), (1008, 500))             # 中心 cx=960
-    R._center_on_candidate(None, box)
-    assert calls["n"] == 0, f"已在中心却转了 {calls['n']} 次（{calls['turns']:.2f}°）"
+def test_getter_also_returns_frame_space(spy):
+    """getter（每轮重检）返回的框同样必须换算到 4K 空间。"""
+    R, seen = spy
+    R._center_on_candidate(None, ((700, 300), (796, 500)))
+    (gx1, gy1), (gx2, gy2) = seen["got"]
+    assert abs((gx1 + gx2) / 2.0 - 1496.0) <= 2, "getter 返回的框没换算到 4K 空间"
+    assert abs(gy1 - 600.0) <= 2
+
+
+def test_tolerance_is_not_too_tight():
+    """容差是比例（2% 屏宽），4K 下等于 ~77px —— 不允许退回成 60px 绝对值。"""
+    import inspect
+
+    from sr_od.app.div_uni.m7a_port import runner as R
+
+    sig = inspect.signature(R._center_on_candidate)
+    assert "tol_ratio" in sig.parameters, "居中必须用比例容差"
+    default = sig.parameters["tol_ratio"].default
+    assert abs(default - 0.02) < 1e-9, f"tol_ratio 默认值应为 0.02，实际 {default}"

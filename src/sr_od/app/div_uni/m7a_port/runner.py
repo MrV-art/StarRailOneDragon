@@ -5942,41 +5942,36 @@ def _find_event_titles(bgr=None):
     if len(out) == 2 and out[1][0] - out[0][0] < 150:
         out = [((out[0][0] + out[1][0]) // 2, out[0][1])]
     return out
+def _center_on_candidate(self, box, tol_ratio: float = 0.02, max_iters: int = 3) -> bool:
+    """把**事件候选**转到画面中心（作者 2026-11-30 裁定 A：**复用门居中那套**）。
 
-def _center_on_candidate(self, box, tol_px: float = 60.0, max_rounds: int = 2) -> bool:
-    """把**事件候选**转到画面中心。
+    ★ 为什么不再自己写开环角度：r117 实测我写的符号是反的 ——
+      「偏差 -424px ⇒ 应转 -13.2°」转完之后候选从 1496 跑到 781（往左 715px），
+      即实际往右转了 ⇒ 越转越远 ⇒ 走近 timeout ⇒ 判"背面"。
+      而 `_rotate_feature_to_center` 是门居中实测能收敛的机器（同号 direction +
+      在线增益校准 + 单步上限 1/4 屏 + 振荡降幅），所以这里直接复用它。
 
-    ★★ 2026-11-30（作者实测 + 录制帧确认）**坐标空间错配**：
-      候选框来自 1920 归一化空间（cx 例 748），而这里用 4K 帧算 fw=3840、屏心=1920
-      ⇒ err = 748-1920 = -1172px（真实只差 748-960 = -212px）
-      ⇒ deg = -36.6°（真实应为 -13°）⇒ 转过约 3 倍 ⇒ 走近时与事件"擦肩而过"。
-      修法：先把框换算到当前帧空间（box × fw/1920），再算偏差。
+    坐标：候选框来自 1920 归一化空间，getter 里换算到当前帧空间再返回。
     """
     frame = _frame_grab()
     if frame is None:
         return False
-    fw = float(frame.shape[1])
-    scale = fw / 1920.0                 # ★ 候选框是 1920 空间的
-    cur = box
-    for r in range(max_rounds):
-        cx = ((cur[0][0] + cur[1][0]) / 2.0) * scale
-        err = cx - fw / 2.0
-        log.info("事件居中[%d/%d]：cx=%.0f（4K 空间）偏差=%+.0fpx ⇒ 应转 %+.1f°",
-                 r + 1, max_rounds, cx, err, err / fw * 120.0)
-        if abs(err) <= tol_px * scale:
-            return True
-        deg = err / fw * 120.0          # 屏幕偏移 → 角度
-        _turn_ctx("door_in_view_center", "fine", -deg / 120.0)
-        time.sleep(0.35)
-        cands = _interact_candidates_sorted(self)
+    scale = float(frame.shape[1]) / 1920.0
+
+    def _to_frame(b):
+        return ((b[0][0] * scale, b[0][1] * scale), (b[1][0] * scale, b[1][1] * scale))
+
+    box0 = _to_frame(box)
+
+    def _getter():
+        cands = _interact_candidates_sorted(self) or []
         if not cands:
-            log.info("事件居中：转完后没再检出候选（可能已对准/被挡）⇒ 按已对准处理")
-            return True
-        cur = min(cands, key=lambda b: abs(((b[0][0] + b[1][0]) / 2.0) * scale - fw / 2.0))
-    cx = ((cur[0][0] + cur[1][0]) / 2.0) * scale
-    ok = abs(cx - fw / 2.0) <= tol_px * 2 * scale
-    log.info("事件居中：%d 轮结束，最终偏差 %+.0fpx ⇒ %s", max_rounds, cx - fw / 2.0,
-             "已居中" if ok else "仍偏（继续走近）")
+            return None
+        return _to_frame(cands[0])
+
+    ok = _rotate_feature_to_center(_getter, tol_ratio=tol_ratio, max_iters=max_iters,
+                                   label="事件居中", box0=box0)
+    log.info("事件居中结果 = %s（复用门居中机器，单步上限 1/4 屏）", ok)
     return ok
 
 
@@ -6615,11 +6610,13 @@ def _screen_kind(bgr=None) -> str:
         _rec_kind("pause", bgr, _rows)
         return "pause"
     _stage_hit = _frame_region_has(RESET_CROP_STAGE, ("/",), rows=_rows)
-    stage = "" if _stage_hit else _ocr_line(RESET_CROP_STAGE)
+    # ★ 离线判定（传了 bgr）时**不许**回落 auto 通道 —— 那会去读当前实机屏幕，
+    #   把离线用例判成实机状态（2026-11-30 实测：du_home 用例被判 in_run）
+    stage = "" if (_stage_hit or bgr is not None) else _ocr_line(RESET_CROP_STAGE)
     if _stage_hit or ("/" in stage and any(ch.isdigit() for ch in stage)):
         _rec_kind("in_run", bgr, _rows)
         return "in_run"
-    if "暂离" in _ocr_line(RESET_CROP_PAUSE):
+    if bgr is None and "暂离" in _ocr_line(RESET_CROP_PAUSE):
         return "pause"
     # ★★ 2026-11-30（离线仿真发现）：**确认弹窗必须判在 du_home 之前**。
     #   弹窗正文「…确定继续进度吗？」里含有「继续进度」四个字，而下面 du_home 的关键词
