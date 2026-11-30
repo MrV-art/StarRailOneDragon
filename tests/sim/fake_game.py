@@ -27,6 +27,11 @@ sys.path.insert(0, str(ROOT / "src"))
 #: 每个状态：屏幕上的文字 (text, rx, ry)。坐标取自实机 OCR（见 docs/设计意图.md 与截图）
 STATE_ROWS: dict[str, list[tuple[str, float, float]]] = {
     "in_run": [("(10/13)第三位面-奖励", 0.10, 0.03), ("状态效果", 0.86, 0.10)],
+    # ★ 2026-11-30 实机 OCR（按 F 进入事件界面后抓到的真实文字与坐标）
+    "event_panel": [("差分宇宙", 0.074, 0.046), ("事件", 0.067, 0.072),
+                    ("模拟宇宙", 0.722, 0.509),
+                    ("你走进阴暗的档案资料馆，库存史料散发出腐朽的气息", 0.821, 0.543),
+                    ("事件", 0.109, 0.876), ("一抹色彩", 0.142, 0.906)],
     "pause": [("差分宇宙·周期演算", 0.79, 0.05), ("第三位面(1/4)", 0.79, 0.58),
               ("暂离", 0.703, 0.831), ("结束并结算", 0.725, 0.909)],
     "world_entrance": [("差分宇宙", 0.50, 0.62), ("UID:100004014", 0.05, 0.97)],
@@ -53,6 +58,8 @@ STATE_ROWS: dict[str, list[tuple[str, float, float]]] = {
 #: 状态迁移表：(当前状态, 动作) -> 下一个状态。动作形如 ("key","esc") / ("click","暂离")
 TRANSITIONS: dict[tuple[str, str], str] = {
     ("in_run", "key:esc"): "pause",
+    ("in_run", "key:f"): "event_panel",
+    ("event_panel", "key:esc"): "in_run",
     ("pause", "key:esc"): "in_run",
     ("pause", "click:暂离"): "world_entrance",
     ("world_entrance", "key:f"): "du_home",
@@ -86,6 +93,7 @@ STATE_BUTTONS: dict[str, set[str]] = {
     "phone_menu": set(),
     "world_entrance": set(),
     "in_run": set(),
+    "event_panel": set(),
     "unknown": set(),
 }
 

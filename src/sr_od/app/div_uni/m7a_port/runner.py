@@ -6860,6 +6860,7 @@ _NEXT_ACTION = {
     "phone_menu": "ESC 一次关掉手机菜单",
     "world_entrance": "按 F 进差分宇宙",
     "login": "点「点击进入」进游戏",
+    "event_panel": "事件界面：读正文/选选项（选择逻辑待实现）",
     "unknown": "什么都不做，只等待（fail-closed）",
 }
 
@@ -6984,6 +6985,19 @@ def _screen_kind(bgr=None) -> str:
     if _phone_hits >= 2:
         _rec_kind("phone_menu", bgr, _rows)
         return "phone_menu"
+    # ★ 2026-11-30（实机抓文本）：**差分宇宙的事件界面**
+    #   判据（三条同时成立，都来自实机 OCR）：
+    #     ① 左上角有「差分宇宙」小标题（rx≈0.07, ry≈0.05）
+    #     ② 左上角有「事件」（rx≈0.07, ry≈0.07）
+    #     ③ 右侧（rx≥0.60）有「模拟宇宙」或较长正文（ry≈0.51~0.62）
+    _tl = [(rx, ry) for (t, rx, ry) in _rows if t.strip() in ("差分宇宙", "事件")]
+    _tl_top = any(ry <= 0.15 for (_rx, ry) in _tl)
+    _right_panel = any(rx >= 0.60 and ry >= 0.45 and len(t) >= 4 for (t, rx, ry) in _rows) \
+        or any(t.strip() == "模拟宇宙" and rx >= 0.60 for (t, rx, ry) in _rows)
+    if _tl_top and _right_panel and any(t.strip() == "事件" for (t, _x, _y) in _rows):
+        _rec_kind("event_panel", bgr, _rows)
+        return "event_panel"
+
     if _frame_region_has((0.0, 0.30, 1.0, 0.70), ("差分宇宙",), rows=_rows):
         return "world_entrance"
     # 终端前的 F 提示（世界内）
