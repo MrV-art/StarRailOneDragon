@@ -115,51 +115,6 @@ def _leave_pause_if_any(why: str = "") -> bool:
     return _screen_kind() == "in_run"
 
 
-def _confirm_watchdog(interval: float = 2.5):
-    """**入口链阻塞期间的看门狗**：只要出现「继续进度」确认框就点「确认」。
-
-    ★ 2026-11-30 作者说明：这个弹窗**只在跨周载入时**出现（「当前存档非本周演算进度…」），
-      出现才需要按。入口链 `entry.navigate_to_mode_select()` 是阻塞的，中途没人处理它
-      ⇒ 会一直停在那里（r128 实测）。所以用后台线程在**那段时间里**盯着。
-
-    用法：
-        with _confirm_watchdog():
-            entry.navigate_to_mode_select(...)
-    """
-    import threading
-
-    class _W:
-        def __init__(self):
-            self.stop = threading.Event()
-            self.thread = threading.Thread(target=self._run, daemon=True)
-            self.clicks = 0
-
-        def _run(self):
-            while not self.stop.wait(interval):
-                try:
-                    if _screen_kind() != "du_confirm":
-                        continue
-                    if _click_reset_button("确认", (0.0, 0.0, 1.0, 1.0)):
-                        self.clicks += 1
-                        log.info("看门狗：跨周确认框 ⇒ 点了「确认」（第 %d 次）", self.clicks)
-                        _decide("entry", phase="du_confirm_watchdog", count=self.clicks)
-                except Exception as exc:          # noqa: BLE001
-                    log.warning("看门狗异常：%s: %s", type(exc).__name__, exc)
-
-        def __enter__(self):
-            self.thread.start()
-            return self
-
-        def __exit__(self, *exc):
-            self.stop.set()
-            try:
-                self.thread.join(timeout=3.0)
-            except Exception:                     # noqa: BLE001
-                pass
-            return False
-
-    return _W()
-
 
 def _confirm_du_if_needed(timeout: float = 10.0) -> bool:
     """入口链尾部收尾：如果停在「继续进度」的确认弹窗上，就点「确认」。
@@ -228,11 +183,35 @@ def ensure_ready(controller, *, enter_run: bool = True, retries: int = 2) -> boo
 
     for attempt in range(1, retries + 2):
         log.info("入口尝试 %d/%d（enter_run=%r）", attempt, retries + 1, enter_run)
-        try:
-            with _confirm_watchdog():                 # ★ 跨周确认框：出现就点，不用等它返回
+        # ★★ 2026-11-30 作者裁定：**不要看门狗线程** —— 一个状态机就够。
+        #   入口导航放到后台线程里跑，主循环按状态机处理界面（du_confirm 就点确认），
+        #   这样不存在"两个线程抢同一个界面"的问题。
+        import threading
+
+        _entry_err: list = []
+
+        def _entry_worker():
+            try:
                 entry.navigate_to_mode_select(timeout=300, enter_run=enter_run)
-        except Exception as exc:                      # noqa: BLE001
-            log.warning("入口异常：%s: %s", type(exc).__name__, exc)
+            except Exception as exc:                  # noqa: BLE001
+                _entry_err.append(f"{type(exc).__name__}: {exc}")
+
+        _th = threading.Thread(target=_entry_worker, daemon=True)
+        _th.start()
+        _deadline = time.monotonic() + 330.0
+        while _th.is_alive() and time.monotonic() < _deadline:
+            _k = _screen_kind()
+            if _k == "in_run" and enter_run:
+                break
+            if _k == "du_confirm":
+                if _click_reset_button("确认", (0.0, 0.0, 1.0, 1.0),
+                                       exact=False, max_len=4, exclude=("取消",)):
+                    log.info("入口(状态机)：跨周确认框 ⇒ 点了「确认」")
+                    _decide("entry", phase="du_confirm_state_machine")
+                    time.sleep(1.0)
+            time.sleep(0.6)
+        if _entry_err:
+            log.warning("入口异常：%s", _entry_err[-1])
         if enter_run:
             _confirm_du_if_needed(timeout=12.0)       # ★ 入口尾部：可能要确认「继续进度」
 
@@ -6928,7 +6907,9 @@ def _screen_kind(bgr=None) -> str:
     except Exception as exc:                        # noqa: BLE001
         log.debug('_screen_kind 忽略异常', exc)
     return "unknown"
-def _click_reset_button(text: str, crop, exact: bool = True) -> bool:
+def _click_reset_button(text: str, crop, exact: bool = True,
+                        max_len: int | None = None,
+                        exclude: tuple = ()) -> bool:
     """在指定区域里找到**按钮文字**并点它。
 
     ★★ 2026-11-30 作者实测纠正：「弹窗里我点的是『…确定继续进度吗？』这段**正文**，
@@ -6950,8 +6931,17 @@ def _click_reset_button(text: str, crop, exact: bool = True) -> bool:
         return (t or "").replace(" ", "").replace("\u3000", "").strip()
 
     want = _norm(text)
-    cand = [(rx, ry, t) for (t, rx, ry) in rows if _in_crop(rx, ry) and (
-        _norm(t) == want if exact else want in _norm(t))]
+    excl = tuple(_norm(x) for x in exclude)
+
+    def _ok(txt: str) -> bool:
+        nt = _norm(txt)
+        if not nt or any(x and x in nt for x in excl):
+            return False
+        if max_len is not None and len(nt) > max_len:
+            return False
+        return nt == want if exact else want in nt
+
+    cand = [(rx, ry, t) for (t, rx, ry) in rows if _in_crop(rx, ry) and _ok(t)]
     if not cand and exact:
         # 精确匹配不到：打印该区域内的文字，便于判断是"按钮没出现"还是"文字被拆开"
         inside = [(t, round(rx, 3), round(ry, 3)) for (t, rx, ry) in rows if _in_crop(rx, ry)]
@@ -7106,7 +7096,8 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
         elif kind == "du_confirm":
             # 确认继续进度（整帧区域内找「确认」并点）
             if _act_allowed():
-                if _click_reset_button("确认", (0.0, 0.0, 1.0, 1.0)):
+                if _click_reset_button("确认", (0.0, 0.0, 1.0, 1.0),
+                                       exact=False, max_len=4, exclude=("取消",)):
                     acts["leave"] += 1        # 计入"推进"
                     expect_until = _t.monotonic() + ESC_IN_TRANSITION_GRACE
                 else:
