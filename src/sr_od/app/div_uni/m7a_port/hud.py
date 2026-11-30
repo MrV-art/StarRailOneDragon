@@ -16,7 +16,7 @@
 布局（全部用比例，随分辨率自适应）：
    x ∈ [0.30, 0.70]，y ∈ [0.915, 0.995]      —— 压在画面底部，避开阶段行/小地图/技能栏
 
-开关：环境变量 `SR_OD_HUD=0` 可关闭（默认开）；关闭时 `set()` 零成本、`mask_rect()` 原样返回。
+开关：**默认关闭**；`SR_OD_HUD=1` 可打开。关闭时 `set()` 零成本、`mask_rect()` 原样返回。
 """
 
 from __future__ import annotations
@@ -42,7 +42,14 @@ _history: list[tuple[float, str, str, str]] = []
 
 
 def enabled() -> bool:
-    return os.getenv("SR_OD_HUD", "1") != "0"
+    """HUD 默认**关闭**（作者 2026-11-30 裁定 A）。
+
+    原因：屏幕 HUD 每次脚本一跑就弹个小窗（左下角），脚本退出又消失，
+    既打扰操作又逼着 `mask_rect()` 涂黑左下角一块识别区域。
+    现在状态信息统一走**手机状态卡**（/divuni/state，甲/乙/丙），屏幕 HUD 不再需要。
+    想临时打开：`SR_OD_HUD=1`。
+    """
+    return os.getenv("SR_OD_HUD", "0") == "1"
 
 
 def mask_rect(bgr):

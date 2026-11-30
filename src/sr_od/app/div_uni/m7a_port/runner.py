@@ -2565,7 +2565,8 @@ def _rotate_feature_to_center(getter, tol_ratio: float = 0.02, max_iters: int = 
             x1, y1 = last_box[0]
             x2, y2 = last_box[1]
             box = ((int(x1 + dx_est), y1), (int(x2 + dx_est), y2))
-            log.debug("%s 居中：本帧未检出，沿用上一帧外推（dx=%.0f）", label, dx_est)
+            log.info("%s 居中逐轮[%d]：**目标丢失** ⇒ 按标定外推 dx=%+.0f（miss=%d）",
+                     label, i, dx_est, miss)
         if box is None:
             miss += 1
             if miss >= 3:
@@ -2610,6 +2611,10 @@ def _rotate_feature_to_center(getter, tol_ratio: float = 0.02, max_iters: int = 
         want_px = max(-0.25 * width, min(0.25 * width, err * ratio))
         counts = int(round(gain_obj.counts_for_px(want_px)))
         counts = max(-500, min(500, counts))
+        # ★ 2026-11-30（作者要求 A）：**逐轮日志** —— 第几轮 / 偏差 / 目标框 / 本次 counts
+        log.info("%s 居中逐轮[%d]：err=%+.0fpx 框=(%d,%d)-(%d,%d) want_px=%+.0f counts=%+d",
+                 label, i, err, box[0][0], box[0][1], box[1][0], box[1][1],
+                 want_px, counts)
         if counts == 0:
             counts = -1 if want_px > 0 else 1
         counts_last = counts
