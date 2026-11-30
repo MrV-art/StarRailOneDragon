@@ -118,7 +118,7 @@ def analyze(frames_dir: Path, name: str, limit: int = 200, do_ocr: bool = True) 
             (x1, y1), (x2, y2) = raw
             boxes.append([int(x1), int(y1), int(x2), int(y2)])
         ok = verdict in ("门+F提示(可进)", "有门框但无F提示")
-        idx = sess.save_frame(img, meta={"src": p.name, "verdict": verdict})
+        _idx = sess.save_frame(img, meta={"src": p.name, "verdict": verdict})
         sess.event("detect", {
             "name": "door",
             "ok": ok,

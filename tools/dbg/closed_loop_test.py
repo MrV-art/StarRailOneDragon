@@ -92,7 +92,7 @@ def main() -> int:
     #      本用例专测"整屏指纹差"这条老路径，所以把相位通道显式关掉（_frame_grab → None）。
     orig_sig = R._screen_sig
     orig_grab = R._frame_grab
-    orig_pd = R.auto_press_down if hasattr(R, "auto_press_down") else None
+    _orig_pd = R.auto_press_down if hasattr(R, "auto_press_down") else None
     try:
         R._frame_grab = lambda: None
         R._screen_sig = lambda: [0] * 880

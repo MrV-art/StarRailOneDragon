@@ -60,7 +60,7 @@ def main(argv: list[str]) -> int:
     for row in rows:
         fname = row.get("file")
         tag = row.get("tag", "")
-        meta = row.get("meta") or {}
+        _meta = row.get("meta") or {}
         if not fname:
             continue
         frame = read_frame(session / fname)

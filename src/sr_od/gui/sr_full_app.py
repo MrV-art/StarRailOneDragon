@@ -207,7 +207,7 @@ try:
             super().closeEvent(event)
 
 # 调用Windows错误弹窗
-except Exception as e:
+except Exception as _e:
     import ctypes
     import traceback
     stack_trace = traceback.format_exc()

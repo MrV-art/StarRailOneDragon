@@ -2,7 +2,6 @@ from PySide6.QtCore import QObject
 from PySide6.QtCore import Qt
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QIcon
-from PySide6.QtGui import Qt
 from qfluentwidgets import PushButton
 from qfluentwidgets import SettingCard, FluentIconBase
 from typing import Union, Optional

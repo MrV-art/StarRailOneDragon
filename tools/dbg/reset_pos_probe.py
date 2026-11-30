@@ -140,7 +140,7 @@ def main() -> int:
         dx, dy, resp = R._frame_shift(before["frame"], after["frame"])
         print(f"  起点   vs 重置后：位移={(dx_s * dx_s + dy_s * dy_s) ** 0.5:.1f}px resp={resp_s:.2f}")
         print(f"  走开后 vs 重置后：位移={(dx * dx + dy * dy) ** 0.5:.1f}px resp={resp:.2f}")
-        sig = R._sig_diff(R._screen_sig(), R._screen_sig()) if False else None
+        _sig = R._sig_diff(R._screen_sig(), R._screen_sig()) if False else None
         print(f"  重置前后画面：相位 dx={dx:.1f} dy={dy:.1f} resp={resp:.2f} "
               f"位移={(dx * dx + dy * dy) ** 0.5:.1f}px")
         print(f"  判定：{'位置被重置（画面明显不同）' if ((dx * dx + dy * dy) ** 0.5 > 40 or resp < 0.2) else '画面几乎一致（位置被恢复）'}")

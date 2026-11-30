@@ -3,7 +3,6 @@ from typing import Union, Optional
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
-from PySide6.QtGui import Qt
 from PySide6.QtWidgets import QAbstractButton, QVBoxLayout, QHBoxLayout, QWidget
 from qfluentwidgets import FluentIconBase
 

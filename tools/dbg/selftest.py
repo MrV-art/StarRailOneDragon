@@ -196,7 +196,7 @@ def test_attach_pipeline(frames: list[np.ndarray]) -> None:
     tmp_root = Path(tempfile.mkdtemp(prefix="dbg-attach-"))
     fake = FakeController(frames)
     try:
-        sess = dbg.attach(fake, root=tmp_root, name="attach-selftest", fps=6.0,
+        _sess = dbg.attach(fake, root=tmp_root, name="attach-selftest", fps=6.0,
                           note="M0 attach 自测")
         check(dbg.gate() is not None, "attach 后能拿到 gate")
         for i in range(5):

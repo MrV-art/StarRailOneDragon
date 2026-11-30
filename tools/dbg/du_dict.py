@@ -165,7 +165,7 @@ def main() -> int:
                 for a in (it.get("aliases") or []):
                     if isinstance(a, str) and a.strip():
                         texts.add(a.strip())
-        hit, miss, amb = 0, [], 0
+        hit, miss, _amb = 0, [], 0
         snapped: dict[str, set[str]] = {}
         for t in sorted(texts):
             got, r = snap(t, names, args.min_ratio)

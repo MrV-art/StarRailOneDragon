@@ -307,7 +307,7 @@ class WorldPatrolRegionSetManageInterface(VerticalScrollInterface):
             from pypinyin import pinyin, lazy_pinyin, Style
             chinese = re.sub(r'[^\u4e00-\u9fa5]', '', region_name)
             return ''.join(lazy_pinyin(chinese, style=Style.FIRST_LETTER)).upper()
-        except Exception as e:
+        except Exception as _e:
             log.error('无法导入pypinyin，无法生成区域ID')
             return 'AUTOGEN'
 

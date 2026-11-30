@@ -86,7 +86,7 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # 用 M0 的 gate 包住截图（唯一截图入口），并把整段过程录下来
-    sess = dbg.attach(ctl, name=f"capture-{args.name}", fps=2.0,
+    _sess = dbg.attach(ctl, name=f"capture-{args.name}", fps=2.0,
                       note=f"采集 fixtures：{args.name}")
     bridge.install_bridge(ctl)
     entry.install_entry_hook()

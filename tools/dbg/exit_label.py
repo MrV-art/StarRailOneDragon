@@ -222,7 +222,7 @@ def cmd_sheet(out: Path, cols: int, thumb: int, extra: list[Path],
         scale = thumb / float(w)
         vis = cv2.resize(vis, (thumb, max(1, int(h * scale))), interpolation=cv2.INTER_AREA)
         # 顶部信息条
-        bar = vis.shape[0]
+        _bar = vis.shape[0]
         canvas = cv2.copyMakeBorder(vis, 46, 0, 0, 0, cv2.BORDER_CONSTANT, value=(20, 20, 24))
         label = (data.get(_key(p)) or {}).get("label", "") or "?"
         text = f"#{i} {sug} | {label}"

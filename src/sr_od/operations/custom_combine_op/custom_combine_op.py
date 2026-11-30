@@ -189,7 +189,7 @@ class CustomCombineOp(SrOperation):
         :param op_item:
         :return:
         """
-        category = op_item.data[0]
+        _category = op_item.data[0]
         item_id = op_item.data[1]
         num = int(op_item.data[2])
 

@@ -34,6 +34,7 @@ class DoorTracker:
         self.center = center_px
         self.misses = 0               # 连续丢失次数
         self.last_dx = 0.0
+        self.fp: tuple | None = None  # 目标指纹（宽, 高, 均值BGR）——换目标时清零
 
     # ---- 预测/校正 ----
     def predict(self, dx_ratio: float) -> float:
@@ -58,6 +59,21 @@ class DoorTracker:
         self.misses = 0
         return self.x
 
+    # ---- 通用目标接口（事件/门共用） --------------------------------------
+    def observe(self, center_px: float, dx_ratio: float, fp: tuple | None = None) -> float:
+        """观测到目标时调用：可选指纹不同 ⇒ 判定换了目标，先清零再校正。"""
+        if fp is not None:
+            if self.fp is not None and not same_fp(self.fp, fp):
+                self.clear()
+            self.fp = fp
+        return self.update(center_px, dx_ratio)
+
+    def clear(self) -> None:
+        """清零（换目标 / 重新开始）。**不碰游戏**，只清滤波器状态。"""
+        self.x = None
+        self.misses = 0
+        self.fp = None
+
     def miss(self) -> float:
         """检测不到门时调用：只靠预测推进，返回当前估计。"""
         self.misses += 1
@@ -75,3 +91,21 @@ class DoorTracker:
         if self.x is None or self.misses < 1:
             return False
         return abs(self.error()) <= tol_px * miss_factor
+
+
+def same_fp(a: tuple | None, b: tuple | None, tol_wh: float = 0.20, tol_rgb: float = 25.0) -> bool:
+    """两个指纹是否"同一个目标"：宽高差 ≤20% 且 框内均值差 ≤25。"""
+    if not a or not b:
+        return False
+    try:
+        if abs(a[0] - b[0]) / max(1.0, float(b[0])) > tol_wh:
+            return False
+        if abs(a[1] - b[1]) / max(1.0, float(b[1])) > tol_wh:
+            return False
+        return all(abs(a[2][i] - b[2][i]) <= tol_rgb for i in range(3))
+    except Exception:                                  # noqa: BLE001
+        return False
+
+
+#: 通用别名 —— 事件/门都用一个类（作者 2026-11-30 裁定 A：统一用一个）
+TargetTracker = DoorTracker

@@ -2508,7 +2508,10 @@ def _frame_door_box(fast: bool = False):
 
 def _rotate_feature_to_center(getter, tol_ratio: float = 0.02, max_iters: int = 12,
                            iter_cap: int = 2,
-                              settle: float = 0.06, label: str = "feature", box0=None):
+                              settle: float = 0.06, label: str = "feature", box0=None,
+                              adaptive: bool = False,
+                              turn_reason: str = "event_area_enter",
+                              turn_scope: str = "fine"):
     # ★ 作者裁定 C（2026-11-29 22:3x）：**一次检测 → 转一次 → 再检测一次**，
     #   不收敛就算了（该走就走 / 该重置就重置），不再做多轮收敛。
     max_iters = min(int(max_iters), int(iter_cap))
@@ -2589,6 +2592,27 @@ def _rotate_feature_to_center(getter, tol_ratio: float = 0.02, max_iters: int = 
             log.info("%s 居中完成：偏差 %.0fpx ≤ %.0fpx（第 %d 轮）", label, err, tol, i)
             _decide("rotate_center", label=label, iters=i, err=round(err, 1))
             return True
+        if adaptive:
+            # ★ 2026-11-30 实测：dx>0 ⇒ 镜头左转 ⇒ 特征右移；想让特征往左（err<0）就发 dx>0
+            #   ⇒ dx = err * 标定（dx/px），一次到位；仍走唯一受控入口 _turn_ctx。
+            global _TURN_DX_PER_PX, _TURN_DX_SAMPLES
+            dx = max(-0.06, min(0.06, err * _TURN_DX_PER_PX))
+            if abs(dx) < 0.002:
+                log.info("%s 居中完成：偏差 %.0fpx 已在死区（adaptive, 第 %d 轮）", label, err, i)
+                return True
+            log.info("%s 居中逐轮[%d]（adaptive）：err=%+.0fpx 框=(%d,%d)-(%d,%d) dx=%+.4f",
+                     label, i, err, box[0][0], box[0][1], box[1][0], box[1][1], dx)
+            from sr_od.app.div_uni.m7a_port import move_policy as _mp2
+            _scope = getattr(_mp2, "TURN_" + str(turn_scope).upper(), _mp2.TURN_FINE)
+            _turn_ctx(turn_reason, _scope if isinstance(_scope, str) else _scope, dx)
+            time.sleep(max(settle, 0.55))
+            if prev_err is not None and abs(err - prev_err) >= 25:
+                est = abs(dx) / abs(err - prev_err)
+                _TURN_DX_PER_PX = 0.7 * _TURN_DX_PER_PX + 0.3 * est
+                _TURN_DX_SAMPLES += 1
+            prev_err = err
+            continue
+
         frac = abs(err) / width
         ratio = 1.00 if frac > 0.50 else 0.90 if frac > 0.20 else 0.75 if frac > 0.05 else 0.55
         if prev_err is not None and err * prev_err < 0:
@@ -7512,3 +7536,182 @@ def dry_run(controller, *, size: tuple[int, int] = (1920, 1080)) -> dict:
     finally:
         bridge.uninstall_bridge()
     return result
+
+
+
+# 事件框位置跟踪：**复用门那套 α-β 滤波**（作者 2026-11-30 裁定 A：统一用一个）
+#   · 状态 x + v（v 在线学"转一点走多远"）
+#   · 预测用**控制量 dx**（我们发的就是它），不用角度换算
+#   · 丢框时 miss()，且 likely_centered() 能把"被角色挡住"当成"已居中"的证据
+from sr_od.app.div_uni.m7a_port.door_tracker import TargetTracker as _TargetTracker
+from sr_od.app.div_uni.m7a_port.door_tracker import same_fp as _same_fp
+
+_EV_TRK = _TargetTracker()
+
+#: 上一次选中的画框指纹（宽, 高, 平均BGR）—— 用来发现"换了个目标"
+_EV_ID_FP: tuple | None = None
+
+
+def _box_fingerprint(frame, box):
+    """画框指纹：宽高 + 框内平均颜色。同一目标转动时应基本不变。"""
+    try:
+        h, w = frame.shape[:2]
+        sc = w / 1920.0
+        x1, y1 = int(box[0][0] * sc), int(box[0][1] * sc)
+        x2, y2 = int(box[1][0] * sc), int(box[1][1] * sc)
+        x1, y1 = max(0, x1), max(0, y1)
+        x2, y2 = min(w, x2), min(h, y2)
+        if x2 <= x1 or y2 <= y1:
+            return None
+        crop = frame[y1:y2, x1:x2]
+        mean = tuple(int(v) for v in crop.reshape(-1, 3).mean(axis=0))
+        return (int(box[1][0] - box[0][0]), int(box[1][1] - box[0][1]), mean)
+    except Exception:                                 # noqa: BLE001
+        return None
+
+
+def _fp_same(a, b) -> bool:
+    """指纹是否同一个目标：宽高差 ≤20%，平均色差 ≤25。"""
+    if not a or not b:
+        return False
+    wa, ha, ca = a
+    wb, hb, cb = b
+    if abs(wa - wb) > max(12, 0.2 * max(wa, wb)):
+        return False
+    if abs(ha - hb) > max(12, 0.2 * max(ha, hb)):
+        return False
+    return sum(abs(int(x) - int(y)) for x, y in zip(ca, cb)) / 3.0 <= 25.0
+
+
+
+#: 在线标定：每 1px 需要多少 dx（初始值 0.05/285 —— 2026-11-30 实测 _turn_step 一步的位移）
+_TURN_DX_PER_PX = 0.05 / 285.0
+_TURN_DX_SAMPLES = 0
+
+
+def _dx_for_want(want_px: float) -> float:
+    """把"希望特征移动多少像素"换成 `_turn_camera` 的 dx（**含方向与限幅**）。
+
+    方向依据（2026-11-30 实测）：`dx>0` ⇒ 镜头左转 ⇒ **特征右移**；
+    所以想让特征往左（want_px<0）就必须发 dx>0 ⇒ 结果是 `-want_px * 标定`。
+    """
+    dx = (-float(want_px)) * _TURN_DX_PER_PX
+    return max(-0.06, min(0.06, dx))
+
+
+
+def flow_step_once() -> str:
+    """**自动化单步**：判界面 → 自己选一个动作 → 只做这一个 → 返回结论。
+
+    ★ 2026-11-30 作者要求：「以后就这样单步调试，每一步我都可以看到当前状态和下一步做什么，
+      不然容易泡飞。然后你重置位置开自动化脚本的单步调试」
+
+    与正式流程的区别：正式流程 while 循环连续跑；这里每个分支**只做一步**就返回，
+    方便作者在状态卡上逐步核对「甲 态 / 乙 见 / 丙 作」是否正确。
+    """
+    from sr_od.app.div_uni.m7a_port import move_policy as _mv   # 局部导入，避免依赖模块别名
+
+    frame = _frame_grab()
+    if frame is None:
+        return "抓帧失败：没拿到画面"
+    kind = _screen_kind(frame)
+    _decide("step", phase="flow_observe", ui=kind)
+
+    titles = []
+    boxes = []
+    try:
+        titles = _find_event_titles(bgr=frame)
+    except Exception:                              # noqa: BLE001
+        titles = []
+    try:
+        from sr_od.app.div_uni.m7a_port import event_templates as _ET
+        boxes = _ET.find_event_boxes(frame)
+    except Exception:                              # noqa: BLE001
+        boxes = []
+
+    if kind == "pause":
+        ok = _click_reset_button("暂离", (0.60, 0.78, 0.24, 0.10))
+        return f"界面=pause ⇒ {'点了「暂离」' if ok else '没点到「暂离」（等你确认）'}"
+    if kind == "du_confirm":
+        ok = _click_reset_button("确认", (0.0, 0.0, 1.0, 1.0),
+                                 exact=False, max_len=4, exclude=("取消",))
+        return f"界面=du_confirm ⇒ {'点了「确认」' if ok else '没点到「确认」'}"
+    if kind == "reward_panel":
+        _send_click_norm(0.944, 0.312)
+        return "界面=reward_panel ⇒ 点了右上角 X"
+    if kind == "unknown":
+        return "界面=unknown ⇒ **不动作**（fail-closed）"
+    if kind != "in_run":
+        return f"界面={kind} ⇒ 单步暂不处理（只记录）"
+
+    # in_run：事件优先（**画框丢失时用卡尔曼预测位置**，作者 2026-11-30 要求）
+    if boxes:
+        global _EV_ID_FP
+        cx = int((boxes[0][0][0] + boxes[0][1][0]) / 2)
+        fp = _box_fingerprint(frame, boxes[0])
+        fp_txt = f"id=w{fp[0]}xh{fp[1]} 均值{fp[2]}" if fp else "id=?"
+        if _EV_ID_FP is not None and fp is not None and not _fp_same(_EV_ID_FP, fp):
+            log.info("换目标：旧 id=w%dxh%d 均值%s → 新 %s ⇒ 跟踪器清零",
+                     _EV_ID_FP[0], _EV_ID_FP[1], _EV_ID_FP[2], fp_txt)
+            _EV_TRK.clear()
+        if fp is not None:
+            _EV_ID_FP = fp
+        _EV_TRK.observe(cx, 0.0, fp=fp)
+        cx = int(round(_EV_TRK.x if _EV_TRK.x is not None else cx))
+        err = cx - 960
+        dead = int(0.015 * 1920)
+        if abs(err) <= dead:
+            went = False
+            try:
+                _send_key_raw("w", up=False)
+                import time as _t2
+                _t2.sleep(0.5)
+                _send_key_raw("w", up=True)
+                went = True
+            except Exception:                      # noqa: BLE001
+                pass
+            return (f"事件已居中(cx={cx}, |err|={abs(err)}≤{dead}) ⇒ "
+                    f"{'走一步 W 0.5s' if went else '走近失败'}")
+        _ok_step = _rotate_feature_to_center(
+            lambda: (__import__("sr_od.app.div_uni.m7a_port.event_templates", fromlist=["x"]).find_event_boxes(_frame_grab()) or [None])[0],
+            tol_ratio=0.015, max_iters=1, iter_cap=1, adaptive=True, label="event")
+        dx_step = max(-0.06, min(0.06, err * _TURN_DX_PER_PX))
+        _turn_ctx("event_area_enter", _mv.TURN_FINE, dx_step)
+        _EV_TRK.predict(dx_step)
+        return (f"事件 cx={cx} {fp_txt} err={err:+d}px ⇒ **自适应转向 dx={dx_step:+.4f}** "
+                f"（标题牌={len(titles)} 画框={len(boxes)}）")
+    if titles or _EV_TRK.x is not None:
+        if _EV_TRK.x is None:
+            # 本进程还没有过任何成功观测 ⇒ 谈不上预测，退回"小步转向重看"
+            _turn_step("event_area_enter", _mv.TURN_FINE, sign=-1)
+            return (f"有标题牌{[(int(x), int(y)) for x, y in titles]}但画框=0"
+                    f"（无历史位置）⇒ 左转一小步重看（不乱走）")
+        pred = _EV_TRK.miss()
+        if pred is not None:
+            # ★ 卡尔曼：画框被角色挡住时，用预测位置继续决策（不判"没目标"）
+            cx_p = int(round(pred))
+            err = cx_p - 960
+            dead = int(0.015 * 1920)
+            if abs(err) <= dead:
+                _send_key_raw("w", up=False)
+                import time as _t3
+                _t3.sleep(0.5)
+                _send_key_raw("w", up=True)
+                return (f"画框=0 ⇒ 跟踪预测 cx={cx_p} 已居中 ⇒ 走一步 W 0.5s"
+                        f"（miss={_EV_TRK.misses}）")
+            # 用**控制量 dx**预测（不是角度）：dx>0 ⇒ 镜头左转 ⇒ 特征右移
+            dx_p = max(-0.06, min(0.06, err * _TURN_DX_PER_PX))
+            _turn_ctx("event_area_enter", _mv.TURN_FINE, dx_p)
+            _EV_TRK.predict(dx_p)
+            return (f"画框=0 ⇒ 跟踪预测 cx={cx_p} err={err:+d}px ⇒ "
+                    f"**自适应转向 dx={dx_p:+.4f}**（标题牌={len(titles)} miss={_EV_TRK.misses}）")
+        return (f"画框连续 {_EV_TRK.misses} 次没测到 ⇒ 放弃预测，下一步应转向搜索（本次不动）")
+
+    door = None
+    try:
+        door = _find_door_by_templates()
+    except Exception:                              # noqa: BLE001
+        door = None
+    if door and door[0]:
+        return "没有事件、检出**门** ⇒ 下一步应走近门（本次不动，等你点头）"
+    return "事件=0 门=0 ⇒ 下一步应转向搜索（本次不动，等你点头）"

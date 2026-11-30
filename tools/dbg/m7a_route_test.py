@@ -103,7 +103,7 @@ def main() -> int:
         state["k"] = ("4", "13", "一", "首领")
         R._walk_f_gated = lambda seconds, key0=None: "timeout"
         R._exit_route_m7a(_D(), rounds=2, walk_seconds=1.0)
-        kinds = [r[1] if len(r) > 1 else "" for r in receipts]
+        _kinds = [r[1] if len(r) > 1 else "" for r in receipts]
         check(any("exhausted" in str(r) for r in receipts),
               f"用尽时写 exhausted 回执（实得 {[str(x)[:40] for x in receipts]}）")
 
@@ -193,7 +193,7 @@ def main() -> int:
             # ⑦ 标签是「随意门」⇒ 必须按
             pressed["n"] = 0
             R._prompt_label = lambda: "随意门"
-            res7 = real_gated(0.8, ("4", "13", "一", "首领"))
+            _res7 = real_gated(0.8, ("4", "13", "一", "首领"))
             check(pressed["n"] >= 1, f"标签是随意门 ⇒ 会按 F（实得 {pressed['n']} 次）")
         finally:
             compat_pkg.auto = saved2

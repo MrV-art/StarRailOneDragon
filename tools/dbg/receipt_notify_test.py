@@ -47,7 +47,7 @@ def main() -> int:
 
     # ---------- ⑦ 回执 ----------
     events: list[tuple[str, dict]] = []
-    saved_event = dbg._sink if hasattr(dbg, "_sink") else None
+    _saved_event = dbg._sink if hasattr(dbg, "_sink") else None
     try:
         # 直接劫持 dbg 内部的 event 写入口
         orig_event = dbg.event

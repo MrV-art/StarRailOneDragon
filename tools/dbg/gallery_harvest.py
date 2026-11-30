@@ -139,7 +139,7 @@ def main() -> int:
 
     out_dir = PROJECT / args.out
     out_dir.mkdir(parents=True, exist_ok=True)
-    wheel = Wheel()
+    _wheel = Wheel()
     index: dict[str, str] = {}
     idx_path = out_dir / "index.json"
     if idx_path.is_file():

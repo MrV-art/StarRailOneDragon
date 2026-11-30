@@ -23,6 +23,10 @@ import numpy as np
 #: 粉色门 HSV 范围（RGB 约 #E080B0 附近；实测门体偏粉紫）
 # ★ 2026-11-29 15:2x 实测修正：门体 HSV 中位数是 **H=113 S=84 V=117**（偏蓝的粉紫），
 #   原来写 140~175（洋红）完全抓不到门，只抓到街上的洋红霓虹。
+# ★ 2026-11-29 18:4x **回退窄范围**：扩到 H95~178 后掩膜占全帧 34.7%（把青色树叶、
+#   紫色建筑全算成"粉色"），门被并进 320 万像素的大团里 ⇒ 轮廓法彻底失效。
+#   结论：**颜色不能当门的主判据**（与 §8.1 的旧结论一致）；这个模块只做候选/原型，
+#   真正的门检测走"两只白眼"模板（实测远距分数 0.83，框正好套住整门）。
 PINK_LO = np.array([98, 40, 70])
 PINK_HI = np.array([140, 255, 255])
 
@@ -53,7 +57,8 @@ def find_pink_quads(bgr: np.ndarray, min_area_ratio: float = 0.002) -> list[np.n
             continue
         long_side, short_side = max(rw, rh), min(rw, rh)
         ratio = long_side / short_side
-        if not (1.35 <= ratio <= 3.2):        # 门是竖长条（横条牌匾会被这一步排掉）
+        # 2026-11-29 18:2x：实测门的图像长宽比只有 1.34（223x298），旧下界 1.35 刚好卡掉它
+        if not (1.15 <= ratio <= 3.2):
             continue
         fill = area / (rw * rh + 1e-6)
         if fill < 0.55:

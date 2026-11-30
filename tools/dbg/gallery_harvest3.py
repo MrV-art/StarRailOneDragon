@@ -221,7 +221,7 @@ def main() -> int:
         import win32gui
 
         left, top, right, bottom = win_rect()
-        w, h = max(1, right - left), max(1, bottom - top)
+        _w, _h = max(1, right - left), max(1, bottom - top)
         cx0, ytop0, _, ybot0 = list_box()
         lx = max(0.0, min(1.0, cx0 / 1920.0))
         ly_top = max(0.02, min(0.98, ytop0 / 1080.0))

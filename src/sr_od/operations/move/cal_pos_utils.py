@@ -534,7 +534,7 @@ def sim_uni_cal_pos(
     scale_list = get_mini_map_scale_list(running, real_move_time, is_debug=ctx.env_config.is_debug)
     r1 = None
     r2 = None
-    r3 = None
+    _r3 = None
 
     # 模拟宇宙中 不需要考虑特殊点
     # 模拟宇宙中 由于地图都是裁剪的 小地图缺块 不能直接使用道路掩码匹配（误报率非常高）

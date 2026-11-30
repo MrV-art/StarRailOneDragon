@@ -1,5 +1,4 @@
 import time
-from unittest import result
 
 from cv2.typing import MatLike
 

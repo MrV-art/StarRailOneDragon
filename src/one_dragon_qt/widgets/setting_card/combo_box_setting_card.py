@@ -3,7 +3,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QColor
 from PySide6.QtGui import QIcon
-from PySide6.QtGui import Qt
 from enum import Enum
 from qfluentwidgets import FluentIconBase
 from qfluentwidgets import ToolTip
