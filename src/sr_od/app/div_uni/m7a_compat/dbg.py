@@ -75,6 +75,14 @@ def decide(gate: str, **fields) -> None:
       字段会自动规整成 JSON 可序列化（元组→列表、浮点保留 2 位、长文本截断）。
       没挂载 sink 时是 no-op（与其他事件一致）。
     """
+    # ★ 2026-11-30（作者要求）：决策同步刷到屏幕 HUD（该窗口不进截图，OCR 不受影响）
+    try:
+        from sr_od.app.div_uni.m7a_port import hud as _hud
+        _act = str(fields.get("phase") or fields.get("result") or fields.get("why") or "")
+        _det = ", ".join(f"{k}={v}" for k, v in list(fields.items())[:4])
+        _hud.set(state=str(gate or ""), action=_act, detail=_det)
+    except Exception:                    # noqa: BLE001
+        pass
     payload = {}
     for k, v in fields.items():
         if isinstance(v, tuple):

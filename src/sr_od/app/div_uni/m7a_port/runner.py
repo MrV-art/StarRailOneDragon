@@ -98,6 +98,23 @@ STATION_KEYWORDS = ("战斗", "精英", "事件", "异常", "奖励", "财富", 
 
 
 # ---------------------------------------------------------------- 就绪编排
+def _leave_pause_if_any(why: str = "") -> bool:
+    """发现自己停在**差分宇宙暂停面板**时： ESC 关掉它，回到局内继续跑。
+
+    ★ 2026-11-30 作者要求：「如果要回到区域中继续跑就按 esc 退出，而不是卡在这等半天」。
+      重置场景不归这里管（`_reset_position_closed` 会点「暂离」）。
+    """
+    if _screen_kind() != "pause":
+        return False
+    log.info("暂停面板 ⇒ 按 ESC 回到局内继续跑（%s）", why or "非重置场景")
+    _hud_kind("pause", "ESC 回到局内")
+    _send_key_raw("esc", up=False)
+    time.sleep(0.05)
+    _send_key_raw("esc", up=True)
+    time.sleep(1.0)
+    return _screen_kind() == "in_run"
+
+
 def _confirm_du_if_needed(timeout: float = 10.0) -> bool:
     """入口链尾部收尾：如果停在「继续进度」的确认弹窗上，就点「确认」。
 
@@ -153,6 +170,7 @@ def ensure_ready(controller, *, enter_run: bool = True, retries: int = 2) -> boo
     # ★★ 2026-11-30（作者裁定 A）：**unknown 状态 fail-closed** ——
     #   认不出界面时**不许点击**（入口链里点「指南」@固定坐标曾经把界面点成每日实训）。
     #   只等一小会儿看状态会不会自己稳定下来；仍 unknown 就明确报"认不出界面"，不乱动。
+    _leave_pause_if_any("入口前")          # ★ 暂停面板 ⇒ 先回局内，别干等
     _waited = 0.0
     while _screen_kind() == "unknown" and _waited < 15.0:
         time.sleep(1.0)
@@ -6744,6 +6762,16 @@ def _ocr_region_has(crop, keywords) -> bool:
         if x1 <= cx <= x2 and y1 <= cy <= y2:
             return True
     return False
+
+
+def _hud_kind(kind: str, action: str = "") -> None:
+    """把"当前界面 + 准备做什么"刷到 HUD 上（不进截图）。"""
+    try:
+        from sr_od.app.div_uni.m7a_port import hud as _hud
+
+        _hud.set(state=kind, action=action)
+    except Exception:                        # noqa: BLE001
+        pass
 
 
 def _rec_kind(kind: str, bgr=None, rows=None) -> None:
