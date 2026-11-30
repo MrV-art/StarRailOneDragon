@@ -4739,7 +4739,7 @@ def _our_battle_stage(self):
 #   标签文字（如「随意门」）在 **x 0.60~0.75 / y 0.51~0.59** 这一带。
 #   四组候选实测：现用→'F'；C(0.58,0.50,0.20,0.10)→'随意门'；
 #   C2(0.60,0.51,0.15,0.08)→'随意门'；E(0.62,0.52,0.18,0.08)→'随意门'。取 C2。
-PROMPT_LABEL_CROP = (0.60, 0.51, 0.15, 0.08)
+PROMPT_LABEL_CROP = (0.55, 0.51, 0.20, 0.08)
 
 
 def _prompt_label_ours() -> str:
@@ -7697,7 +7697,7 @@ def _ev_plausible(box, fp=None, frame=None) -> bool:
 
 
 #: 抖动重捕：单次幅度（dx/px≈0.000267 ⇒ 0.010 ≈ 37px）与每个事件的预算
-WIGGLE_DX = 0.010
+WIGGLE_DX = 0.020
 WIGGLE_BUDGET = 2
 _WIGGLE_USED: dict = {}          # 目标指纹 -> 已抖动次数（每个事件 ≤ WIGGLE_BUDGET）
 
@@ -7735,6 +7735,31 @@ def _wiggle_reacquire(getter, label: str = "event", key: str = ""):
     print(f"    {label} 抖动重捕：3 下都没抓到（本轮预算 {_WIGGLE_USED[key]}/{WIGGLE_BUDGET}）",
           flush=True)
     return None, f"抖动 3 下仍无框（预算 {_WIGGLE_USED[key]}/{WIGGLE_BUDGET}）"
+
+
+#: 标题牌（事件名字）的有效区域：事件名在画面上半部、水平居中一带。
+#: 右侧 UI 的角色名会被 OCR 当成"白字标题"，必须靠这两条排除（实测 x=1749 那种）。
+TITLE_X_RANGE = (288, 1632)      # 1920 空间：x ∈ [0.15, 0.85]
+TITLE_Y_MAX = 594                # 1080 空间：y ≤ 0.55（事件名不会贴到底部）
+
+
+def _pick_title_plate(bgr=None):
+    """在**标题牌候选**里挑一个可信的（作者 2026-11-30 裁定 B）。
+
+    用途：画框被角色挡住、检不出来时，用标题牌 x 当**目标中心**
+    （实测 标题牌 x=1021 / 框中心≈1020，误差 1px；数据见 docs/转向标定.md）。
+
+    :return: (x, y) 或 None
+    """
+    try:
+        rows = _find_event_titles(bgr=bgr)
+    except Exception:                                  # noqa: BLE001
+        return None
+    ok = [(x, y) for (x, y) in rows
+          if TITLE_X_RANGE[0] <= x <= TITLE_X_RANGE[1] and y <= TITLE_Y_MAX]
+    if not ok:
+        return None
+    return min(ok, key=lambda t: abs(t[0] - 960))
 
 
 def _pick_event_box(frame, boxes, fp_locked=None):
@@ -7778,11 +7803,33 @@ def flow_step_once() -> str:
     global _FLOW_SEQ
     _FLOW_SEQ += 1
     stamp = time.strftime("%H:%M:%S")
+    # ★ 2026-11-30 作者要求：**每一步都存帧**，不用事后再采集。
+    #   目录 debug/flow_frames/<session>/NNNN_<ts>.jpg + index.jsonl（一帧一条，含结论）
+    _frame_path = ""
+    try:
+        import json as _json
+        from pathlib import Path as _Path
+        import cv2 as _cv2
+        _root = _Path(__file__).resolve().parents[5] / "debug" / "flow_frames" / time.strftime("%Y%m%d")
+        _root.mkdir(parents=True, exist_ok=True)
+        _frm = _frame_grab()
+        if _frm is not None:
+            _frame_path = str(_root / f"{_FLOW_SEQ:04d}_{time.strftime('%H%M%S')}.jpg")
+            _ok, _buf = _cv2.imencode(".jpg", _frm, [int(_cv2.IMWRITE_JPEG_QUALITY), 85])
+            if _ok:
+                _buf.tofile(_frame_path)
+            with open(_root / "index.jsonl", "a", encoding="utf-8") as _fp:
+                _fp.write(_json.dumps({"seq": _FLOW_SEQ, "t": stamp, "frame": _frame_path},
+                                      ensure_ascii=False) + "\n")
+    except Exception as _e:                          # noqa: BLE001
+        _frame_path = ""
     try:
         body = _flow_step_once_raw()
     except Exception as exc:                        # noqa: BLE001
         body = f"异常 {type(exc).__name__}: {exc}"
     out = f"flow#{_FLOW_SEQ} {stamp} {body}"
+    if _frame_path:
+        out += f"  [帧 {_frame_path.split(chr(92))[-1]}]"
     log.info("%s", out)
     return out
 
@@ -7895,8 +7942,51 @@ def _flow_step_once_raw() -> str:
         return (f"事件 raw_cx={raw_cx} tracker={cx} {fp_txt} err={err:+d}px "
                 f"⇒ **自适应转向 dx={dx_step:+.4f}**"
                 f"（标题牌={len(titles)} 画框={len(_boxes_raw)}→{len(boxes)}）")
+    # ★ 作者 2026-11-30 裁定 A：**现测优先** —— 画框检不到时，先每步重读标题牌；
+    #   只有标题牌也读不到，才退到跟踪器预测（再不行才抖动重捕）。
+    if not boxes and titles:
+        _tp = _pick_title_plate(frame)
+        if _tp is not None:
+            _cx_t = int(_tp[0])
+            _err_t = _cx_t - 960
+            _dead_t = int(0.015 * 1920)
+            if abs(_err_t) <= _dead_t:
+                _send_key_raw("w", up=False)
+                import time as _t5
+                _t5.sleep(0.5)
+                _send_key_raw("w", up=True)
+                _EV_TRK.update(_cx_t, 0.0)
+                return (f"画框=0 但标题牌 x={_cx_t} 已居中（|err|={abs(_err_t)}≤{_dead_t}）"
+                        f"⇒ 走一步 W 0.5s（src=title）")
+            _dx_t2 = _dx_for_want(-_err_t)
+            print(f"    flow 转向(标题牌)：dx={_dx_t2:+.4f} err={_err_t:+d}", flush=True)
+            _turn_ctx("event_area_enter", _mv.TURN_FINE, _dx_t2)
+            _EV_TRK.update(_cx_t, 0.0)
+            return (f"画框=0 ⇒ **用标题牌 x={_cx_t} 当目标**（err={_err_t:+d}px）"
+                    f"⇒ 自适应转向 dx={_dx_t2:+.4f}（src=title）")
+
     if titles or _EV_TRK.x is not None:
         if _EV_TRK.x is None:
+            # 走到这里说明：标题牌读不到、跟踪器也无历史 ⇒ 才允许抖动重捕
+            _tp = _pick_title_plate(frame)
+            if _tp is not None:
+                _cx_t = int(_tp[0])
+                _err_t = _cx_t - 960
+                _dead_t = int(0.015 * 1920)
+                if abs(_err_t) <= _dead_t:
+                    _send_key_raw("w", up=False)
+                    import time as _t4
+                    _t4.sleep(0.5)
+                    _send_key_raw("w", up=True)
+                    _EV_TRK.update(_cx_t, 0.0)
+                    return (f"画框=0 但标题牌 x={_cx_t} 已居中（|err|={abs(_err_t)}≤{_dead_t}）"
+                            f"⇒ 走一步 W 0.5s（src=title）")
+                _dx_t = _dx_for_want(-_err_t)
+                print(f"    flow 转向(标题牌)：dx={_dx_t:+.4f} err={_err_t:+d}", flush=True)
+                _turn_ctx("event_area_enter", _mv.TURN_FINE, _dx_t)
+                _EV_TRK.update(_cx_t, 0.0)
+                return (f"画框=0 ⇒ **用标题牌 x={_cx_t} 当目标**（err={_err_t:+d}px）"
+                        f"⇒ 自适应转向 dx={_dx_t:+.4f}（src=title）")
             # 作者 2026-11-30 定案：无历史位置时用**抖动重捕**（净回正），
             # 不再"单向转一小步"（那是净偏移，会越转越歪）。
             from sr_od.app.div_uni.m7a_port import event_templates as _et3
