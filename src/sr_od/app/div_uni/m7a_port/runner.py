@@ -983,7 +983,7 @@ def _pass_portal(self, desired: str | None = None, tries: int = 2) -> bool:
         portal = _find_portal(desired)
         if portal is None:
             log.info("上半屏没看到区域标签（第 %d/%d 次）", i + 1, tries)
-            _turn_ctx("after_battle_find_door", "search", 0.30)               # 转 36° 再看
+            _turn_step("after_battle_find_door", "search")                      # 9°/步（唯一参数源）
             time.sleep(0.3)
             continue
         log.info("看到区域入口：%r 类型=%s 偏差=%d", portal["text"], portal["type"], portal["bias"])
@@ -1862,7 +1862,7 @@ def _advance_stage_loop(self, max_seconds: float = 150.0, tag: str = "advance") 
             elif action == "walk":
                 moved = _walk_checked(0.6, sprint=False)   # 不冲刺：避免从门边滑过
             elif action == "scan":
-                _turn_ctx("after_battle_find_door", "search", 20.0 / 120.0)                 # 转 20° 扫视找门
+                _turn_step("after_battle_find_door", "search")                                # 9°/步
                 moved = None
             else:                            # jiggle
                 _unstick_jiggle()
@@ -1903,7 +1903,7 @@ def _advance_stage_loop(self, max_seconds: float = 150.0, tag: str = "advance") 
             k0 = _stage_key()
         elif no_progress % ADVANCE_TURN_AFTER == 0:
             log.info("%s 环 %d 轮无进展 ⇒ 转 30° 换方向", tag, no_progress)
-            _turn_ctx("after_battle_find_door", "search", 30.0 / 120.0)
+            _turn_step("after_battle_find_door", "search")               # 9°/步
     log.warning("%s 环达到时间上限 %.0f 秒仍未过区（%d 轮）", tag, max_seconds, rounds)
     _receipt({"kind": tag, "phase": "timeout", "rounds": rounds}, "loop",
              {"stage": _stage_text()}, "exhausted")
@@ -2141,7 +2141,8 @@ def _exit_route_m7a(self, rounds: int = 4, walk_seconds: float = 12.0) -> bool:
             _unstick_jiggle()
         # 换方向再来（M7A 的"战术退出"之外的兜底；这里先转 90°）
         if r + 1 < rounds:
-            _turn_ctx("after_battle_find_door", "search", 90.0 / 120.0)
+            for _ in range(2):
+                _turn_step("after_battle_find_door", "search")   # 2×9°（原 90° 一次到位）
             time.sleep(0.3)
     _decide("exit_route", phase="exhausted", rounds=rounds)
     _receipt({"kind": "exit_route", "rounds": rounds}, "walk+F x N",
@@ -3491,7 +3492,7 @@ def _steer_until_f(self, max_seconds: float = 20.0, target=None) -> bool:
                 # ★ 2026-11-28 15:5x：连续走不动 ⇒ 别硬顶，先转一点换个方向（闭环纠偏）
                 if blocked >= 2:
                     log.info("连续 %d 次走动无效（被挡）⇒ 转向换方向", blocked)
-                    _turn_ctx("door_in_view_center", "fine", 0.12)
+                    _turn_step("door_in_view_center", "fine")
                     blocked = 0
                     turns += 1
             else:
@@ -3538,14 +3539,14 @@ def _try_exit_candidates(self, max_candidates: int = 6, per_try: float = 8.0) ->
         box = _any_door_box(self)
         if box is None:
             log.info("候选门第 %d/%d 次：视野内没有门 ⇒ 转 60° 继续找", i + 1, max_candidates)
-            _turn_ctx("after_battle_find_door", "search", 0.4)
+            _turn_step("after_battle_find_door", "search")
             time.sleep(0.3)
             continue
         sig = _door_sig(box)
         if any(abs(sig[0] - t[0]) <= 40 and abs(sig[1] - t[1]) <= 40 for t in tried):
             log.info("候选门第 %d/%d 次：还是刚才那扇（签名=%r）⇒ 转 90° 换方向",
                      i + 1, max_candidates, sig)
-            _turn_ctx("after_battle_find_door", "search", 0.6)
+            _turn_step("after_battle_find_door", "search")
             time.sleep(0.3)
             continue
         tried.append(sig)
@@ -3634,6 +3635,23 @@ def _turn_ctx(reason: str, scope: str, dx: float, duration: float = 0.35) -> boo
     except Exception:                        # noqa: BLE001
         pass
     return True
+
+
+def _turn_step(reason: str, scope: str, sign: float = 1.0) -> bool:
+    """**固定步长转视角的唯一入口**（作者 2026-11-30 裁定 B）。
+
+    角度**只能**来自 `TURN_PARAMS[scope]["dx_ratio"]` —— 调用方不许再传角度。
+    闭环修正（例如 PI 用偏差算 dx）仍然走 `_turn_ctx(..., dx=...)`，那是"算出来的量"，
+    不是"参数"。闸门 `single_impl` 会拦 `_turn_ctx(...)` 里的数字字面量。
+    """
+    from sr_od.app.div_uni.m7a_port import move_policy as MP
+
+    prm = MP.TURN_PARAMS.get(scope) or {}
+    dx = float(prm.get("dx_ratio", 0.0)) * (1.0 if sign >= 0 else -1.0)
+    if not dx:
+        log.warning("_turn_step：%s 档没有 dx_ratio，拒绝转动", scope)
+        return False
+    return _turn_ctx(reason, scope, dx)
 
 
 def _turn_guarded(reason: str, scope: str, times: int = 1) -> int:
@@ -3899,8 +3917,12 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS) -> bool:
     """
     key0 = _stage_key()
     _resets = 0
-    _search_step_deg = 9.0
-    _search_steps = 80          # 9° × 80 = 720° = 2 圈
+    # ★ 参数来自 move_policy.TURN_PARAMS（唯一参数源），不再在本地硬编码
+    from sr_od.app.div_uni.m7a_port import move_policy as _MP
+
+    _prm = _MP.TURN_PARAMS[_MP.TURN_SEARCH]
+    _search_step_deg = float(_prm["dx_ratio"]) * 120.0
+    _search_steps = int(_prm.get("max_steps", 80))
     _decide("door_v2", phase="enter", search_steps=_search_steps, step_deg=_search_step_deg)
 
     def _terminal(name: str, ok: bool) -> bool:
@@ -3919,7 +3941,7 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS) -> bool:
     def _search_two_rounds():
         """M2：SEARCH 转 2 圈，每步检测，命中即停。"""
         for i in range(_search_steps):
-            _turn_ctx("after_battle_find_door", "search", _search_step_deg / 120.0)
+            _turn_step("after_battle_find_door", "search")
             time.sleep(0.28)
             box = _judge_door(fast=True)      # ★ 实测：全链 6.6s/步 ⇒ SEARCH 必须用 fast(0.9s)
             if box is not None:
@@ -4956,7 +4978,7 @@ def _retreat_to_entrance(self, attempts: int = 3, walk_seconds: float = 8.0) -> 
             return True
         return False
         # 偏 35° 再试，避免每次都撞同一面墙
-        _turn_ctx("retreat_turn", "fine", 0.24 if i % 2 == 0 else -0.24)
+        _turn_step("retreat_turn", "fine", sign=(1.0 if i % 2 == 0 else -1.0))
         time.sleep(0.2)
     log.warning("脱困 %d 次都未成功", attempts)
     return False
@@ -5729,12 +5751,14 @@ def _try_door_candidates(self, max_tries: int = 4, max_seconds: float = 18.0) ->
         box = _door_box(self)
         if box is None:
             log.info("第 %d/%d 轮：视野里没有门候选 ⇒ 转 45° 再找", i + 1, max_tries)
-            _turn_ctx("after_battle_find_door", "search", 45.0 / 120.0)
+            for _ in range(5):
+                _turn_step("after_battle_find_door", "search")   # 5×9° ≈ 45°
             time.sleep(0.25)
             continue
         if _ev_handled(box):
             log.info("第 %d/%d 轮：这扇门候选试过了（拉黑中）⇒ 转开", i + 1, max_tries)
-            _turn_ctx("after_battle_find_door", "search", 45.0 / 120.0)
+            for _ in range(5):
+                _turn_step("after_battle_find_door", "search")   # 5×9° ≈ 45°
             time.sleep(0.25)
             continue
         log.info("第 %d/%d 轮：走向门候选 %r", i + 1, max_tries, box)
@@ -5834,7 +5858,7 @@ def _approach_target(self, box_fn, max_seconds: float = 20.0, key0=None) -> bool
                 turn_times += 1
                 log.info("接近目标：判定被挡 ⇒ 转向约 35° 绕障（第 %d 次，方向 %s）",
                          turn_times, "右" if turn_dir > 0 else "左")
-                _turn_ctx("door_in_view_center", "fine", 0.24 * turn_dir)
+                _turn_step("door_in_view_center", "fine", sign=turn_dir)
                 turn_dir = -turn_dir
                 blocked = 0
                 prev = _screen_sig()
@@ -6296,7 +6320,7 @@ def _long_sweep(self, seconds_per_dir: float = 25.0, directions: int = 4) -> boo
         log.info("长距扫场 第 %d/%d 方向（连续走 %.0f 秒）", i + 1, directions, seconds_per_dir)
         if _walk_until_f_or_stage(self, max_seconds=seconds_per_dir):
             return True
-        _turn_ctx("no_target_area", "search", 0.62)
+        _turn_step("no_target_area", "search")
         time.sleep(0.3)
     return False
 
@@ -6365,10 +6389,10 @@ def _area_type_robust() -> str:
     log.info("区域类型读不准（阶段=%r）⇒ 转 20° 复读（M7A get_now_area deep=0）",
              None if k is None else k[3])
     _decide("area_reread", phase="turn", deg=20)
-    _turn_ctx("area_probe", "fine", 20.0 / 120.0)               # 120° ≈ 1.0 的标定 ⇒ 20° ≈ 0.167
+    _turn_step("area_probe", "probe")                 # 20°（TURN_PARAMS[probe]）
     time.sleep(0.35)
     k2 = _stage_key()
-    _turn_ctx("area_probe", "fine", -20.0 / 120.0)              # 转回原朝向
+    _turn_step("area_probe", "probe", sign=-1.0)      # 转回原朝向
     time.sleep(0.2)
     if k2 is not None and _is_known_area(k2[3]):
         _decide("area_reread", phase="result", ok=True, area=k2[3])

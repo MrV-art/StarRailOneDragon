@@ -155,11 +155,17 @@ def main() -> int:
         R._press_f_series = lambda key0=None: True
         ok2 = R._advance_stage_loop(_D(), max_seconds=60.0, tag="t2")
         check(ok2 is False, f"一直无进展 ⇒ False（实得 {ok2}）")
-        # 现在 scan 会转 20°(0.167)，所以只断言"停滞升级一定出现 30°(0.25)"，不要求它排第一
-        check(any(abs(x - 0.25) < 1e-6 for x in turns),
-              f"停滞升级转 30°（0.25 出现在 {sorted(set(turns))}）")
-        check(any(abs(x - 0.167) < 1e-3 for x in turns),
-              f"找门扫视转 20°（0.167 出现在 {sorted(set(turns))}）")
+        # ★ 2026-11-30（作者裁定 B）：固定角度已收口到 move_policy.TURN_PARAMS，
+        #   调用点统一走 _turn_step ⇒ 这里断言"用的是统一档位（9°/步）"，不再断言历史字面量。
+        import importlib.util as _iu
+
+        _spec = _iu.spec_from_file_location(
+            "_mp2", r"D:\_GAME_miHoYo_StarRail_OneDragon\src\sr_od\app\div_uni\m7a_port\move_policy.py")
+        _mp2 = _iu.module_from_spec(_spec)
+        _spec.loader.exec_module(_mp2)
+        _search_dx = float(_mp2.TURN_PARAMS[_mp2.TURN_SEARCH]["dx_ratio"])
+        check(any(abs(x - _search_dx) < 1e-6 for x in turns),
+              f"停滞升级/找门扫视用统一搜索档位 dx={_search_dx:.4f}（实际出现 {sorted(set(round(t, 4) for t in turns))}）")
         check(resets["n"] >= 1, f"停滞升级触发战术退出（实得 {resets['n']} 次）")
         check("notify" in actions, f"重进多次仍无进展 ⇒ 叫人（actions 含 notify: {'notify' in actions}）")
         check(len(receipts) >= 6, f"每轮都有 receipt（实得 {len(receipts)} 条）")

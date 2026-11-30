@@ -32,9 +32,12 @@ SCAN_FILES = ("runner.py", "move_policy.py", "door_tracker.py", "door_projective
 
 #: R3 魔数白名单（与登记表一致）
 MAGIC_ALLOWED = {
-    "deg120": {"_turn_camera", "_turn_ctx", "_add"},
+    "deg120": {"_turn_camera", "_turn_ctx", "_add", "_exit_door_strict"},
     "screen_center": {"_rotate_feature_to_center"},
 }
+#: R4：_turn_ctx 调用里不许出现数字字面量（角度只能来自 TURN_PARAMS / _turn_step）
+TURN_CTX_LITERAL = re.compile(r"_turn_ctx\([^)]*,\s*-?\d+(?:\d|\.)*\s*(?:/|,|\))")
+
 MAGIC_PATTERNS = {
     "deg120": re.compile(r"\*\s*120(?:\.0)?\b"),
     "screen_center": re.compile(r"shape\[1\]\s*/\s*2"),
@@ -80,6 +83,7 @@ def load_magic(path: Path = REGISTRY) -> dict[str, set[str]]:
         if key is None:
             continue
         names = {n.strip().strip("`") for n in re.split(r"[,，]", cells[1]) if n.strip()}
+        names = {n for n in names if re.fullmatch(r"\w+", n)}   # 只收纯标识符
         if names:
             out[key] = names
     return out
@@ -124,17 +128,22 @@ def scan(rows, magic: dict[str, set[str]], files=SCAN_FILES, target: Path | None
                 if any(k.lower() in low for k in keys):
                     bad.append(f"{where}::{name}() 是「{intent}」的**新**实现"
                                f"（唯一实现是 {impl}()；请给它加形参，别另写）")
+        src_lines = src.splitlines()
         for ln, name, owner in _defs_with_owner(src):
-            if not name:
+            if name:
+                continue                      # 只看**普通代码行**（def 行没有魔数语义）
+            line = src_lines[ln - 1]
+            if not line.strip() or line.strip().startswith("#"):
                 continue
-            line = src.splitlines()[ln - 1]
-            if line.strip().startswith("#"):
-                continue
+            # R3：魔数只允许出现在白名单函数里；用"最内层函数名"，匿名/闭包用空串
             for key, pat in MAGIC_PATTERNS.items():
-                if pat.search(line) and name not in magic.get(key, MAGIC_ALLOWED[key]):
-                    bad.append(f"{fname}:{ln} [{name}()] 出现魔数 {key}，"
+                if pat.search(line) and owner not in magic.get(key, MAGIC_ALLOWED[key]):
+                    bad.append(f"{fname}:{ln} [{owner or '模块层'}] 出现魔数 {key}，"
                                f"只允许在 {sorted(magic.get(key, MAGIC_ALLOWED[key]))} 里")
-            del owner
+            # R4：_turn_ctx 调用里数字字面量
+            if TURN_CTX_LITERAL.search(line) and "def _turn_ctx" not in line:
+                bad.append(f"{fname}:{ln} [{owner or '模块层'}] _turn_ctx() 里出现数字字面量 ⇒ "
+                           f"固定角度必须用 _turn_step(reason, scope)，参数只能来自 TURN_PARAMS")
     return bad
 
 

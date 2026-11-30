@@ -138,8 +138,31 @@ def main() -> int:
         bad.append(f"{FUNC} 的重置上限是 {m.group(1)}，作者只批准 1 次")
 
     # R4 SEARCH 步长/步数
-    m_step = re.search(r"_search_step_deg\s*=\s*([\d.]+)", body_src)
-    m_cnt = re.search(r"_search_steps\s*=\s*(\d+)", body_src)
+    # ★ 2026-11-30（作者裁定 B）：搜索参数已收口到 move_policy.TURN_PARAMS，
+    #   本闸门改从那里读（不再要求函数里出现字面量常量）。
+    prm = {}
+    try:
+        import importlib.util as _iu
+
+        _spec = _iu.spec_from_file_location(
+            "_mp", r"D:\_GAME_miHoYo_StarRail_OneDragon\src\sr_od\app\div_uni\m7a_port\move_policy.py")
+        _mp = _iu.module_from_spec(_spec)
+        _spec.loader.exec_module(_mp)
+        prm = _mp.TURN_PARAMS[_mp.TURN_SEARCH]
+    except Exception:                        # noqa: BLE001
+        prm = {}
+    _deg = float(prm.get("dx_ratio", 0.0)) * 120.0 if prm else None
+    _cnt = int(prm.get("max_steps", 0)) if prm else None
+
+    class _M:
+        def __init__(self, v):
+            self._v = v
+
+        def group(self, _i=1):
+            return str(self._v)
+
+    m_step = _M(_deg) if _deg else None
+    m_cnt = _M(_cnt) if _cnt else None
     if not m_step or not m_cnt:
         bad.append(f"{FUNC} 里找不到 _search_step_deg / _search_steps")
     else:

@@ -95,6 +95,7 @@ MOVE_POLICY: dict[str, dict] = {
 # 混用的后果：本该微调时转了一大圈（把门甩出视野），或该重置时在原地空转。
 TURN_FINE = "fine"
 TURN_SEARCH = "search"
+TURN_PROBE = "probe"       # 只用于"读区域名/看一下"的固定小角度探测
 
 #: 两级转视角的物理参数（幅度用 `_turn_camera` 的 dx_ratio 表示，0.14≈45°）
 TURN_PARAMS: dict[str, dict] = {
@@ -105,7 +106,14 @@ TURN_PARAMS: dict[str, dict] = {
                 # kp/ki 由离线仿真定：环路增益 ≈ 1.7*kp ⇒ kp>0.58 会振荡；取 0.50 留裕度
                 "kp": 0.50, "ki": 0.15, "i_clamp_px": 900.0, "kp_decay": 0.7,
                 "note": "PI 闭环：比例项快速收敛 + 积分项消除稳态偏差；条件积分防 windup"},
-    TURN_SEARCH: {"dx_ratio": 0.62, "max_times": 8, "note": "搜索：转一圈（8×45°）"},
+    # ★★ 2026-11-30（作者裁定 B）：**参数唯一源**。
+    #   以前这里写 0.62(=74.4°，注释还错写成 45°)，而门那条链实际用的是
+    #   `_search_step_deg = 9.0 / _search_steps = 80`（硬编码在 `_search_two_rounds` 里）
+    #   ⇒ 同一个"搜索"有两套参数、两个实现。现在统一成门的真实值：
+    TURN_SEARCH: {"dx_ratio": 9.0 / 120.0, "max_steps": 80,
+                  "note": "搜索：9°/步 × 80 步 = 720°（两圈）；命中即停"},
+    # 固定小角度探测（读区域名等），只此一处定义
+    TURN_PROBE: {"dx_ratio": 20.0 / 120.0, "note": "探测：20°/步，用于读区域名/看清画面"},
 }
 
 #: 场景 → 允许哪一级
