@@ -7796,6 +7796,10 @@ def _flow_step_once_raw() -> str:
         box, fp, why = _pick_event_box(frame, boxes, _EV_ID_FP)
         if why == "pending":
             return "候选都与锁定目标不同源（待确认 {}/{}）⇒ 本轮不动作".format(_EV_SWITCH_VOTES, EV_SWITCH_CONFIRM)
+        if box is None:
+            # ★ 2026-11-30：所有候选都被合理性闸门滤掉 ⇒ 本轮不动作（原来这里直接 TypeError 崩溃）
+            return (f"候选 {len(boxes)} 个但都不可信（宽/位置/颜色不过闸）⇒ 本轮不动作"
+                    f"（标题牌={len(titles)}）")
         cx = int((box[0][0] + box[1][0]) / 2)
         fp_txt = f"id=w{fp[0]}xh{fp[1]} 均值{fp[2]} 选={why}" if fp else "id=?"
         if why == "switched":
