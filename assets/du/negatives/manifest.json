@@ -1,0 +1,40 @@
+[
+  {
+    "id": "neg_001",
+    "label": "闸门拒掉的候选",
+    "frame": "frame_20261130-212158.jpg",
+    "crop": "neg_001_20261130-212158.png",
+    "box_1920": [
+      243.5,
+      45.0,
+      56.5,
+      102.5
+    ],
+    "aspect": 0.551,
+    "mean_bgr": [
+      68.5,
+      66.6,
+      67.4
+    ],
+    "rejected_by": "width/position/color"
+  },
+  {
+    "id": "neg_002",
+    "label": "右侧UI标题牌",
+    "frame": "frame_20261130-212202.jpg",
+    "crop": "neg_002_20261130-212202.png",
+    "box_1920": [
+      1720.0,
+      405.0,
+      60.0,
+      30.0
+    ],
+    "aspect": 2.0,
+    "mean_bgr": [
+      124.5,
+      119.2,
+      111.4
+    ],
+    "rejected_by": "width/position/color"
+  }
+]

@@ -19,6 +19,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import cv2
+import numpy as np
+
 ROOT = Path(__file__).resolve().parents[5]
 TPL_DIR = ROOT / "assets" / "images" / "screen" / "divergent_universe"
 
@@ -326,3 +329,41 @@ def _iou(a, b) -> float:
     inter = ix * iy
     union = (ax2 - ax1) * (ay2 - ay1) + (bx2 - bx1) * (by2 - by1) - inter
     return inter / union if union > 0 else 0.0
+
+# ============================================================================
+# 真身校验（作者 2026-11-30 裁定 A：灰度匹配负责找候选，本函数负责验真身）
+# ----------------------------------------------------------------------------
+# 实测依据（离线，242 正样本 / 2 负样本）：
+#   · 事件裁剪 S 均值 min=40.6 中位=60.4；负样本（灯泡 UI / 文字）max=39.8
+#   · 实机真实事件框 S=107~178；灯泡 34.6
+#   · 紫占比**不可用**：事件里 0.00~0.54 都有
+# ============================================================================
+EV_S_MIN = 40.0          #: 饱和度均值下限
+EV_CF_MIN = 18.0         #: 色彩丰富度（Hasler）下限，弱约束
+
+
+def _crop_feats(crop) -> tuple[float, float]:
+    """裁剪块的 (S 均值, 色彩丰富度)。"""
+    small = cv2.resize(crop, (96, 128))
+    hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
+    s_mean = float(hsv[..., 1].mean())
+    b, g, r = (small[..., 0].astype("float32"), small[..., 1].astype("float32"),
+               small[..., 2].astype("float32"))
+    rg = r - g
+    yb = 0.5 * (r + g) - b
+    cf = float(np.sqrt(rg.std() ** 2 + yb.std() ** 2)
+               + 0.3 * np.sqrt(rg.mean() ** 2 + yb.mean() ** 2))
+    return s_mean, cf
+
+
+def verify_event_crop(crop) -> tuple[bool, float, float]:
+    """这块裁剪像不像事件画框：返回 (是否通过, S 均值, 色彩丰富度)。
+
+    灰度模板会丢掉颜色 ⇒ 灰色 UI 图标也能骗到 0.62 的相关性；
+    事件画框饱和度远高于 UI 图标，这一步专门挡这类假阳性。
+    """
+    if crop is None or crop.size == 0 or crop.shape[0] < 32 or crop.shape[1] < 24:
+        return False, 0.0, 0.0
+    s_mean, cf = _crop_feats(crop)
+    return (s_mean >= EV_S_MIN and cf >= EV_CF_MIN), s_mean, cf
+

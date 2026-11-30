@@ -7827,11 +7827,18 @@ def _flow_step_once_raw() -> str:
     if _lab and _should_press_f(_lab):
         _ok = _press_f_series(None, label_hint=_lab)
         return (f"F 提示={_lab!r}（白名单内）⇒ **按 F** 结果={_ok}"
-                f"（标题牌={len(titles)} 画框={len(boxes)}）")
+                f"（标题牌={len(titles)}）")
     if _lab:
         return (f"F 提示={_lab!r} **不在白名单**{F_PRESS_WHITELIST} ⇒ 不按，保持观察")
 
     # in_run：事件优先（**画框丢失时用卡尔曼预测位置**，作者 2026-11-30 要求）
+    # ★ 2026-11-30（作者裁定 A）：**先按合理性闸门过滤**，再进分支。
+    #   否则"只剩假框"时 boxes 非空 ⇒ 走"都不可信 ⇒ 不动作"，永远到不了抖动重捕。
+    _boxes_raw = boxes
+    boxes = [b for b in _boxes_raw
+             if _ev_plausible(b, _box_fingerprint(frame, b))]
+    if len(boxes) != len(_boxes_raw):
+        log.info("事件候选过滤：%d → %d（剔除不可信）", len(_boxes_raw), len(boxes))
     if boxes:
         global _EV_ID_FP
         box, fp, why = _pick_event_box(frame, boxes, _EV_ID_FP)
@@ -7873,7 +7880,7 @@ def _flow_step_once_raw() -> str:
         _EV_TRK.predict(dx_step)
         return (f"事件 raw_cx={raw_cx} tracker={cx} {fp_txt} err={err:+d}px "
                 f"⇒ **自适应转向 dx={dx_step:+.4f}**"
-                f"（标题牌={len(titles)} 画框={len(boxes)}）")
+                f"（标题牌={len(titles)} 画框={len(_boxes_raw)}→{len(boxes)}）")
     if titles or _EV_TRK.x is not None:
         if _EV_TRK.x is None:
             # 作者 2026-11-30 定案：无历史位置时用**抖动重捕**（净回正），
