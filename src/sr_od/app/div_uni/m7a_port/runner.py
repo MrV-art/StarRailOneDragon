@@ -98,6 +98,30 @@ STATION_KEYWORDS = ("战斗", "精英", "事件", "异常", "奖励", "财富", 
 
 
 # ---------------------------------------------------------------- 就绪编排
+def _confirm_du_if_needed(timeout: float = 10.0) -> bool:
+    """入口链尾部收尾：如果停在「继续进度」的确认弹窗上，就点「确认」。
+
+    ★ 2026-11-30 实测（r126）：入口模块点完「继续进度」后弹出
+      「当前存档非本周演算进度…确定继续进度吗？/取消/确认」，入口模块不认识它
+      ⇒ 判"入口失败 用时 137s"。而我们的状态机早就认识 du_confirm 了。
+    这里复用 `_screen_kind()` + `_click_reset_button()`（不新写检测/点击）。
+    """
+    deadline = time.monotonic() + max(1.0, timeout)
+    while time.monotonic() < deadline:
+        kind = _screen_kind()
+        if kind == "in_run":
+            return True
+        if kind == "du_confirm":
+            if _click_reset_button("确认", (0.0, 0.0, 1.0, 1.0)):
+                log.info("入口收尾：点了「确认」（继续进度弹窗）")
+                _decide("entry", phase="du_confirm_clicked")
+            time.sleep(1.2)
+            continue
+        time.sleep(0.8)
+    log.warning("入口收尾：%.0fs 内没回到局内（最后界面=%s）", timeout, _screen_kind())
+    return _screen_kind() == "in_run"
+
+
 def ensure_ready(controller, *, enter_run: bool = True, retries: int = 2) -> bool:
     """把游戏送到"已进局且稳定"的状态（入口 + 重试 + 稳定性确认）。
 
@@ -144,6 +168,8 @@ def ensure_ready(controller, *, enter_run: bool = True, retries: int = 2) -> boo
             entry.navigate_to_mode_select(timeout=300, enter_run=enter_run)
         except Exception as exc:                      # noqa: BLE001
             log.warning("入口异常：%s: %s", type(exc).__name__, exc)
+        if enter_run:
+            _confirm_du_if_needed(timeout=12.0)       # ★ 入口尾部：可能要确认「继续进度」
 
         if not enter_run:
             return True
