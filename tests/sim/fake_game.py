@@ -40,6 +40,9 @@ STATE_ROWS: dict[str, list[tuple[str, float, float]]] = {
               ("暂离", 0.703, 0.831), ("结束并结算", 0.725, 0.909)],
     "world_entrance": [("差分宇宙", 0.50, 0.62), ("UID:100004014", 0.05, 0.97)],
     "main": [("UID:100004014", 0.05, 0.97), ("任务", 0.02, 0.10)],
+"kicked": [("提示", 0.50, 0.38),
+           ("账号已经在其它设备登录，此设备账号被强制下线", 0.50, 0.49),
+           ("确认", 0.51, 0.62)],
     "login": [("点击进入", 0.50, 0.95), ("公告", 0.96, 0.05),
               ("设置", 0.96, 0.12), ("退出", 0.96, 0.25)],
     "du_home": [("乐园漫记", 0.10, 0.10), ("差分宇宙", 0.05, 0.05),
@@ -71,6 +74,8 @@ TRANSITIONS: dict[tuple[str, str], str] = {
     ("world_entrance", "key:f"): "du_home",
     # 重启游戏（外部动作）⇒ 回到登录页；这是真实世界唯一进 login 的途径
     ("in_run", "restart_game"): "login",
+    ("in_run", "server_kick"): "kicked",   # 被顶下线（服务端事件）
+    ("kicked", "click:确认"): "login",
     ("login", "click:点击进入"): "main",
     ("main", "key:esc"): "login",
     ("login", "key:esc"): "in_run",

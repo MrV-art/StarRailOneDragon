@@ -6865,6 +6865,7 @@ _NEXT_ACTION = {
     "guide": "指南 → 星球图标 → 差分宇宙 → 前往参与",
     "phone_menu": "ESC 一次关掉手机菜单",
     "world_entrance": "按 F 进差分宇宙",
+    "kicked": "被顶下线：点「确认」→ 登录页 → 点击进入 → 重置回局内",
     "login": "点「点击进入」进游戏",
     "reward_popup": "点空白处关闭奖励弹窗",
     "event_panel": "事件界面：读正文/选选项（选择逻辑待实现）",
@@ -6944,6 +6945,13 @@ def _screen_kind(bgr=None) -> str:
     def _in_box(rx: float, ry: float, box) -> bool:
         bx, by, bw, bh = box
         return bx <= rx <= bx + bw and by <= ry <= by + bh
+
+    # ★ 2026-12-01（作者裁定 A）：**被顶下线弹窗**（两台设备同登时出现）。
+    #   实测文案：「提示 / 账号已经在其它设备登录，此设备账号被强制下线 / 确认」
+    #   判在 login 之前：这个弹窗没有「点击进入」，而 login 页不含这句长文案，不会互相误判。
+    if ("账号已经在其它设备登录" in _JOIN or "被强制下线" in _JOIN) and "确认" in _JOIN:
+        _rec_kind("kicked", bgr, _rows)
+        return "kicked"
 
     _RIGHT = (0.90, 0.02, 0.10, 0.43)
     _BOTTOM = (0.30, 0.88, 0.40, 0.12)
@@ -7196,6 +7204,24 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
                 acts["leave"] += 1
                 last_action = _t.monotonic()
                 expect_until = last_action + ESC_IN_TRANSITION_GRACE
+
+        elif kind == "kicked":
+
+            # 被顶下线：点「确认」回登录页（下一步自动走 login 分支）
+
+            if _act_allowed():
+
+                if _click_reset_button("确认", (0.0, 0.0, 1.0, 1.0)):
+
+                    acts["leave"] += 1
+
+                    expect_until = _t.monotonic() + ESC_IN_TRANSITION_GRACE * 3
+
+                else:
+
+                    log.warning("重置：被顶下线弹窗没点到「确认」")
+
+                last_action = _t.monotonic()
 
         elif kind == "login":
 
