@@ -735,6 +735,14 @@ def _frame_grab():
                           d, FC.COLOR_DIFF_MAX)
             else:
                 log.info("帧契约通过：%dx%d，双通道颜色差 %.1f", frame.shape[1], frame.shape[0], d)
+        # ★ 2026-11-30（作者要求）：HUD 画在画面底部中间（远程也能看到），
+        #   但**识别用的这份帧**必须把它抹掉，否则 OCR/模板/门检测都被污染。
+        try:
+            from sr_od.app.div_uni.m7a_port import hud as _hud
+
+            frame = _hud.mask_rect(frame)
+        except Exception:  # noqa: BLE001
+            pass
         return frame
     except Exception as exc:                 # noqa: BLE001
         log.warning("抓帧异常：%s: %s", type(exc).__name__, exc)
@@ -6774,8 +6782,23 @@ def _hud_kind(kind: str, action: str = "") -> None:
         pass
 
 
+def _set_status_context(**kw) -> None:
+    """把"阶段/标题牌/候选"等塞进状态页上下文（失败静默，绝不影响主流程）。"""
+    try:
+        from sr_od.app.div_uni.m7a_compat import dbg as _dbg
+
+        _dbg.set_context(**kw)
+    except Exception:                        # noqa: BLE001
+        pass
+
+
 def _rec_kind(kind: str, bgr=None, rows=None) -> None:
-    """录制一次界面判定（关闭录制时零成本）。"""
+    """录制一次界面判定（关闭录制时零成本），顺带更新状态页上下文。"""
+    try:
+        _stage = _stage_text() or ""
+        _set_status_context(kind=kind, 阶段=(_stage or "无"))
+    except Exception:                        # noqa: BLE001
+        pass
     try:
         from sr_od.app.div_uni.m7a_port import recorder as _rec
 

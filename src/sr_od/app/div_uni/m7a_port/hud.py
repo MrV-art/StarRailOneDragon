@@ -1,20 +1,22 @@
 # -*- coding: utf-8 -*-
-"""**状态 HUD**：把"我现在在干什么"实时显示在屏幕上，且**不进截图**。
+"""**状态 HUD**：把"我现在在干什么"实时显示在屏幕上，且**不影响识别**。
 
 作者 2026-11-30 要求：
   1. 「在做什么的日志直接打印到屏幕上」—— 不用盯控制台；
-  2. 「这个图层不能影响截图和 OCR」—— 它必须对 `mss`/BitBlt/DXGI **不可见**。
+  2. 「这个图层不能影响截图和 OCR」。
 
-实现要点（为什么能同时满足）：
-  · 一个置顶小窗，右上角，半透明；
-  · 调 `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE=0x11)`
-    ⇒ **屏幕截图 API 抓不到它**（Windows 10 2004+），但人眼能看到。
-  · 因此 OCR 看到的仍是纯净的游戏画面。
+⚠️ 第一版做法（`WDA_EXCLUDEFROMCAPTURE` 让窗口对截图不可见）**在远程画面下失效**：
+   作者用 UU 远程，远程的视频通道等价于"屏幕捕获" ⇒ 窗口被排除 ⇒ **他根本看不见**。
 
-用法（runner 内部调用，无需手动管理）：
-    from sr_od.app.div_uni.m7a_port import hud
-    hud.set("pause", "点暂离", "坐标 (0.703, 0.831)")
-开关：环境变量 `SR_OD_HUD=0` 可关闭（默认开）。
+✅ 现在改成"**画进画面、但识别时抹掉**"：
+   · HUD 窗口贴在**游戏窗口底部中间**（远程能看到）；
+   · `hud.mask_rect(bgr)` 把这同一块区域涂黑，**只作用于我们做识别的那份帧**；
+   · 因此：人眼/远程能看到 HUD，而 OCR、模板匹配、门检测看到的永远是"没有 HUD"的画面。
+
+布局（全部用比例，随分辨率自适应）：
+   x ∈ [0.30, 0.70]，y ∈ [0.915, 0.995]      —— 压在画面底部，避开阶段行/小地图/技能栏
+
+开关：环境变量 `SR_OD_HUD=0` 可关闭（默认开）；关闭时 `set()` 零成本、`mask_rect()` 原样返回。
 """
 
 from __future__ import annotations
@@ -24,7 +26,12 @@ import queue
 import threading
 import time
 
-_WDA_EXCLUDEFROMCAPTURE = 0x00000011
+#: HUD 窗口占据的画面比例（左上 x, 左上 y, 宽, 高）—— 与 `_worker()` 的 geometry 必须一致
+# ★ 2026-11-30：从「底部中间」挪到「底部左侧」—— 原来的区间与 RESET_CROP_PAUSE_WIDE
+#   (0.55~0.97, 0.65~0.95) 有 0.55~0.70 × 0.915~0.95 的重叠，会把「结束并结算」遮掉。
+HUD_RECT = (0.015, 0.895, 0.315, 0.100)
+#: 识别时被涂黑的区域 = HUD 绘制区域（两者必须**始终相同**，tests/test_hud_mask.py 会查）
+MASK_RATIO = HUD_RECT
 
 _q: "queue.Queue[tuple[str, str, str]]" = queue.Queue(maxsize=64)
 _started = False
@@ -38,6 +45,59 @@ def enabled() -> bool:
     return os.getenv("SR_OD_HUD", "1") != "0"
 
 
+def mask_rect(bgr):
+    """把 HUD 那块区域涂黑（**只用于识别用的帧副本**）。返回同一帧。"""
+    if bgr is None or not enabled():
+        return bgr
+    try:
+        h, w = bgr.shape[:2]
+        x1 = int(HUD_RECT[0] * w)
+        y1 = int(HUD_RECT[1] * h)
+        x2 = int((HUD_RECT[0] + HUD_RECT[2]) * w)
+        y2 = int((HUD_RECT[1] + HUD_RECT[3]) * h)
+        bgr[max(0, y1):min(h, y2), max(0, x1):min(w, x2)] = 0
+    except Exception:                        # noqa: BLE001
+        pass
+    return bgr
+
+
+def _game_rect() -> tuple[int, int]:
+    """游戏窗口左上角（HUD 贴到它底部中间）。取不到就用主屏左上。"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        u = ctypes.windll.user32
+        found = []
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def _cb(hwnd, _lp):
+            n = u.GetWindowTextLengthW(hwnd)
+            if n <= 0:
+                return True
+            buf = ctypes.create_unicode_buffer(n + 1)
+            u.GetWindowTextW(hwnd, buf, n + 1)
+            if "星穹铁道" not in buf.value:
+                return True
+            r = wintypes.RECT()
+            u.GetClientRect(hwnd, ctypes.byref(r))
+            area = (r.right - r.left) * (r.bottom - r.top)
+            if area > 0:
+                found.append((area, hwnd))
+            return True
+
+        u.EnumWindows(_cb, 0)
+        if not found:
+            return (0, 0)
+        found.sort(reverse=True)
+        hwnd = found[0][1]
+        pt = wintypes.POINT(0, 0)
+        u.ClientToScreen(hwnd, ctypes.byref(pt))
+        return (pt.x, pt.y)
+    except Exception:                        # noqa: BLE001
+        return (0, 0)
+
+
 def _worker() -> None:
     try:
         import tkinter as tk
@@ -48,56 +108,35 @@ def _worker() -> None:
     except Exception:                        # noqa: BLE001
         return
     root.title("M7A 状态")
-    root.geometry("620x150+%d+%d" % (
-        max(0, root.winfo_screenwidth() - 640), 24))
+    root.overrideredirect(True)               # 无标题栏，更像"游戏内浮层"
     root.attributes("-topmost", True)
-    root.attributes("-alpha", 0.82)
+    root.attributes("-alpha", 0.88)
     root.configure(bg="#101010")
-    lab_state = tk.Label(root, text="idle", font=("Consolas", 17, "bold"),
+    sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+    gw, gh = sw, sh
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        u = ctypes.windll.user32
+        gw, gh = u.GetSystemMetrics(0), u.GetSystemMetrics(1)
+    except Exception:                        # noqa: BLE001
+        pass
+    bx, by = _game_rect()
+    w = max(560, int(HUD_RECT[2] * gw))
+    h = max(120, int(HUD_RECT[3] * gh))
+    x = bx + int(HUD_RECT[0] * gw)
+    y = by + int(HUD_RECT[1] * gh)
+    root.geometry("%dx%d+%d+%d" % (w, h, x, y))
+    lab_state = tk.Label(root, text="idle", font=("Consolas", 18, "bold"),
                          fg="#33ff99", bg="#101010", anchor="w", justify="left")
-    lab_state.pack(fill="x", padx=8, pady=(6, 0))
-    lab_act = tk.Label(root, text="", font=("Consolas", 13),
+    lab_state.pack(fill="x", padx=10, pady=(4, 0))
+    lab_act = tk.Label(root, text="", font=("Consolas", 14),
                        fg="#ffd24d", bg="#101010", anchor="w", justify="left")
-    lab_act.pack(fill="x", padx=8)
+    lab_act.pack(fill="x", padx=10)
     lab_hist = tk.Label(root, text="", font=("Consolas", 10),
                         fg="#9fb3c8", bg="#101010", anchor="w", justify="left")
-    lab_hist.pack(fill="both", expand=True, padx=8, pady=(0, 6))
-
-    # ★ 关键：让这个窗口**不进入屏幕捕获**（mss/BitBlt/DXGI 都抓不到）
-    #   实测（2026-11-30）：必须设置在**顶层父窗口**上，且要等窗口真正建好：
-    #     child : SetWindowDisplayAffinity 返回 False（无效）
-    #     parent: 返回 True，之后 mss 截图里确实看不到这个窗口
-    def _exclude_from_capture() -> bool:
-        try:
-            import ctypes
-
-            u = ctypes.windll.user32
-            root.update_idletasks()
-            root.update()
-            for attempt in range(6):
-                child = root.winfo_id()
-                parent = u.GetParent(child) if child else 0
-                for hwnd in (parent, child):
-                    if not hwnd:
-                        continue
-                    if u.SetWindowDisplayAffinity(ctypes.c_void_p(hwnd), _WDA_EXCLUDEFROMCAPTURE):
-                        cur = ctypes.c_ulong(0)
-                        u.GetWindowDisplayAffinity(ctypes.c_void_p(hwnd), ctypes.byref(cur))
-                        if cur.value == _WDA_EXCLUDEFROMCAPTURE:
-                            return True
-                time.sleep(0.15)
-        except Exception:                    # noqa: BLE001
-            return False
-        return False
-
-    if not _exclude_from_capture():
-        # 兜底：抓不到"排除"就把窗口挪到**第二块屏**（游戏在 0 号屏，截图只抓游戏窗口）
-        try:
-            sw = root.winfo_screenwidth()
-            root.geometry("620x150+%d+%d" % (sw + 40, 24))
-            root.update()
-        except Exception:                    # noqa: BLE001
-            pass
+    lab_hist.pack(fill="both", expand=True, padx=10, pady=(0, 4))
 
     lines: list[str] = []
 
@@ -109,8 +148,8 @@ def _worker() -> None:
                 lab_act.config(text=action)
                 if detail:
                     lines.append(time.strftime("%H:%M:%S") + "  " + detail)
-                    del lines[:-5]
-                    lab_hist.config(text="\n".join(lines[-5:]))
+                    del lines[:-3]
+                    lab_hist.config(text="\n".join(lines[-3:]))
         except queue.Empty:
             pass
         root.after(120, pump)

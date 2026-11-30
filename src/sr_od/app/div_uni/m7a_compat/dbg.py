@@ -75,12 +75,17 @@ def decide(gate: str, **fields) -> None:
       字段会自动规整成 JSON 可序列化（元组→列表、浮点保留 2 位、长文本截断）。
       没挂载 sink 时是 no-op（与其他事件一致）。
     """
-    # ★ 2026-11-30（作者要求）：决策同步刷到屏幕 HUD（该窗口不进截图，OCR 不受影响）
+    # ★ 2026-11-30（作者要求）：决策同步刷到屏幕 HUD + 状态 JSON（/divuni/status 页面）
     try:
         from sr_od.app.div_uni.m7a_port import hud as _hud
+
         _act = str(fields.get("phase") or fields.get("result") or fields.get("why") or "")
         _det = ", ".join(f"{k}={v}" for k, v in list(fields.items())[:4])
-        _hud.set(state=str(gate or ""), action=_act, detail=_det)
+        _state_s = str(gate or "")
+        _hud.set(state=_state_s, action=_act, detail=_det)
+        _ctx = "  ".join(f"{k}={v}" for k, v in _CONTEXT.items())
+        _det2 = (_det + "  " + _ctx).strip() if _ctx else _det
+        _write_status_json(_state_s, _act, _det2)
     except Exception:                    # noqa: BLE001
         pass
     payload = {}
@@ -148,3 +153,39 @@ def receipt(observe, action, verify, result, **extra) -> None:
     payload = {k: _norm(v) for k, v in extra.items()}
     event("receipt", observe=_norm(observe), action=_norm(action),
           verify=_norm(verify), result=_norm(result), **payload)
+
+# ---------------------------------------------------------------- 状态页数据文件
+#: DSH 插件 `dsh-divuni-status` 读它来渲染 /divuni/status（手机远程可看，与游戏画面零交集）
+_STATUS_FILE = r"D:\_GAME_miHoYo_StarRail_OneDragon\debug\divuni_status.json"
+_STATUS_HISTORY: list = []
+
+
+#: 运行上下文（状态页展示用）：由 runner 每轮更新，decide 时一并写进状态文件
+_CONTEXT: dict = {}
+
+
+def set_context(**kw) -> None:
+    """更新运行上下文（阶段、标题牌数、候选数…），下一次 decide 就会带上。"""
+    for k, v in kw.items():
+        if v is not None:
+            _CONTEXT[k] = v
+
+
+def get_context() -> dict:
+    return dict(_CONTEXT)
+
+
+def _write_status_json(state: str, action: str, detail: str) -> None:
+    """把当前状态写进 JSON（供 /divuni/status 页面）。异常一律吞掉，绝不影响主流程。"""
+    import json
+    import time as _time
+
+    _STATUS_HISTORY.append({"t": _time.strftime("%H:%M:%S"), "text": f"{state} · {action}"})
+    del _STATUS_HISTORY[:-12]
+    try:
+        with open(_STATUS_FILE, "w", encoding="utf-8") as f:
+            json.dump({"ts": int(_time.time()), "state": state, "action": action,
+                       "detail": detail, "history": list(_STATUS_HISTORY)}, f,
+                      ensure_ascii=False)
+    except Exception:                        # noqa: BLE001
+        pass
