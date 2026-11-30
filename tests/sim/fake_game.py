@@ -35,7 +35,7 @@ STATE_ROWS: dict[str, list[tuple[str, float, float]]] = {
     # ★ 模式选择页：这是**真实存在**的第二页（点「开始游戏」之后），
     #   它只显示「继续进度」。注意：真实 _screen_kind 对它的判定也是 du_home
     #   （整帧含"继续进度"关键词），所以这里用独立状态只是为了仿真迁移精确。
-    "du_mode": [("常规演算", 0.30, 0.50), ("周期演算", 0.60, 0.50),
+    "du_mode_select": [("常规演算", 0.30, 0.50), ("周期演算", 0.60, 0.50),
                 ("继续进度", 0.306, 0.699)],
     "du_confirm": [("提示", 0.50, 0.45),
                    ("当前存档非本周演算进度，进度所在玩法已过期", 0.50, 0.53),
@@ -52,20 +52,28 @@ TRANSITIONS: dict[tuple[str, str], str] = {
     ("pause", "key:esc"): "in_run",
     ("pause", "click:暂离"): "world_entrance",
     ("world_entrance", "key:f"): "du_home",
-    ("du_home", "click:开始游戏"): "du_mode",      # 进到模式选择页
-    ("du_mode", "click:继续进度"): "du_confirm",
-    ("du_mode", "key:esc"): "du_home",
+    ("du_home", "click:开始游戏"): "du_mode_select",      # 进到模式选择页
+    ("du_mode_select", "click:继续进度"): "du_confirm",
+    ("du_mode_select", "key:esc"): "du_home",
     ("du_confirm", "click:确认"): "in_run",
     ("du_confirm", "click:取消"): "du_home",
     ("phone_menu", "key:esc"): "world_entrance",
+    # ★ 2026-11-30 与 docs/状态机.md 对齐补充的出边（缺一条就"某个状态出不来"）
+    ("pause", "click:暂离"): "world_entrance",
+    ("world_entrance", "key:esc"): "phone_menu",      # 世界里按 ESC 打开手机菜单
+    ("du_home", "click:继续进度"): "du_confirm",      # 主界面直接能看到继续进度时
+    ("reward_panel", "click:X"): "du_home",           # 积分奖励面板右上角 X
+    ("guide", "click:差分宇宙"): "du_mode_select",     # 指南 → 差分宇宙 → 前往参与
+    ("unknown", "tick"): "in_run",                    # unknown 是**过渡态**：等待后自行稳定
 }
+
 
 #: 某个状态下"存在哪些可点按钮"——用来抓"点了不存在的按钮/点了正文"这类 bug
 STATE_BUTTONS: dict[str, set[str]] = {
     "pause": {"暂离", "结束并结算"},
     "du_home": {"开始游戏", "继续进度"},
     "du_confirm": {"确认", "取消"},
-    "du_mode": {"继续进度"},
+    "du_mode_select": {"继续进度"},
     "phone_menu": set(),
     "world_entrance": set(),
     "in_run": set(),
