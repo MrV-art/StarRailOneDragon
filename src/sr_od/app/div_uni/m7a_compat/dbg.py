@@ -160,10 +160,30 @@ def receipt(observe, action, verify, result, **extra) -> None:
 #: DSH 插件 `dsh-divuni-status` 读它来渲染 /divuni/status（手机远程可看，与游戏画面零交集）
 _STATUS_FILE = r"D:\_GAME_miHoYo_StarRail_OneDragon\debug\divuni_status.json"
 _STATUS_HISTORY: list = []
+#: 状态卡三要素：当前状态 / 识别到什么 / 下一步做什么
+_VIEW: dict = {"kind": "", "seen": "", "next": ""}
 
 
 #: 运行上下文（状态页展示用）：由 runner 每轮更新，decide 时一并写进状态文件
 _CONTEXT: dict = {}
+
+
+def set_view(kind: str | None = None, seen: str | None = None,
+             next_action: str | None = None) -> None:
+    """更新"状态卡"三要素（作者 2026-11-30 要求）：
+
+      kind        —— 当前**状态机**状态（in_run / pause / du_confirm …）
+      seen        —— **识别到了什么**（阶段、标题牌数、事件候选数、F 提示…）
+      next_action —— **下一步要做什么**（"点确认" / "FINE 居中" …）
+
+    与 `decide()` 并行：decide 记"做了什么决策"，这里记"现在看懂了什么、接下来做什么"。
+    """
+    if kind is not None:
+        _VIEW["kind"] = str(kind)
+    if seen is not None:
+        _VIEW["seen"] = str(seen)
+    if next_action is not None:
+        _VIEW["next"] = str(next_action)
 
 
 def set_context(**kw) -> None:
@@ -187,7 +207,9 @@ def _write_status_json(state: str, action: str, detail: str) -> None:
     try:
         with open(_STATUS_FILE, "w", encoding="utf-8") as f:
             json.dump({"ts": int(_time.time()), "state": state, "action": action,
-                       "detail": detail, "history": list(_STATUS_HISTORY)}, f,
+                       "detail": detail, "kind": _VIEW.get("kind", ""),
+                       "seen": _VIEW.get("seen", ""), "next": _VIEW.get("next", ""),
+                       "history": list(_STATUS_HISTORY)}, f,
                       ensure_ascii=False)
     except Exception:                        # noqa: BLE001
         pass

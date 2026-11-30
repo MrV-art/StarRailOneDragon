@@ -6818,6 +6818,21 @@ def _set_status_context(**kw) -> None:
         pass
 
 
+#: 状态 -> **下一步要做什么**（中文，给状态卡/HUD 显示；唯一来源）
+_NEXT_ACTION = {
+    "in_run": "找事件/找门（W + FINE 微调）",
+    "pause": "继续跑⇒ESC；重置⇒点「暂离」",
+    "reward_panel": "点右上角 X 关闭奖励面板",
+    "du_home": "点「继续进度」或「开始游戏」",
+    "du_mode_select": "点「继续进度」",
+    "du_confirm": "点「确认」（跨周提示）",
+    "guide": "指南 → 星球图标 → 差分宇宙 → 前往参与",
+    "phone_menu": "ESC 一次关掉手机菜单",
+    "world_entrance": "按 F 进差分宇宙",
+    "unknown": "什么都不做，只等待（fail-closed）",
+}
+
+
 def _rec_kind(kind: str, bgr=None, rows=None) -> None:
     """录制一次界面判定（关闭录制时零成本），顺带更新状态页上下文。"""
     try:
@@ -6831,6 +6846,15 @@ def _rec_kind(kind: str, bgr=None, rows=None) -> None:
         frame = bgr if bgr is not None else _frame_grab()
         _rec.record(f"kind_{kind}", frame,
                     texts=[t for (t, _x, _y) in (rows or [])][:8])
+        # ★ 状态卡三要素：状态 / 识别到什么 / 下一步
+        from sr_od.app.div_uni.m7a_compat import dbg as _dbg
+
+        _seed = f"状态={kind}"
+        _txts = [t for (t, _x, _y) in (rows or [])][:4]
+        if _txts:
+            _seed += "  屏幕文字=" + "/".join(_txts)
+        _dbg.set_view(kind=kind, seen=_seed,
+                      next_action=_NEXT_ACTION.get(kind, "—"))
     except Exception:                        # noqa: BLE001
         pass
 
