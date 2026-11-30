@@ -7742,6 +7742,20 @@ def _flow_step_once_raw() -> str:
     if kind != "in_run":
         return f"界面={kind} ⇒ 单步暂不处理（只记录）"
 
+    # ★ 2026-11-30（作者要求）：**F 提示优先** —— 只要读到白名单标签，就只做"按 F"这一个动作。
+    #   复用既有三件套：`_prompt_label()`（读标签）/ `_should_press_f()`（白名单判据）/
+    #   `_press_f_series()`（按 F + 验证）。不新写任何实现。
+    try:
+        _lab = _prompt_label() or ""
+    except Exception:                                  # noqa: BLE001
+        _lab = ""
+    if _lab and _should_press_f(_lab):
+        _ok = _press_f_series(None, label_hint=_lab)
+        return (f"F 提示={_lab!r}（白名单内）⇒ **按 F** 结果={_ok}"
+                f"（标题牌={len(titles)} 画框={len(boxes)}）")
+    if _lab:
+        return (f"F 提示={_lab!r} **不在白名单**{F_PRESS_WHITELIST} ⇒ 不按，保持观察")
+
     # in_run：事件优先（**画框丢失时用卡尔曼预测位置**，作者 2026-11-30 要求）
     if boxes:
         global _EV_ID_FP
@@ -7771,11 +7785,10 @@ def _flow_step_once_raw() -> str:
                 pass
             return (f"事件已居中(cx={cx}, |err|={abs(err)}≤{dead}) ⇒ "
                     f"{'走一步 W 0.5s' if went else '走近失败'}")
-        _ok_step = _rotate_feature_to_center(
-            lambda: (__import__("sr_od.app.div_uni.m7a_port.event_templates", fromlist=["x"]).find_event_boxes(_frame_grab()) or [None])[0],
-            tol_ratio=0.015, max_iters=1, iter_cap=1, adaptive=True, label="event")
         dx_step = _dx_for_want(-err)
-        _turn_ctx("event_area_enter", _mv.TURN_FINE, dx_step)
+        _allowed = _mv.turn_allowed("event_area_enter", _mv.TURN_FINE)
+        _turn_ok = _turn_ctx("event_area_enter", _mv.TURN_FINE, dx_step)
+        print(f"    flow 转向：policy允许={_allowed} turn_ok={_turn_ok} dx={dx_step:+.4f}", flush=True)
         _EV_TRK.predict(dx_step)
         return (f"事件 raw_cx={raw_cx} tracker={cx} {fp_txt} err={err:+d}px "
                 f"⇒ **自适应转向 dx={dx_step:+.4f}**"
@@ -7801,7 +7814,9 @@ def _flow_step_once_raw() -> str:
                         f"（miss={_EV_TRK.misses}）")
             # 用**控制量 dx**预测（不是角度）：dx>0 ⇒ 镜头左转 ⇒ 特征右移
             dx_p = _dx_for_want(-err)
-            _turn_ctx("event_area_enter", _mv.TURN_FINE, dx_p)
+            _allowed2 = _mv.turn_allowed("event_area_enter", _mv.TURN_FINE)
+            _turn_ok2 = _turn_ctx("event_area_enter", _mv.TURN_FINE, dx_p)
+            print(f"    flow 转向(丢框)：policy允许={_allowed2} turn_ok={_turn_ok2} dx={dx_p:+.4f}", flush=True)
             _EV_TRK.predict(dx_p)
             return (f"画框=0 ⇒ 跟踪预测 cx={cx_p} err={err:+d}px ⇒ "
                     f"**自适应转向 dx={dx_p:+.4f}**（标题牌={len(titles)} miss={_EV_TRK.misses}）")
