@@ -1570,7 +1570,7 @@ def _door_icon() -> bool:
     return auto.find_element(DOOR_TEMPLATE, "image", 0.9, crop=DOOR_ICON_CROP) is not None
 
 
-def _press_f_series(key0=None) -> bool:
+def _press_f_series(key0=None, label_hint: str | None = None) -> bool:
     """**只按一次** F，然后验证结果（低频，避免误操作）。
 
     ★ 2026-11-24 23:56 作者明确要求：**不要高频按 F**，容易误操作。
@@ -1581,11 +1581,18 @@ def _press_f_series(key0=None) -> bool:
     # 2026-11-29 12:3x 审查发现5：**所有按 F 路径的唯一闸门**。
     #   原来只有 _walk_f_gated / 门候选两处查白名单，主路径 _walk_until_f_or_stage 只看黑名单
     #   ⇒ r60「反复按阮•梅 F 死循环」的成因仍在。这里统一拦：读不到标签也不按。
+    # ★★ 2026-11-30 实测（r123）：走近时 5.5s 读到了 F 提示='事件'，但这里**又重读一次**
+    #   得到 ''（角色贴近后提示裁剪区被挤压/遮挡）⇒ 被白名单拒 ⇒ 误判"事件背面"⇒ 白重置。
+    #   修法：调用方刚读到的标签（label_hint）直接作为凭据；重读失败时回退到它。
+    _lab_now = ""
     try:
         _lab_now = _prompt_label() or ""
     except Exception as exc:                 # noqa: BLE001
         log.debug('_press_f_series 读标签失败', exc)
         _lab_now = ""
+    if not _lab_now and label_hint:
+        _lab_now = label_hint
+        log.info("按 F：重读标签为空 ⇒ 采用走近时读到的标签 %r", _lab_now)
     if not _should_press_f(_lab_now):
         log.info("按 F 被白名单拒绝：标签=%r（只允许 %s）", _lab_now, F_PRESS_WHITELIST)
         _decide("press_f_gate", label=_lab_now, allowed=False)
@@ -1651,12 +1658,15 @@ def _f_prompt_stable(checks: int = 3, interval: float = 0.25) -> bool:
 
 
 def _strafe_step(seconds: float = 1.4, direction: str = "d") -> None:
-    """按住 W 的同时按 A/D **侧移**（沿障碍物滑行），不转镜头。
+    """横移一步（A/D）。
 
-    ★ 2026-11-25 20:2x 实机 + fixture(h00) 定位：铸造区的出口是**台阶上方平台**上的那扇
-      紫门（ZZZ 标记），角色从广场直线冲过去只会撞在楼梯/栏杆侧面 ⇒ 一直"受阻"。
-      侧移是沿墙/沿梯滑行的标准做法，比原地乱转有效。
+    ★ 2026-11-30 作者裁定 A：**事件流程进行中禁止横移** —— 事件就在正前方，
+      横移只会把它移出视野（r123 里那些"往错误方向移动"就有关）。
     """
+    if _EVENT_FLOW.get("on"):
+        log.info("横移被拒绝：事件流程进行中（strafe_step）")
+        _decide("move_denied", why="strafe_in_event_flow", fn="_strafe_step")
+        return False
     from sr_od.app.div_uni.m7a_compat import auto
 
     try:
@@ -3621,6 +3631,10 @@ def _turn_ctx(reason: str, scope: str, dx: float, duration: float = 0.35) -> boo
     """
     from sr_od.app.div_uni.m7a_port import move_policy as MP
 
+    if _EVENT_FLOW.get("on") and reason == "after_battle_find_door":
+        log.info("转视角被拒绝：事件流程进行中不许扫门转向（dx=%.2f）", dx)
+        _decide("turn_denied", reason=reason, why="event_flow")
+        return False
     if not MP.turn_allowed(reason, scope):
         log.info("转视角被策略拒绝：%s/%s（dx=%.2f）", reason, scope, dx)
         _decide("turn_denied", reason=reason, scope=scope)
@@ -3866,7 +3880,7 @@ def _approach_door_until_f(max_seconds: float = 8.0):
             if _should_press_f(lab):
                 log.info("走向门：%.1fs 出现 F 提示=%r", _t.time() - _t0, lab)
                 _send_key_raw("w", up=True)
-                if not _press_f_series(key0):
+                if not _press_f_series(key0, label_hint=lab):
                     return "timeout"
                 _handle_panels_until_stage()      # 过门后的面板链（阶段行为空）
                 return "f_pressed"
@@ -4715,6 +4729,9 @@ def _ev_sig(box):
 #: 已处理过的交互目标（**模块级**：造物调试台是世界对象，跟哪个循环对象无关；
 #: 扫场/走门路径也会经过它，必须共用同一份登记表，否则会反复触发）
 _EV_DONE: list = []
+
+#: 事件流程进行中（作者裁定 A）：期间**禁止横移 A/D、禁止 after_battle_find_door 的扫门转向**
+_EVENT_FLOW: dict = {"on": False}
 
 
 def _ev_handled(box) -> bool:
@@ -6138,21 +6155,53 @@ def _interact_event(self, box, key0=None):
         #   不再自己写第二个居中函数 —— 直接复用唯一的 `_rotate_feature_to_center`，
         #   通过 getter 形参把"目标从门换成事件候选"。
         def _ev_getter():
-            cands_ = _interact_candidates_sorted(self) or []
-            if not cands_:
-                return None
+            """居中用的目标：**只用稳定检测**（外壳几何 + 掩码模板 + 整图模板）。
+
+            ★ 2026-11-30（r123）：`_interact_candidates` 里混了 YOLO 的错框
+              （实测把长椅/花丛框成事件），getter 在"事件"和"长椅"之间跳 ⇒ 居中 2 轮超时。
+              外壳/模板是确定性的、每帧同一目标，才适合喂给闭环。
+            """
             fr = _frame_grab()
             if fr is None:
                 return None
             sc = float(fr.shape[1]) / 1920.0
-            b = min(cands_, key=lambda bb: abs((bb[0][0] + bb[1][0]) / 2.0 - 960.0))
+            try:
+                from sr_od.app.div_uni.m7a_port import event_templates as _ET
+
+                stable = _ET.find_event_boxes(fr) or []
+            except Exception:                # noqa: BLE001
+                stable = []
+            if not stable:
+                return None
+            b = min(stable, key=lambda bb: abs((bb[0][0] + bb[1][0]) / 2.0 - 960.0))
             return ((b[0][0] * sc, b[0][1] * sc), (b[1][0] * sc, b[1][1] * sc))
 
         _fr0 = _frame_grab()
         _sc0 = (float(_fr0.shape[1]) / 1920.0) if _fr0 is not None else 1.0
         _box0 = ((box[0][0] * _sc0, box[0][1] * _sc0), (box[1][0] * _sc0, box[1][1] * _sc0))
-        _ok_center = _rotate_feature_to_center(_ev_getter, tol_ratio=0.05, max_iters=4,
+        # ★ 2026-11-30 作者裁定 A：死区 0.05 太宽 —— r123 实测 6 次都是「偏差 -200px 也算已居中」，
+        #   于是它**一次都没转**就朝偏 19° 的方向直走 18 秒 ⇒ 与事件擦肩而过。
+        #   收紧到 0.015（4K 死区≈58px ≈ 1920 空间 29px ≈ 2.6°）。
+        _TOL = 0.015
+        _ok_center = _rotate_feature_to_center(_ev_getter, tol_ratio=_TOL, max_iters=4,
                                                label="事件居中", box0=_box0)
+        # 放行前**再验一次**最终偏差（不许"函数说收敛了其实没对准"）
+        if _ok_center:
+            _chk = _interact_candidates_sorted(self) or []
+            if _chk:
+                _fr2 = _frame_grab()
+                if _fr2 is not None:
+                    _sc2 = float(_fr2.shape[1]) / 1920.0
+                    _b = min(_chk, key=lambda bb: abs((bb[0][0] + bb[1][0]) / 2.0 - 960.0))
+                    _cx2 = ((_b[0][0] + _b[1][0]) / 2.0) * _sc2
+                    _fw2 = float(_fr2.shape[1])
+                    _err2 = abs(_cx2 - _fw2 * 0.5)
+                    _dead = _TOL * _fr2.shape[1]
+                    if _err2 > _dead * 1.5:
+                        log.warning("事件居中复核不通过：残余偏差 %.0fpx > %.0fpx ⇒ 不放行",
+                                    _err2, _dead * 1.5)
+                        _decide("event_center_recheck", err=round(_err2), dead=round(_dead))
+                        _ok_center = False
         log.info("互动事件[1]：FINE 居中（复用 _rotate_feature_to_center）→ %s",
                  "已居中" if _ok_center else "未收敛")
 
@@ -6216,7 +6265,7 @@ def _interact_event(self, box, key0=None):
     return ok
 
 
-def _our_event_stage(self) -> None:
+def _our_event_stage(self) -> None:  # noqa: D401
     """事件/铸造/异常区处理（替换 upstream 的 ``process_event_stage``）。
 
     ★ 2026-11-24 23:52 取证：走到事件框前时 F 提示确实出现（f.png 命中 0.944），

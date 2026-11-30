@@ -123,6 +123,13 @@ TURN_POLICY: dict[str, dict] = {
         TURN_FINE: True, TURN_SEARCH: True,
         "note": "开怪时面向怪物，打完朝向可能已偏离 ⇒ 允许转一圈搜索",
     },
+    # ★★ 2026-11-30 作者裁定：**首次搜索只允许 FINE**。
+    #   「刚进区域」时事件一定在正前方一排，大步 SEARCH 会直接跳过它们；
+    #   只有"交互完一个事件、还有剩余事件"时才允许 SEARCH（那是下一个 event_area_find_next）。
+    "event_area_enter": {
+        TURN_FINE: True, TURN_SEARCH: False,
+        "note": "进区域首次搜索：只许小步微调（6°/步）扫 ±45°，不许 SEARCH 大步跳事件",
+    },
     # 事件区：左右可能各一个事件 ⇒ 找下一个事件/找门需要**搜索级**
     "event_area_find_next": {
         TURN_FINE: True, TURN_SEARCH: True,

@@ -41,6 +41,11 @@ def patched(monkeypatch):
     monkeypatch.setattr(R, "_frame_grab", lambda: np.zeros((2160, 3840, 3), dtype=np.uint8))
     monkeypatch.setattr(R, "_interact_candidates_sorted",
                         lambda self: [((700, 300), (796, 500))])   # 1920 空间
+    # ★ 2026-11-30：居中 getter 现在**只用稳定检测**（外壳/模板），YOLO 框不参与
+    from sr_od.app.div_uni.m7a_port import event_templates as ET
+
+    monkeypatch.setattr(ET, "find_event_boxes",
+                        lambda bgr, **kw: [((700, 300), (796, 500))])
 
     def _fake_rotate(getter, tol_ratio=0.02, max_iters=12, label="", box0=None):
         calls["rotate"] += 1
