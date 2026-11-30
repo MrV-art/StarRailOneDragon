@@ -7733,7 +7733,8 @@ def flow_step_once() -> str:
             _EV_TRK.clear()
         if fp is not None:
             _EV_ID_FP = fp
-        _EV_TRK.observe(cx, 0.0, fp=fp)
+        raw_cx = cx                                   # ★ 现测值（日志/结论报它）
+        _EV_TRK.update(cx, 0.0)
         cx = int(round(_EV_TRK.x if _EV_TRK.x is not None else cx))
         err = cx - 960
         dead = int(0.015 * 1920)
@@ -7755,7 +7756,8 @@ def flow_step_once() -> str:
         dx_step = _dx_for_want(-err)
         _turn_ctx("event_area_enter", _mv.TURN_FINE, dx_step)
         _EV_TRK.predict(dx_step)
-        return (f"事件 cx={cx} {fp_txt} err={err:+d}px ⇒ **自适应转向 dx={dx_step:+.4f}** "
+        return (f"事件 raw_cx={raw_cx} tracker={cx} {fp_txt} err={err:+d}px "
+                f"⇒ **自适应转向 dx={dx_step:+.4f}**"
                 f"（标题牌={len(titles)} 画框={len(boxes)}）")
     if titles or _EV_TRK.x is not None:
         if _EV_TRK.x is None:
