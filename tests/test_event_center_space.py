@@ -1,13 +1,15 @@
 # -*- coding: utf-8 -*-
-"""**事件居中的坐标空间**离线单测（作者 2026-11-30 实机发现）。
+"""事件居中：**只允许一个实现**（作者 2026-11-30 裁定 A）+ 居中失败不许走。
 
-bug 1（本次锁死）：候选框来自 1920 归一化空间，旧实现拿 4K 帧心算偏差
-⇒ 偏差/角度都被放大 2 倍（-212px→-1172px，13°→36.6°）⇒ 转偏 ⇒ 走近时"擦肩而过"。
+历史事故（r117/r118）：
+  · `_rotate_feature_to_center(getter, ...)` 本来就是"目标由形参注入"的居中机器；
+  · 我另写了 `_center_on_candidate()`（开环角度），**符号写反** ⇒ 候选 1496→781，越转越远；
+  · 更糟：`_interact_event` 里"居中失败也继续走近" ⇒ 朝错误方向按 W 走 18 秒 ⇒ 与事件擦肩而过。
 
-bug 2（符号反）：我另写的开环角度把方向搞反（r117：候选 1496→781，越转越远）。
-⇒ 现在 `_center_on_candidate` **不再自己算角度**，改为复用门居中的
-   `_rotate_feature_to_center`（同号方向 + 在线增益 + 单步上限 1/4 屏）。
-   所以本用例只锁"**坐标换算**"这一条不变式；方向/收敛交给那套已被门验证过的机器。
+本用例锁死三件事：
+  1. 不存在第二个居中函数（`_center_on_candidate` 必须已删除）；
+  2. 事件居中走的是唯一的 `_rotate_feature_to_center`，且 getter 返回**当前帧空间**的框；
+  3. 居中失败 ⇒ 不走近，直接返回 "BEHIND"（交给上层重置）。
 """
 
 from __future__ import annotations
@@ -23,56 +25,53 @@ sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(ROOT / "src"))
 
 
-@pytest.fixture()
-def spy(monkeypatch):
-    """拦截 _rotate_feature_to_center，记录它收到的 box0 与 getter 返回。"""
+def test_no_second_centering_function():
+    """闸门 L10 的运行时兜底：不许再出现第二个居中实现。"""
     from sr_od.app.div_uni.m7a_port import runner as R
 
-    seen: dict = {"box0": None, "got": None, "called": 0}
+    assert not hasattr(R, "_center_on_candidate"), "又出现了第二个居中函数（应当复用 _rotate_feature_to_center）"
+
+
+@pytest.fixture()
+def patched(monkeypatch):
+    from sr_od.app.div_uni.m7a_port import runner as R
+
+    calls = {"rotate": 0, "walk": 0, "box0": None, "getter_box": None}
 
     monkeypatch.setattr(R, "_frame_grab", lambda: np.zeros((2160, 3840, 3), dtype=np.uint8))
     monkeypatch.setattr(R, "_interact_candidates_sorted",
-                        lambda self: [((700, 300), (796, 500))])   # 1920 空间，cx=748
+                        lambda self: [((700, 300), (796, 500))])   # 1920 空间
 
-    def _fake_rotate(getter, tol_ratio=0.02, max_iters=12, settle=0.06,
-                     label="feature", box0=None):
-        seen["called"] += 1
-        seen["box0"] = box0
-        seen["got"] = getter()
-        return True
+    def _fake_rotate(getter, tol_ratio=0.02, max_iters=12, label="", box0=None):
+        calls["rotate"] += 1
+        calls["box0"] = box0
+        calls["getter_box"] = getter()
+        return False                                            # 故意"居中失败"
 
     monkeypatch.setattr(R, "_rotate_feature_to_center", _fake_rotate)
-    return R, seen
+
+    def _fake_walk(sec=18.0):
+        calls["walk"] += 1
+        return "timeout"
+
+    monkeypatch.setattr(R, "_approach_door_until_f", _fake_walk)
+    monkeypatch.setattr(R, "_decide", lambda *a, **k: None)
+    return R, calls
 
 
-def test_candidate_box_is_scaled_to_frame_space(spy):
-    """1920 空间 cx=748 ⇒ 交给居中机器的框中心必须是 1496（4K 空间）。"""
-    R, seen = spy
-    R._center_on_candidate(None, ((700, 300), (796, 500)))
-    assert seen["called"] == 1
-    x1, y1 = seen["box0"][0]
-    x2, y2 = seen["box0"][1]
-    cx = (x1 + x2) / 2.0
-    assert abs(cx - 1496.0) <= 2, f"box0 中心应为 1496，实际 {cx:.0f}（没换算会停在 748）"
-    assert abs(y1 - 600.0) <= 2 and abs(y2 - 1000.0) <= 2, "纵向也要换算"
+def test_center_reuses_single_machine_and_scales_box(patched):
+    R, calls = patched
+    R._interact_event(None, ((700, 300), (796, 500)))
+    assert calls["rotate"] == 1, "必须走唯一的 _rotate_feature_to_center"
+    # 1920 空间的框 -> 4K 帧空间（×2）
+    (x1, y1), (x2, y2) = calls["box0"]
+    assert (x1, x2) == (1400, 1592), f"box0 没换算到帧空间：{calls['box0']}"
+    g = calls["getter_box"]
+    assert g is not None and g[0][0] >= 1000, f"getter 也要返回帧空间（实际 {g}）"
 
 
-def test_getter_also_returns_frame_space(spy):
-    """getter（每轮重检）返回的框同样必须换算到 4K 空间。"""
-    R, seen = spy
-    R._center_on_candidate(None, ((700, 300), (796, 500)))
-    (gx1, gy1), (gx2, gy2) = seen["got"]
-    assert abs((gx1 + gx2) / 2.0 - 1496.0) <= 2, "getter 返回的框没换算到 4K 空间"
-    assert abs(gy1 - 600.0) <= 2
-
-
-def test_tolerance_is_not_too_tight():
-    """容差是比例（2% 屏宽），4K 下等于 ~77px —— 不允许退回成 60px 绝对值。"""
-    import inspect
-
-    from sr_od.app.div_uni.m7a_port import runner as R
-
-    sig = inspect.signature(R._center_on_candidate)
-    assert "tol_ratio" in sig.parameters, "居中必须用比例容差"
-    default = sig.parameters["tol_ratio"].default
-    assert abs(default - 0.02) < 1e-9, f"tol_ratio 默认值应为 0.02，实际 {default}"
+def test_center_failure_does_not_walk(patched):
+    R, calls = patched
+    res = R._interact_event(None, ((700, 300), (796, 500)))
+    assert res == "BEHIND", f"居中失败应当交给上层重置，实际返回 {res!r}"
+    assert calls["walk"] == 0, "居中失败却还走近（r118 的 bug）"

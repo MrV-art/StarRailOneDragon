@@ -5942,39 +5942,6 @@ def _find_event_titles(bgr=None):
     if len(out) == 2 and out[1][0] - out[0][0] < 150:
         out = [((out[0][0] + out[1][0]) // 2, out[0][1])]
     return out
-def _center_on_candidate(self, box, tol_ratio: float = 0.02, max_iters: int = 3) -> bool:
-    """把**事件候选**转到画面中心（作者 2026-11-30 裁定 A：**复用门居中那套**）。
-
-    ★ 为什么不再自己写开环角度：r117 实测我写的符号是反的 ——
-      「偏差 -424px ⇒ 应转 -13.2°」转完之后候选从 1496 跑到 781（往左 715px），
-      即实际往右转了 ⇒ 越转越远 ⇒ 走近 timeout ⇒ 判"背面"。
-      而 `_rotate_feature_to_center` 是门居中实测能收敛的机器（同号 direction +
-      在线增益校准 + 单步上限 1/4 屏 + 振荡降幅），所以这里直接复用它。
-
-    坐标：候选框来自 1920 归一化空间，getter 里换算到当前帧空间再返回。
-    """
-    frame = _frame_grab()
-    if frame is None:
-        return False
-    scale = float(frame.shape[1]) / 1920.0
-
-    def _to_frame(b):
-        return ((b[0][0] * scale, b[0][1] * scale), (b[1][0] * scale, b[1][1] * scale))
-
-    box0 = _to_frame(box)
-
-    def _getter():
-        cands = _interact_candidates_sorted(self) or []
-        if not cands:
-            return None
-        return _to_frame(cands[0])
-
-    ok = _rotate_feature_to_center(_getter, tol_ratio=tol_ratio, max_iters=max_iters,
-                                   label="事件居中", box0=box0)
-    log.info("事件居中结果 = %s（复用门居中机器，单步上限 1/4 屏）", ok)
-    return ok
-
-
 
 def _enumerate_events(self):
     """**完整枚举**当前区域的事件（作者 I11 规格）。
@@ -6101,9 +6068,33 @@ def _interact_event(self, box, key0=None):
         #   实测 `_turn_to_door(max_steps=3)` 会调 9 轮 × 每轮最多 8 次 `_frame_door_box()`
         #   （整门模板一次 0.7s）⇒ 最坏 ~50 秒没有任何日志（r101/r102 就是这样卡住的）。
         #   现在：max_steps=1（3 轮）且**失败也继续** —— 事件本来就在正面，走近后按 F 才是关键。
-        _ok_center = _center_on_candidate(self, box)
-        log.info("互动事件[1]：FINE 居中(max_steps=1) → %s；失败也继续走近",
+        # ★★ 2026-11-30（作者要求：**函数复用，用形参输入**）：
+        #   不再自己写第二个居中函数 —— 直接复用唯一的 `_rotate_feature_to_center`，
+        #   通过 getter 形参把"目标从门换成事件候选"。
+        def _ev_getter():
+            cands_ = _interact_candidates_sorted(self) or []
+            if not cands_:
+                return None
+            fr = _frame_grab()
+            if fr is None:
+                return None
+            sc = float(fr.shape[1]) / 1920.0
+            b = min(cands_, key=lambda bb: abs((bb[0][0] + bb[1][0]) / 2.0 - 960.0))
+            return ((b[0][0] * sc, b[0][1] * sc), (b[1][0] * sc, b[1][1] * sc))
+
+        _fr0 = _frame_grab()
+        _sc0 = (float(_fr0.shape[1]) / 1920.0) if _fr0 is not None else 1.0
+        _box0 = ((box[0][0] * _sc0, box[0][1] * _sc0), (box[1][0] * _sc0, box[1][1] * _sc0))
+        _ok_center = _rotate_feature_to_center(_ev_getter, tol_ratio=0.05, max_iters=4,
+                                               label="事件居中", box0=_box0)
+        log.info("互动事件[1]：FINE 居中（复用 _rotate_feature_to_center）→ %s",
                  "已居中" if _ok_center else "未收敛")
+
+        # ★★ 居中失败就**不许走**（作者：居中不成功为什么允许走）
+        if not _ok_center:
+            log.warning("互动事件：居中失败 ⇒ 放弃走近（避免走错方向）")
+            _decide("event_center_failed", cx=int((box[0][0] + box[1][0]) / 2))
+            return "BEHIND"
     except Exception as exc:                     # noqa: BLE001
         log.warning("互动事件[1]：居中异常 %s ⇒ 照样继续走近", type(exc).__name__)
 

@@ -122,3 +122,11 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      # ⑮ 唯一实现检查（L10）：同一意图只许一个实现，新增必须给唯一实现加形参
+      #    由来：我另写了 _center_on_candidate，符号反了、事件永远转错方向
+      - id: single-impl
+        name: 唯一实现检查（函数复用，别写第二个）
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/single_impl_test.py
+        language: system
+        pass_filenames: false
+        always_run: true
