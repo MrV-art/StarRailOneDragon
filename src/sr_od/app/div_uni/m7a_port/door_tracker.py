@@ -54,7 +54,9 @@ class DoorTracker:
         err = center_px - pred
         self.x = pred + self.alpha * err
         if abs(dx_ratio) > 1e-4:
-            self.v = self.v + self.beta * (err / dx_ratio)
+            # ★ 2026-11-30 修：err = x_true - x_pred = (v - k)·dx ⇒ dv 必须取 -err/dx
+            #   （原来写 +err/dx，方向相反，v 会被一路压到下限 500，学不到真实增益）
+            self.v = self.v - self.beta * (err / dx_ratio)
             self.v = max(500.0, min(12000.0, self.v))   # 限幅，防发散
         self.misses = 0
         return self.x
