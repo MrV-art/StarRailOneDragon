@@ -1,0 +1,151 @@
+# -*- coding: utf-8 -*-
+"""**离线仿真台**：不连游戏，跑真实的判定/状态机代码。
+
+作者 2026-11-30：「把离线仿真测试搭起来，不然每次调试都得实机泡半天」
+
+分工（三层，各管一段）：
+
+| 层 | 管什么 | 用什么验 |
+|---|---|---|
+| A 识别→状态 | OCR 文字 → `_screen_kind()` 判对界面 | `tests/test_ui_states.py`（真实截图，跑真 OCR） |
+| **B 状态→动作→状态** | **`_reset_position_closed` / `_exit_door_strict` 的分支、动作次数、终止条件** | **本文件（下面这些 Fake 类）** |
+| C 实时性能 | 每步耗时 | `tools/dbg/*_test.py` 里的延迟审计 |
+
+B 层做法：把"屏幕长什么样"换成一张**文字表**，把"发键/点击"换成**记录器**，
+然后让**真实的** `_screen_kind` / `_click_reset_button` / `_reset_position_closed` 跑在上面。
+这样"点了正文而不是按钮""ESC 按了 61 次""卡在 unknown"这类 bug 全都能离线复现。
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+
+#: 每个状态：屏幕上的文字 (text, rx, ry)。坐标取自实机 OCR（见 docs/设计意图.md 与截图）
+STATE_ROWS: dict[str, list[tuple[str, float, float]]] = {
+    "in_run": [("(10/13)第三位面-奖励", 0.10, 0.03), ("状态效果", 0.86, 0.10)],
+    "pause": [("差分宇宙·周期演算", 0.79, 0.05), ("第三位面(1/4)", 0.79, 0.58),
+              ("暂离", 0.703, 0.831), ("结束并结算", 0.725, 0.909)],
+    "world_entrance": [("差分宇宙", 0.50, 0.62), ("UID:100004014", 0.05, 0.97)],
+    "du_home": [("乐园漫记", 0.10, 0.10), ("差分宇宙", 0.05, 0.05),
+                ("开始游戏", 0.826, 0.891)],
+    # ★ 模式选择页：这是**真实存在**的第二页（点「开始游戏」之后），
+    #   它只显示「继续进度」。注意：真实 _screen_kind 对它的判定也是 du_home
+    #   （整帧含"继续进度"关键词），所以这里用独立状态只是为了仿真迁移精确。
+    "du_mode": [("常规演算", 0.30, 0.50), ("周期演算", 0.60, 0.50),
+                ("继续进度", 0.306, 0.699)],
+    "du_confirm": [("提示", 0.50, 0.45),
+                   ("当前存档非本周演算进度，进度所在玩法已过期", 0.50, 0.53),
+                   ("积分，确定继续进度吗？", 0.50, 0.58),
+                   ("取消", 0.45, 0.62), ("确认", 0.608, 0.621)],
+    "phone_menu": [("商店", 0.80, 0.30), ("好友", 0.85, 0.30), ("委托", 0.90, 0.30),
+                   ("背包", 0.80, 0.40)],
+    "unknown": [],
+}
+
+#: 状态迁移表：(当前状态, 动作) -> 下一个状态。动作形如 ("key","esc") / ("click","暂离")
+TRANSITIONS: dict[tuple[str, str], str] = {
+    ("in_run", "key:esc"): "pause",
+    ("pause", "key:esc"): "in_run",
+    ("pause", "click:暂离"): "world_entrance",
+    ("world_entrance", "key:f"): "du_home",
+    ("du_home", "click:开始游戏"): "du_mode",      # 进到模式选择页
+    ("du_mode", "click:继续进度"): "du_confirm",
+    ("du_mode", "key:esc"): "du_home",
+    ("du_confirm", "click:确认"): "in_run",
+    ("du_confirm", "click:取消"): "du_home",
+    ("phone_menu", "key:esc"): "world_entrance",
+}
+
+#: 某个状态下"存在哪些可点按钮"——用来抓"点了不存在的按钮/点了正文"这类 bug
+STATE_BUTTONS: dict[str, set[str]] = {
+    "pause": {"暂离", "结束并结算"},
+    "du_home": {"开始游戏", "继续进度"},
+    "du_confirm": {"确认", "取消"},
+    "du_mode": {"继续进度"},
+    "phone_menu": set(),
+    "world_entrance": set(),
+    "in_run": set(),
+    "unknown": set(),
+}
+
+
+class FakeGame:
+    """假游戏：状态 + 记录动作 + 按 TRANSITIONS 迁移。"""
+
+    def __init__(self, state: str = "in_run", max_steps: int = 400):
+        self.state = state
+        self.actions: list[str] = []
+        self.max_steps = max_steps
+        self.over_budget = False
+
+    # --- 给被测代码用的接口 ---
+    def rows(self, bgr=None):
+        return list(STATE_ROWS.get(self.state, []))
+
+    def key(self, name: str, up: bool = False) -> bool:
+        if up:
+            return True
+        self._record(f"key:{name}")
+        return True
+
+    def click(self, rx: float, ry: float) -> bool:
+        # 点击落在哪个按钮上：取最近且距离阈值内的按钮
+        best, best_d = None, 1e9
+        for btn in STATE_BUTTONS.get(self.state, set()):
+            for (t, bx, by) in STATE_ROWS.get(self.state, []):
+                if t.strip() == btn:
+                    d = abs(bx - rx) + abs(by - ry)
+                    if d < best_d:
+                        best, best_d = btn, d
+        if best is not None and best_d <= 0.12:
+            self._record(f"click:{best}")
+        else:
+            self._record(f"click:@{rx:.3f},{ry:.3f}")
+        return True
+
+    def _record(self, action: str):
+        self.actions.append(action)
+        if len(self.actions) > self.max_steps:
+            self.over_budget = True
+            return
+        nxt = TRANSITIONS.get((self.state, action))
+        if nxt:
+            self.state = nxt
+
+    # --- 统计 ---
+    def count(self, prefix: str) -> int:
+        return sum(1 for a in self.actions if a.startswith(prefix))
+
+
+def install(monkey=None, game: FakeGame | None = None):
+    """把 runner 的输入/屏参替换成假游戏。返回 (game, restore)。"""
+    from sr_od.app.div_uni.m7a_port import runner as R
+
+    game = game or FakeGame()
+    saved = {}
+
+    def _patch(name, value):
+        saved[name] = getattr(R, name)
+        setattr(R, name, value)
+
+    _patch("_ocr_frame_norm", game.rows)
+    _patch("_ocr_line", lambda crop: "")
+    _patch("_send_key_raw", game.key)
+    _patch("_send_click_norm", game.click)
+    _patch("_ensure_foreground", lambda: True)
+    _patch("_frame_grab", lambda: None)
+    _patch("_decide", lambda *a, **k: None)
+    # ★ 让仿真**毫秒级**跑完：把轮询间隔与动作间隔压到 0（真实值 0.18s / 0.8s）
+    _patch("RESET_POLL", 0.0)
+    _patch("RESET_ACTION_GAP", 0.0)
+    _patch("_receipt", lambda *a, **k: None)
+
+    def restore():
+        for k, v in saved.items():
+            setattr(R, k, v)
+
+    return game, restore

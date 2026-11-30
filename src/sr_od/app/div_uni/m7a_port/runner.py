@@ -3625,6 +3625,14 @@ def _turn_ctx(reason: str, scope: str, dx: float, duration: float = 0.35) -> boo
         _decide("turn_denied", reason=reason, scope=scope)
         return False
     _turn_camera(dx, duration)
+    # ★ 2026-11-30（作者要求）：**每转一步就留一帧**，以后离线回放做仿真测试
+    try:
+        from sr_od.app.div_uni.m7a_port import recorder as _rec
+
+        _rec.record("turn", _frame_grab(), reason=reason, scope=scope,
+                    dx=round(float(dx), 4), deg=round(float(dx) * 120.0, 2))
+    except Exception:                        # noqa: BLE001
+        pass
     return True
 
 
@@ -6581,7 +6589,19 @@ def _ocr_region_has(crop, keywords) -> bool:
     return False
 
 
-def _screen_kind() -> str:
+def _rec_kind(kind: str, bgr=None, rows=None) -> None:
+    """录制一次界面判定（关闭录制时零成本）。"""
+    try:
+        from sr_od.app.div_uni.m7a_port import recorder as _rec
+
+        frame = bgr if bgr is not None else _frame_grab()
+        _rec.record(f"kind_{kind}", frame,
+                    texts=[t for (t, _x, _y) in (rows or [])][:8])
+    except Exception:                        # noqa: BLE001
+        pass
+
+
+def _screen_kind(bgr=None) -> str:
     """判定当前界面：``in_run`` / ``pause`` / ``du_home`` / ``terminal`` / ``unknown``。
 
     ★ 闭环的基础：**先认清自己在哪，再决定按什么**。每个判据都是小裁剪 OCR，
@@ -6590,34 +6610,41 @@ def _screen_kind() -> str:
     # ★★ 2026-11-29 22:4x（作者裁定 C）：**暂停面板必须先判**。
     #   差分宇宙的「週期演算」overlay 是半透明遮罩，**左上阶段行依然可见** ——
     #   原来先判阶段行 ⇒ 永远返回 in_run ⇒ 永远不去点「暂离」，只会反复按 ESC。
-    _rows = _ocr_frame_norm()               # ★ 用我们自己的帧（OneDragon 通道看不到面板）
+    _rows = _ocr_frame_norm(bgr)            # ★ 用我们自己的帧（OneDragon 通道看不到面板）
     if _frame_region_has(RESET_CROP_PAUSE_WIDE, ("暂离", "结束并结算"), rows=_rows):
+        _rec_kind("pause", bgr, _rows)
         return "pause"
     _stage_hit = _frame_region_has(RESET_CROP_STAGE, ("/",), rows=_rows)
     stage = "" if _stage_hit else _ocr_line(RESET_CROP_STAGE)
     if _stage_hit or ("/" in stage and any(ch.isdigit() for ch in stage)):
+        _rec_kind("in_run", bgr, _rows)
         return "in_run"
     if "暂离" in _ocr_line(RESET_CROP_PAUSE):
         return "pause"
-    # ★ 2026-11-30：差分宇宙界面布局和旧裁剪区对不上 ⇒ 改成**整帧找关键词**。
+    # ★★ 2026-11-30（离线仿真发现）：**确认弹窗必须判在 du_home 之前**。
+    #   弹窗正文「…确定继续进度吗？」里含有「继续进度」四个字，而下面 du_home 的关键词
+    #   判定一旦用子串就会先命中它 ⇒ 永远判 du_home ⇒ 跑去点「继续进度/开始游戏」按钮
+    #   （弹窗里根本没有）⇒ 作者看到的"怎么又不点确认了"。
+    _JOIN = "".join(t for (t, _rx, _ry) in _rows)
+    if "确定继续进度" in _JOIN or ("确认" in _JOIN and "取消" in _JOIN and "提示" in _JOIN):
+        _rec_kind("du_confirm", bgr, _rows)
+        return "du_confirm"
+
+    # ★ 2026-11-30：差分宇宙主界面/模式选择页 —— 关键词改成**精确等于按钮文字**，
+    #   不用子串（否则任何正文里带「继续进度」都会误判）。
     _DUMENU_KW = ("继续进度", "开始游戏", "结束并结算")
-    if any(any(k in t for k in _DUMENU_KW) for (t, _rx, _ry) in _rows):
+    if any(t.strip() in _DUMENU_KW for (t, _rx, _ry) in _rows):
+        _rec_kind("du_home", bgr, _rows)
         return "du_home"
     # ★★ 2026-11-30：**世界里的差分宇宙入口**（F 提示「差分宇宙」）。
     #   重置把角色踢出局后就会停在这里；原来没有这个状态 ⇒ 判 unknown ⇒ 又开始瞎按 ESC。
     #   用我们自己的帧 OCR 判断（OneDragon 通道在这个场景也不可靠）。
     # ★★ 2026-11-30：**手机菜单**（角色/商店/好友/委托…）。在世界里按 ESC 会打开它；
     #   原来把它判成 unknown，然后 unknown 分支又按 ESC ⇒ 开/关死循环。
-    # ★★ 2026-11-30：**继续进度后的确认弹窗**
-    #   「提示 / 当前存档非本周演算进度…确定继续进度吗？ / 取消 / 确认」
-    #   重置流程原来没有这个状态 ⇒ 点了「继续进度」后停在弹窗上、报 unknown 卡死。
-    _JOIN = "".join(t for (t, _rx, _ry) in _rows)
-    if "确定继续进度" in _JOIN or ("确认" in _JOIN and "取消" in _JOIN and "提示" in _JOIN):
-        return "du_confirm"
-
     _PHONE_KW = ("商店", "好友", "委托", "背包", "成就", "指南", "旅途事记")
     _phone_hits = sum(1 for (t, _rx, _ry) in _rows if any(k in t for k in _PHONE_KW))
     if _phone_hits >= 2:
+        _rec_kind("phone_menu", bgr, _rows)
         return "phone_menu"
     if _frame_region_has((0.0, 0.30, 1.0, 0.70), ("差分宇宙",), rows=_rows):
         return "world_entrance"
@@ -6663,6 +6690,12 @@ def _click_reset_button(text: str, crop, exact: bool = True) -> bool:
     cand.sort(key=lambda p: abs(p[0] - (x1 + x2) / 2) + abs(p[1] - (y1 + y2) / 2))
     rx, ry, t = cand[0]
     log.info("重置：点「%s」@(%.3f, %.3f)", t, rx, ry)
+    try:
+        from sr_od.app.div_uni.m7a_port import recorder as _rec
+
+        _rec.record("click", None, text=t, rx=round(rx, 3), ry=round(ry, 3))
+    except Exception:                        # noqa: BLE001
+        pass
     _send_click_norm(rx, ry)
     return True
 
@@ -6701,6 +6734,13 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
     du_home_since = None
     acts = {"esc": 0, "leave": 0, "f": 0, "start": 0, "resume": 0}
     history: list[str] = []
+    # ★ 2026-11-30（仿真发现）：不能用"等界面变化"的单一 pending —— 点了「开始游戏」后
+    #   界面变成模式选择页，但真实判定**仍然是 du_home** ⇒ 若用 pending 会把「继续进度」也一并锁死。
+    #   改成**按按钮的冷却**：同一个按钮 2.5 秒内不许再点，不同按钮互不影响。
+    _du_last: dict[str, float] = {}
+
+    def _du_ready(btn: str, gap: float = 2.5) -> bool:
+        return (_t.monotonic() - _du_last.get(btn, 0.0)) > gap
     _inrun_esc_done = 0         # in_run 下 ESC 的防抖计数
     _inrun_esc_pending = False
     _menu_esc_done = 0          # 修 1：phone_menu 只按有限次
@@ -6716,6 +6756,8 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
                 _menu_esc_pending = False      # 界面真的变了 ⇒ 解锁
             if last_kind == "in_run" and kind != "in_run":
                 _inrun_esc_pending = False
+            if last_kind == "du_home" and kind != "du_home":
+                _du_last.clear()               # 界面真的变了 ⇒ 全部解锁
             unknown_since = None if kind != "unknown" else _t.monotonic()
             du_home_since = None if kind != "du_home" else _t.monotonic()
             history.append(kind)
@@ -6790,17 +6832,18 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
                 last_action = _t.monotonic()
 
         elif kind == "du_home":
+            # ★★ 2026-11-30 离线仿真抓到的 bug：点进模式选择页后界面仍判 du_home，
+            #   于是「开始游戏」被**反复点击 24168 次**（仿真里 8 秒内）。
+            #   修法同 ESC：点过一次后必须等界面变化才允许再点，且每种按钮最多 2 次。
             if _act_allowed():
-                if _click_reset_button("继续进度", RESET_CROP_RESUME):
+                if _du_ready("继续进度") and _click_reset_button("继续进度", RESET_CROP_RESUME):
                     acts["resume"] += 1
+                    _du_last["继续进度"] = _t.monotonic()
                     expect_until = _t.monotonic() + ESC_IN_TRANSITION_GRACE
-                elif (acts["start"] < 1
-                      or (du_home_since is not None
-                          and _t.monotonic() - du_home_since > DU_HOME_START_RETRY_AFTER)
-                      ) and _click_reset_button("开始游戏", RESET_CROP_START):
-                    # ★ 实机教训：模式选择页「开始游戏」一直可见，连点会反复重开界面；
-                    #   点过一次就停，改为等「继续进度」出现。
+                elif (acts["start"] < 2 and _du_ready("开始游戏")
+                      and _click_reset_button("开始游戏", RESET_CROP_START)):
                     acts["start"] += 1
+                    _du_last["开始游戏"] = _t.monotonic()
                     expect_until = _t.monotonic() + ESC_IN_TRANSITION_GRACE
                 last_action = _t.monotonic()
 
