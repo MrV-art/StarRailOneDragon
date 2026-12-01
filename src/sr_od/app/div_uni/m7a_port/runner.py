@@ -140,6 +140,51 @@ def _confirm_du_if_needed(timeout: float = 10.0) -> bool:
     return _screen_kind() == "in_run"
 
 
+#: 这些状态算"已经在局内/可直接干活"（恢复链到此为止）
+_IN_RUN_STATES = ("in_run", "du_home", "world_entrance", "guide")
+
+
+def ensure_in_run(max_rounds: int = 3, timeout: float = 180.0) -> tuple[bool, str]:
+    """**从任意界面回到局内**（作者 2026-12-01：完善恢复链）。
+
+    为什么需要（实机两次踩到）：
+        `_reset_position_closed()` 一趟只走**一段**路。实测：
+          · kicked（顶号弹窗）⇒ 一趟只走到 login 就返回（5.8s），停在登录页；
+          · 得再跑一趟才 login → … → in_run（29.6s）。
+        作者要求"恢复链完善"⇒ 这里把它**包成往返循环**：一路跑到 in_run 或到轮次上限。
+
+    行为（每一步都复用既有实现，不新增判据）：
+        for 轮次 in 1..max_rounds:
+            当前界面 ∈ _IN_RUN_STATES ⇒ 成功
+            调 `_reset_position_closed(timeout)`（唯一的重置实现）
+            记录每轮的 (起始状态 → 结束状态)
+
+    :return: (ok, detail) —— detail 里带每轮轨迹，便于日志核对
+    """
+    trace = []
+    for i in range(1, max_rounds + 1):
+        try:
+            k0 = _screen_kind()
+        except Exception:                              # noqa: BLE001
+            k0 = "unknown"
+        if k0 in _IN_RUN_STATES:
+            return True, "已在局内（%s），无需恢复；轨迹=%s" % (k0, trace or "[]")
+        try:
+            ok1, d1 = _reset_position_closed(timeout=timeout)
+        except Exception as exc:                        # noqa: BLE001
+            return False, "第 %d 轮重置异常 %s: %s；轨迹=%s" % (
+                i, type(exc).__name__, exc, trace)
+        try:
+            k1 = _screen_kind()
+        except Exception:                              # noqa: BLE001
+            k1 = "unknown"
+        trace.append(f"{k0}→{k1}")
+        log.info("恢复链第 %d 轮：%s → %s（ok=%s detail=%s）", i, k0, k1, ok1, d1)
+        if k1 in _IN_RUN_STATES:
+            return True, "第 %d 轮到达 %s；轨迹=%s" % (i, k1, trace)
+    return False, "轮次用尽仍未到局内（%d 轮）；轨迹=%s" % (max_rounds, trace)
+
+
 def ensure_ready(controller, *, enter_run: bool = True, retries: int = 2) -> bool:
     """把游戏送到"已进局且稳定"的状态（入口 + 重试 + 稳定性确认）。
 
