@@ -74,6 +74,32 @@ def prune() -> int:
     return removed
 
 
+def _max_seq_in(day_dir: Path) -> int:
+    """当天 index.jsonl 里已用的最大 seq（**跨进程持久**）。
+
+    ★ 2026-12-01 实机发现：`_seq` 是内存全局，`step_session` 每重启一次就从 1 开始，
+    同一天多次会话会**撞 seq**（实测 index.jsonl 里 seq=1 出现 14 次），
+    回放时按 seq 合并就把不同步骤混成一条 ⇒ 回放完全失真。
+    """
+    p = day_dir / "index.jsonl"
+    if not p.is_file():
+        return 0
+    mx = 0
+    try:
+        for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                v = int(json.loads(line).get("seq") or 0)
+            except Exception:                          # noqa: BLE001
+                continue
+            mx = max(mx, v)
+    except Exception:                                  # noqa: BLE001
+        return 0
+    return mx
+
+
 def record(frame, *, kind: str = "", action: str = "", result: str = "",
            door=None, event=None, prompt=None, extra=None,
            flags: list[str] | None = None, tag: str = "") -> dict:
@@ -89,7 +115,7 @@ def record(frame, *, kind: str = "", action: str = "", result: str = "",
     :return: 记录 dict
     """
     global _seq
-    _seq += 1
+    _seq = max(_seq + 1, _max_seq_in(_day_dir()))
     t = time.time()
     day = _day_dir(t)
     stamp = time.strftime("%H%M%S", time.localtime(t))
@@ -109,6 +135,7 @@ def record(frame, *, kind: str = "", action: str = "", result: str = "",
         "ts": round(t, 3),
         "day": day.name,
         "seq": _seq,
+        "rid": f"{day}-{_seq}",
         "frame": name if saved else "",
         "kind": kind,
         "action": action,
@@ -141,6 +168,7 @@ def annotate(rec: dict, *, result: str = "", action: str = "",
     """
     day = rec.get("day") or time.strftime("%Y%m%d", time.localtime(rec.get("ts", time.time())))
     patch = {"ts": round(time.time(), 3), "day": day, "seq": rec.get("seq", 0),
+             "rid": rec.get("rid") or f"{day}-{rec.get('seq', 0)}",
              "patch": True, "result": result, "action": action,
              "door": door or {}, "event": event or {}, "prompt": prompt or "",
              "flags": list(flags or [])}

@@ -4588,6 +4588,99 @@ def _probe_enemy_by_z() -> bool:
     return ok
 
 
+def _in_battle_now() -> bool:
+    """**是否正在战斗中**（作者 2026-12-01 要求：单步调试要能一眼看出在不在打）。
+
+    判据：战斗 HUD 关键词出现在画面文字里（自动战斗/终结技/战技点/回合）。
+    为什么不看阶段行：战斗中阶段行会被隐藏，『空阶段行』也可能是加载/过场，
+    而战斗 HUD 词只在战斗中才出现。
+    """
+    try:
+        rows = _ocr_frame_norm()
+    except Exception:                                  # noqa: BLE001
+        return False
+    txt = "|".join(t for (t, _x, _y) in rows)
+    return any(k in txt for k in ("自动战斗", "终结技", "战技点", "回合"))
+
+
+def _battle_step(max_walk: float = 3.0) -> str:
+    """**一轮**开怪（`_battle_engage_by_z` 的单步版，作者 2026-12-01 裁定 B）。
+
+    与长动作版的区别：只走一轮（≤3 秒）就返回，让作者能逐步核对。
+
+    一轮的内部顺序（照抄 4591 的循环体语义）：
+      1) 按住 W 前进，最多 `max_walk` 秒；
+         期间每 1.2 秒按一次 Z，弹「敌方信息」⇒ 确认有敌人并关面板；
+         敌人名牌模板命中 ⇒ 立刻松键停下（9ms，比 OCR 快得多）
+      2) 松键后若「没有 Z 证据 且 名牌没看到」⇒ 用 `_probe_enemy_by_z()` 再确认一次；
+         仍然没有 ⇒ 返回「无目标」（**绝不空按攻击**）
+      3) 确认有目标 ⇒ 鼠标归中 → 左键攻击一次 → 看阶段行是否变化：
+         变了 = 进战成功；没变 = 朝目标再走 0.4 秒（下一轮继续）
+
+    :return: 人话结论（写进 丙 作）
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+    from sr_od.app.div_uni.m7a_port import move_policy as _mp
+
+    if not _mp.move_allowed("approach_enemy"):
+        return "开怪被策略拒绝（approach_enemy 未允许）"
+    if _in_battle_now():
+        return "已在战斗中（本轮不动作）"
+
+    key0 = _stage_key()
+    saw = False
+    try:
+        auto.press_key_down("w")
+        t0 = time.monotonic()
+        _z_next = t0 + 1.2
+        while time.monotonic() - t0 < max_walk:
+            if _see_enemy_fast():
+                saw = True
+                break
+            if time.monotonic() >= _z_next:
+                _z_next = time.monotonic() + 1.2
+                try:
+                    auto.press_key("z")
+                except Exception:                      # noqa: BLE001
+                    pass
+                time.sleep(0.35)
+                if _enemy_info_open():
+                    saw = True
+                    _close_enemy_info()
+                    break
+            time.sleep(0.1)
+    finally:
+        try:
+            auto.press_key_up("w")
+        except Exception:                              # noqa: BLE001
+            pass
+
+    if not saw and not _see_enemy():
+        if _probe_enemy_by_z():
+            saw = True
+        else:
+            return "一轮走位后仍无敌人名牌 / Z 也无反应 ⇒ 无目标（不空按攻击）"
+
+    if not _check_attack_enabled():
+        return "确认有敌人，但 ATTACK_ENABLED=False ⇒ 跳过平A"
+    try:
+        auto.mouse_move(960, 540)
+    except Exception:                                  # noqa: BLE001
+        pass
+    time.sleep(0.1)
+    _left_click()
+    time.sleep(0.6)
+    k = _stage_key()
+    if key0 is not None and (k is None or k != key0):
+        return f"开怪成功：阶段行变化（{key0!r} → {_stage_text()!r}）"
+    # 没进战 ⇒ 朝目标再走一小步，下一轮继续
+    auto.press_key_down("w")
+    time.sleep(0.4)
+    auto.press_key_up("w")
+    time.sleep(0.1)
+    return "确认有敌人 ⇒ 平A一次未进战 ⇒ 已前进 0.4s（下一轮继续）"
+
+
 def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
     # 顺序守卫用：进入开怪即视为"本区域已尝试开怪"
     try:
@@ -8335,6 +8428,20 @@ def _flow_step_once_raw() -> str:
     _lab_note = ""
     if _lab:
         _lab_note = f"F 提示={_lab!r} 不在白名单（不按，继续接近）"
+
+    # ★★ 2026-12-01（作者裁定 B）：**战斗区优先开怪**（`_area_needs_engage_first` 的
+    #   顺序守卫 `_order_guard_blocks_walk()` 本来就是这个意思，但 flow 之前没调它）。
+    #   战斗中 ⇒ 只报告；未进战 ⇒ 走一轮 `_battle_step()`。
+    try:
+        if _in_battle_now():
+            return "战斗中 ⇒ 本轮只观察（等战斗结束）"
+        if _area_needs_engage_first() and not boxes:
+            _b = _battle_step()
+            _k_bt = _stage_key()
+            _area_bt = (_k_bt[3] if _k_bt else "") or "?"
+            return f"战斗区（{_area_bt}）⇒ {_b}"
+    except Exception as _e_bt:                          # noqa: BLE001
+        log.warning("战斗分支异常：%s: %s", type(_e_bt).__name__, _e_bt)
 
     # ★★ 2026-12-01（作者裁定 A）：**区域决策表** —— 一步只做一个动作，自上而下命中即执行
     #   1) 睁眼门            ⇒ 走向门

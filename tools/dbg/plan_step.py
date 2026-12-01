@@ -78,6 +78,17 @@ def plan_once() -> str:
         out.append("拟：**按 F**（白名单内）")
         return "｜".join(out)
 
+    # 战斗（只读）—— 与 flow 的最高优先分支对齐
+    try:
+        if R._in_battle_now():
+            out.append("拟：战斗中，只观察（等战斗结束）")
+            return "｜".join(out)
+        if R._area_needs_engage_first():
+            out.append("拟：调 _battle_step()（一轮开怪：走 3s + 按 Z 探 + 平 A 一次）")
+            return "｜".join(out)
+    except Exception as _e:                            # noqa: BLE001
+        out.append(f"战斗判定异常 {type(_e).__name__}")
+
     # 门（只读）
     try:
         state, box = R._door_lock_state(bgr=frame)
