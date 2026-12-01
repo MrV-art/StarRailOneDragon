@@ -44,8 +44,10 @@ def test_dx_magnitude_matches_measured_gain():
 def test_dx_is_clamped():
     """单步 dx 必须限幅（防止一次甩半圈）。"""
     R = _runner()
-    assert abs(R._dx_for_want(-5000)) <= 0.06 + 1e-9
-    assert abs(R._dx_for_want(+5000)) <= 0.06 + 1e-9
+    # ★ 2026-12-01：限幅改成两段（作者要求大角度放宽）⇒ 大误差用 DX_MAX_BIG，精调用 DX_MAX_FINE
+    assert abs(R._dx_for_want(-5000)) <= R.DX_MAX_BIG + 1e-9
+    assert abs(R._dx_for_want(-120)) <= R.DX_MAX_FINE + 1e-9
+    assert abs(R._dx_for_want(+5000)) <= R.DX_MAX_BIG + 1e-9
 
 
 def test_rel_move_is_not_used_for_turning():

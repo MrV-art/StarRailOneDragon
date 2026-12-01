@@ -7801,6 +7801,11 @@ def _fp_same(a, b) -> bool:
 
 #: 在线标定：每 1px 需要多少 dx（初始值 0.05/285 —— 2026-11-30 实测 _turn_step 一步的位移）
 _TURN_DX_PER_PX = 0.05 / 285.0
+#: **转向限幅两段**（作者 2026-12-01：大角度放宽，精调保持细）
+DX_MAX_BIG = 0.12        #: 大角度上限（≈450px/次）
+DX_MAX_FINE = 0.06       #: 精调上限（≈225px/次）
+DX_BIG_ERR_PX = 600      #: 超过这个误差就算"大角度"
+
 _TURN_DX_SAMPLES = 0
 
 
@@ -7811,7 +7816,14 @@ def _dx_for_want(want_px: float) -> float:
     所以想让特征往左（want_px<0）就必须发 dx>0 ⇒ 结果是 `-want_px * 标定`。
     """
     dx = (-float(want_px)) * _TURN_DX_PER_PX
-    return max(-0.06, min(0.06, dx))
+    # ★ 2026-12-01（作者要求"放宽"）：**大角度一次多转**。
+    #   实测增益 0.000267 dx/px ⇒ 0.06 ≈ 225px。门常在 1000~1300px 外，
+    #   原来永远撞 0.06 ⇒ 要转 5~6 次。改为**两段**：
+    #     · 误差 ≥ 600px（大角度）⇒ 上限 DX_MAX_BIG（0.12 ≈ 450px/次）
+    #     · 误差 <  600px（精调）  ⇒ 上限 DX_MAX_FINE（0.06 ≈ 225px/次），避免转过头
+    _big = abs(float(want_px)) >= DX_BIG_ERR_PX
+    _cap = DX_MAX_BIG if _big else DX_MAX_FINE
+    return max(-_cap, min(_cap, dx))
 
 
 
