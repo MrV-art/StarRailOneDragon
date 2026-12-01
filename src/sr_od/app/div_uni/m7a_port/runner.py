@@ -5291,6 +5291,27 @@ def _choice_page_title() -> str:
     return ""
 
 
+def _find_confirm_point_ref(bgr=None):
+    """**用 OCR 找「确认」按钮**在参考空间(4K)里的坐标（作者 2026-12-01 裁定 B）。
+
+    为什么不再写死坐标：
+        不同选择页（奇物/祝福/方程/奇迹）的确认按钮位置不一样 ——
+        实测「选择你的奇迹」的「确认」在 (0.599, 0.899)，
+        而 `choice.CONFIRM_XY=(0.885,0.898)` 是给「选择奇物/祝福」标定的 ⇒ 点空。
+
+    :return: (x, y) 参考坐标；找不到返回 None
+    """
+    try:
+        rows = _ocr_frame_norm(bgr)
+    except Exception:                                  # noqa: BLE001
+        return None
+    cands = [(rx, ry) for (t, rx, ry) in rows if "确认" in (t or "") and ry >= 0.60]
+    if not cands:
+        return None
+    rx, ry = min(cands, key=lambda p: abs(p[1] - 0.90))     # 取最靠底部那条
+    return int(rx * REF_W), int(ry * REF_H)
+
+
 def _handle_choice_page() -> bool:
     """处理**选择页**（奇物/祝福/方程/奇迹）：按作者定的优先级选卡 → 点确认 → 验消失。
 
@@ -5318,10 +5339,18 @@ def _handle_choice_page() -> bool:
         except Exception as exc:                    # noqa: BLE001
             log.debug('_handle_choice_page 忽略异常', exc)
     cx, cy = CH.card_point(frame, idx)
-    kx, ky = CH.confirm_point(frame)
-    # 2026-11-29 12:3x 审查发现1：card_point/confirm_point 返回**1920 标准帧**坐标，
-    #   而 _left_click_at → SetCursorPos 要**原生**坐标 ⇒ 必须 ×_native_scale()。
-    _k_sel = _native_scale() or 1.0
+    # ★ 2026-12-01（作者裁定 B）：确认点**优先用 OCR 找**「确认」文字；找不到才退回 choice 常量
+    _ocr_pt = _find_confirm_point_ref(frame)
+    if _ocr_pt is not None:
+        kx, ky = _ocr_pt
+        log.info("确认按钮（OCR）：参考坐标 (%d,%d)", kx, ky)
+    else:
+        kx, ky = CH.confirm_point(frame)
+        log.info("确认按钮（常量兜底）：参考坐标 (%d,%d)", kx, ky)
+    # ★ 2026-12-01（作者裁定：以 4K 为标准）：card_point/confirm_point 现在返回
+    #   **4K 参考空间**坐标（choice.REF_W=3840）⇒ 转原生只需 native_w / REF_W。
+    #   原来乘 `_native_scale()`（1920→原生，4K 下=2）⇒ 又放大一倍，点到画面外。
+    _k_sel = (frame.shape[1] / float(CH.REF_W)) if frame is not None else 1.0
     _left_click_at(int(cx * _k_sel), int(cy * _k_sel))
     # ★ 2026-11-29 14:1x 实测「选择方程/祝福」交互顺序：
     #   ① 点卡片 → 卡片亮白边框；② 右下「确认」才从描边变实心白（才可点）；③ 点确认 → 面板关闭。

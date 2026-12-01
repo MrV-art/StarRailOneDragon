@@ -48,8 +48,12 @@ def plan_once() -> str:
     out.append(f"F 提示={lab!r}（白名单={will_press_f}）")
 
     if kind != "in_run":
-        if kind in ("event_panel", "reward_popup"):
+        if kind == "reward_popup":
+            out.append("拟：点空白处关闭（奖励弹窗）")
+        elif kind == "event_panel":
             out.append("拟：调 _handle_event_ui 收尾（翻页/选择/领奖）")
+        elif kind == "choice_page":
+            out.append("拟：调 _handle_choice_page（黄标=图鉴未收集优先 → 选卡 → OCR 找确认）")
         elif kind == "pause":
             out.append("拟：点「暂离」")
         elif kind == "du_confirm":

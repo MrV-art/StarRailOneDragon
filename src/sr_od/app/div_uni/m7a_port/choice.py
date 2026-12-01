@@ -62,9 +62,22 @@ _ROOT = Path(__file__).resolve().parents[5]
 _SAVED: set = set()
 
 
+#: **参考空间 = 4K 原生**（2026-12-01 作者定案，与 runner.REF_W 一致）。
+#: 铁律：`card_point()` / `confirm_point()` **只返回参考空间坐标**（与帧尺寸无关），
+#: 调用方统一 `native = ref * (native_w / REF_W)` 转换，**只在一处做**。
+REF_W = 3840
+REF_H = 2160
+
+
 def _px(bgr, xy):
+    """按**当前帧**尺寸取像素点 —— 只用于"在帧上取样"（如 card_rects）。"""
     h, w = bgr.shape[:2]
     return int(xy[0] * w), int(xy[1] * h)
+
+
+def px_ref(xy):
+    """比例 → **参考空间(4K)** 坐标（与帧尺寸无关）。"""
+    return int(round(xy[0] * REF_W)), int(round(xy[1] * REF_H))
 
 
 def card_rects(bgr):
@@ -212,12 +225,14 @@ def pick_card(bgr):
     return 0, {"rule": "no_mark_leftmost", "detail": info}
 
 
-def confirm_point(bgr):
-    return _px(bgr, CONFIRM_XY)
+def confirm_point(bgr=None):
+    """「确认」按钮的**参考空间(4K)** 坐标。"""
+    return px_ref(CONFIRM_XY)
 
 
 def card_point(bgr, idx):
-    return _px(bgr, (CARD_CX[idx], 0.52))
+    """第 idx 张卡中心的**参考空间(4K)** 坐标。"""
+    return px_ref((CARD_CX[idx], 0.52))
 
 
 def save_reference(bgr, tag: str = "mark") -> Path | None:
