@@ -8009,9 +8009,30 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
             last_key = key
             quiet = 0
 
-        # ---- ⑦ 分发（与旧版一致）----
+        # ---- ⑦ 分发（2026-12-01 作者要求：**连续跑复用单步决策链**）----
+        # 唯一实现：每轮调 `flow_step_once()`（与单步调试同一个函数、同一张决策表），
+        # 只在它明确"暂不处理 / fail-closed"时回退到旧大块处理器（过渡期，S2 删）。
+        _step_out = ""
+        _step_ok = False
+        try:
+            _step_out = flow_step_once()
+            _step_ok = bool(_step_out) and not any(
+                k in _step_out for k in ("暂不处理", "fail-closed", "抓帧失败"))
+            log.info("连续跑·单步：%s", _step_out)
+        except Exception as exc:             # noqa: BLE001
+            log.warning("单步决策异常（回退旧处理器）：%s: %s", type(exc).__name__, exc)
+            _step_ok = False
+        if _step_ok:
+            _decide("dispatch", station=station, handler="step_once", cur=cur, total=total)
+            if getattr(self, "process_stage", False):
+                log.info("本区域处理完成（process_stage=True）⇒ 交给单步继续走门")
+            time.sleep(0.4)
+            quiet += 1
+            continue
+
+        # ---- ⑦-old 回退：旧大块处理器（S2 验证通过后删除）----
         if any(k in station for k in ("首领", "战斗", "精英", "转化")):
-            _decide("dispatch", station=station, handler="battle", cur=cur, total=total)
+            _decide("dispatch", station=station, handler="battle_fallback", cur=cur, total=total)
             self.process_battle_stage()
         elif any(k in station for k in ("空白", "休整", "商店", "财富")):
             _decide("dispatch", station=station, handler="finish", cur=cur, total=total)

@@ -87,6 +87,18 @@ def main() -> int:
     du.process_battle_stage_finish = dispatch_marker("finish")
     du.process_re_enter = lambda *a, **k: True
 
+    # ★ 2026-12-01：`_our_loop` 已改为**优先调 `flow_step_once()`**（唯一实现），
+    #   旧三个 process_* 只在其明确"暂不处理"时回退。
+    #   所以冒烟用例也要把单步入口算作一次"分发"，否则会把"走了新路径"误判成"没分发"（实测就是这样红的）。
+    _orig_step_once = runner.flow_step_once
+
+    def _step_marker(*_a, **_k):
+        calls["dispatch"] += 1
+        calls["step_once"] = calls.get("step_once", 0) + 1
+        return "冒烟：单步已执行"
+
+    runner.flow_step_once = _step_marker
+
     # --- 包一层三个判据：记录调用签名（必须全是无参） ---
     arg_lens: list[int] = []
     orig = (runner._f_prompt, runner._door_icon, runner._see_enemy)
@@ -114,6 +126,7 @@ def main() -> int:
         spent = time.monotonic() - t0
     finally:
         runner._f_prompt, runner._door_icon, runner._see_enemy = orig
+        runner.flow_step_once = _orig_step_once
         _fsm.DEFAULT_LIMITS.clear()
         _fsm.DEFAULT_LIMITS.update({
             _fsm.TASK_FIGHTING: 240.0,
@@ -132,7 +145,8 @@ def main() -> int:
     check(ok is False, f"预算到点返回 False（实得 {ok!r}）")
     check(calls.get("dispatch", 0) >= 1,
           f"阶段行可读 ⇒ 至少分发一次（战斗 {calls.get('battle', 0)} / "
-          f"事件 {calls.get('event', 0)} / 走门 {calls.get('finish', 0)}）")
+          f"事件 {calls.get('event', 0)} / 走门 {calls.get('finish', 0)} / "
+          f"单步 {calls.get('step_once', 0)}）")
     check(bool(arg_lens) and all(n == 0 for n in arg_lens),
           f"三个判据均按无参调用（共 {len(arg_lens)} 次，带参 {sum(1 for n in arg_lens if n)} 次）")
 

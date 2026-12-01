@@ -133,6 +133,16 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      # ㉑ 单步↔连续等价（L1 能力齐备 + L2 连续跑复用同一决策链）
+      #    由来：作者问"如何证明单步调试的结论在连续跑里仍成立"——
+      #    前提是唯一实现，否则单步验证对连续跑没有任何约束力。
+      - id: step-equivalence
+        name: 单步↔连续等价（连续跑必须复用 flow_step_once）
+        entry: .venv/Scripts/python.exe tools/dbg/step_equivalence_gate.py
+        language: system
+        pass_filenames: false
+        always_run: true
+
       # ⑳ 决策分支去重：同一个函数里不许出现两份同一决策（实测害过两次）
       #    由来：flow 里有两份标题牌兜底、两份 station_select 分支，
       #    我按作者要求给第一份加闸门、第二份没加 ⇒ 首领区连跑两轮都被抢了开怪。
