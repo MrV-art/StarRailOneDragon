@@ -987,8 +987,13 @@ PORTAL_TOP_CROP = (0.0, 0.0, 1.0, 0.5)
 PORTAL_CENTER_X = 950
 PORTAL_TOL = 50
 #: 区域类型偏好（M7A 默认值 + 首领/休整最高）
-PORTAL_PREFER = {"奖励": 3, "事件": 3, "战斗": 2, "遭遇": 2, "商店": 1, "财富": 1,
-                 "首领": 4, "休整": 4, "铸造": 2, "异常": 2, "奇遇": 2, "位面": 1}
+# ★ 2026-12-01（作者定稿顺序）**唯一来源** = `station_policy.STATION_PRIORITY`
+#   空白 > 商店 > 战斗 > 精英 > 奇遇 > 铸造 > 财富 > 奖励 > 事件 > 遭遇
+#   旧表（{奖励:3,事件:3,…}）已废弃 —— 三张表互相矛盾是今天反复踩坑的根源之一。
+from sr_od.app.div_uni.m7a_port import station_policy as _SP   # noqa: E402
+
+PORTAL_PREFER = dict(_SP.PORTAL_PREFER)
+PORTAL_PREFER.update({"首领": 99, "休整": 99, "位面": 0, "异常": 0})
 
 
 def _ocr_text_boxes(crop) -> list:
@@ -5312,6 +5317,63 @@ def _find_confirm_point_ref(bgr=None):
     return int(rx * REF_W), int(ry * REF_H)
 
 
+def _handle_station_select() -> tuple[bool, str]:
+    """**选择下一站（站点卡）**：按唯一优先级表挑卡 → 点「确定」→ 验界面消失。
+
+    优先级（作者 2026-12-01 定稿，`station_policy.STATION_PRIORITY`）：
+        空白 > 商店 > 战斗 > 精英 > 奇遇 > 铸造 > 财富 > 奖励 > 事件 > 遭遇
+    例外：**首领 / 休整是固定区域**，出现就只能选它们。
+
+    实测（2026-12-01 16:0x）：
+        · 三张卡的类型文字在 ry≈0.70，rx≈0.40/0.54/0.68
+        · 「确定」在 (0.601, 0.894)，「重抽」在 (0.392, 0.894)
+        · 点卡 → 卡高亮；点确定 → 界面消失（进入下一区域）
+
+    :return: (成功?, 说明)
+    """
+    from sr_od.app.div_uni.m7a_port import station_policy as _SP
+
+    frame = _frame_grab()
+    if frame is None:
+        return False, "抓帧失败"
+    try:
+        rows = _ocr_frame_norm(frame)
+    except Exception:                                  # noqa: BLE001
+        rows = []
+    # 卡片类型：只要 ry 在卡面下半部（实测 0.70）的站点名
+    cards = [((t or "").strip(), rx)
+             for (t, rx, ry) in rows
+             if (t or "").strip() in _SP.ALL_STATIONS and 0.55 <= ry <= 0.80]
+    if not cards:
+        return False, "没识别到站点卡类型（OCR 没抓到 空白/商店/…）"
+    names = [n for (n, _rx) in cards]
+    best = _SP.best_of(names)
+    if best is None:
+        return False, f"挑不出最优站点（候选={names}）"
+    b_rx = next(rx for (n, rx) in cards if n == best)
+    log.info("选择下一站：候选=%s ⇒ 选 %s（rank=%d）", names, best, _SP.rank(best))
+    # ① 点卡（卡面中心 y≈0.55）
+    _send_click_norm(b_rx, 0.55)
+    time.sleep(0.6)
+    # ② 找「确定」并点
+    ok_click = False
+    try:
+        rows2 = _ocr_frame_norm(_frame_grab())
+        conf = [(rx, ry) for (t, rx, ry) in rows2
+                if "确定" in (t or "") and ry >= 0.80]
+        if conf:
+            cx2, cy2 = min(conf, key=lambda p: abs(p[1] - 0.89))
+            _send_click_norm(cx2, cy2)
+            ok_click = True
+    except Exception as exc:                           # noqa: BLE001
+        log.warning("选择下一站：找「确定」异常 %s", exc)
+    if not ok_click:
+        return False, f"选了 {best}，但没找到「确定」按钮"
+    time.sleep(1.2)
+    gone = _screen_kind() != "station_select"
+    return gone, f"选 {best}（rank={_SP.rank(best)}）⇒ {'已进入下一区域' if gone else '界面仍在'}"
+
+
 def _handle_choice_page() -> bool:
     """处理**选择页**（奇物/祝福/方程/奇迹）：按作者定的优先级选卡 → 点确认 → 验消失。
 
@@ -6952,6 +7014,7 @@ _NEXT_ACTION = {
     "world_entrance": "按 F 进差分宇宙",
     "kicked": "被顶下线：点「确认」→ 登录页 → 点击进入 → 重置回局内",
     "supply_popup": "点「点击领取今日补给」领奖 → 继续进入流程",
+    "station_select": "按优先级选站点卡（空白>商店>战斗>精英>奇遇>铸造>财富>奖励>事件>遭遇；首领/休整固定必选）→ 点确定",
     "choice_page": "选卡（黄标=图鉴未收集优先）→ 点「确认」",
     "item_desc": "点右上角 X 关闭道具说明框",
     "login": "点「点击进入」进游戏",
@@ -7054,6 +7117,13 @@ def _screen_kind(bgr=None) -> str:
     if ("稀有货币" in _JOIN or "当前持有" in _JOIN) and ("星琼" in _JOIN or "材料" in _JOIN or "消耗品" in _JOIN):
         _rec_kind("item_desc", bgr, _rows)
         return "item_desc"
+
+    # ★ 2026-12-01（作者定稿）：**选择下一站（站点卡）**
+    #   实测文案：「差分宇宙 / 选择下一站 / 选择一张站点卡 / 重抽 / 确定」
+    if ("选择下一站" in _JOIN or "选择一张站点卡" in _JOIN) and (
+            "站点卡" in _JOIN or "确定" in _JOIN):
+        _rec_kind("station_select", bgr, _rows)
+        return "station_select"
 
     #   作者要求：**不能只认「点击进入」**，要认整个界面（多锚点 + 几何）。
     #   判据（至少命中两条）：
@@ -8102,6 +8172,10 @@ def _flow_step_once_raw() -> str:
         return "界面=reward_panel ⇒ 点了右上角 X"
     if kind == "unknown":
         return "界面=unknown ⇒ **不动作**（fail-closed）"
+    if kind == "station_select":
+        # ★ 2026-12-01（作者定稿）：选下一站 —— 按唯一优先级表挑卡 + 点确定
+        _ok2, _why2 = _handle_station_select()
+        return f"界面=station_select ⇒ {_why2}（成功={_ok2}，现在界面={_screen_kind()}）"
     if kind == "choice_page":
         # ★ 2026-12-01（作者裁定 A）：**复用**既有 `_handle_choice_page()`
         #   （选择页标题→按黄标优先级选卡→点确认→验证消失），不新写选卡逻辑。
