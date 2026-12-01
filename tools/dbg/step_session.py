@@ -77,10 +77,27 @@ def main() -> int:
     def run_cmd(cmd: str) -> None:
         cmd = cmd.strip()
         print(f"  >>> 执行命令: {cmd}", flush=True)
-        if cmd == "flow":
+        # ★ 2026-12-01（作者要求）：`flow 3` / `flow3` 连跑 N 步，**每步各打一行甲乙丙**。
+        #   上限 FLOW_BATCH_MAX=5：每步约 5~8 秒，5 步 ≈ 40 秒，仍在 60~90 秒预算内。
+        _m = None
+        if cmd.startswith("flow"):
+            import re as _re
+            _m = _re.fullmatch(r"flow\s*(\d*)", cmd)
+
+        if cmd == "flow" or (_m and _m.group(1)):
             # ★ 2026-11-30 作者要求：**自动化自己走一步** —— 用 runner 自己的决策，
             #   不是我在外面写死动作。卡片先写"它自己的判断"，再执行一个动作，再重判。
-            step = R.flow_step_once()
+            _n = int(_m.group(1)) if (_m and _m.group(1)) else 1
+            _n = max(1, min(5, _n))          # 上限 5（作者：一批别太长）
+            if _n > 1:
+                print(f"  >>> 连跑 {_n} 步（每步一行甲/乙/丙）", flush=True)
+            step = ""
+            for _i in range(_n):
+                if _n > 1:
+                    print(f"  ---------- 第 {_i + 1}/{_n} 步 ----------", flush=True)
+                step = R.flow_step_once()
+                # ★ 每步**立刻打印**（原来只在循环后打一次 ⇒ 连跑只看到最后一步）
+                print(f"  >>> 自动化单步：{step}", flush=True)
             last["result"] = step
             snap("flow")
             # snap() 会用状态映射覆盖"丙 作"，这里再写回**自动化自己的判断**
@@ -88,7 +105,6 @@ def main() -> int:
                          seen=dbg._VIEW.get("seen") or "",
                          next_action=f"[自动单步] {step}")
             dbg.decide("flow", phase="one_step")
-            print(f"  >>> 自动化单步：{step}", flush=True)
         elif cmd == "observe":
             last["result"] = "已判定（未动作）"
             snap("observe")
