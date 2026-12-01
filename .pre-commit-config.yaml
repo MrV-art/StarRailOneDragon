@@ -39,6 +39,15 @@ repos:
         language: system
         pass_filenames: false
 
+      # ⑱ 场景名闸门：_turn_ctx / move_allowed 的 reason 必须在策略表里
+      #    由来 2026-12-01：flow 写了 `_turn_ctx("door_approach")`，而它从没登记过
+      #    ⇒ 运行时静默被拒，4 轮 flow 一次都没真转（日志只显示"决定"）。
+      - id: turn-reason
+        name: 转向场景名（必须在 move_policy 表里）
+        entry: .venv/Scripts/python.exe tools/dbg/turn_reason_gate.py
+        language: system
+        pass_filenames: false
+
       # ⑤ pytest 套件：敌人识别回归 / 热循环吞吐 / 推进策略 / 冒烟
       - id: pytest-gates
         name: pytest（质量闸门全套）

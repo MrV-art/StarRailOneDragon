@@ -3804,6 +3804,10 @@ def _turn_ctx(reason: str, scope: str, dx: float, duration: float = 0.35) -> boo
         return False
     if not MP.turn_allowed(reason, scope):
         log.info("转视角被策略拒绝：%s/%s（dx=%.2f）", reason, scope, dx)
+        # ★ 2026-12-01：**必须 print**（log.info 进不了 step_session.log ⇒
+        #   之前 4 轮 flow 都以为转了，其实全被拒）
+        print(f"    转视角被拒：reason={reason!r} scope={scope} dx={dx:+.4f}"
+              f"（不在 TURN_POLICY 或该级不允许）", flush=True)
         _decide("turn_denied", reason=reason, scope=scope)
         return False
     _turn_camera(dx, duration)
@@ -8111,7 +8115,7 @@ def _flow_step_once_raw() -> str:
             _send_key_raw("w", up=True)
             return f"**睁眼门**已居中 cx={_cx_d} 宽={_w_d} ⇒ 走一步 W 0.5s（走向门）"
         _dx_d = _dx_for_want(-_err_d)
-        _turn_ctx("door_approach", _mv.TURN_FINE, _dx_d)
+        _turn_ctx("door_in_view_center", _mv.TURN_FINE, _dx_d)
         return (f"**睁眼门** cx={_cx_d} 宽={_w_d} err={_err_d:+d}px "
                 f"⇒ 自适应转向 dx={_dx_d:+.4f}（走向门）")
 
