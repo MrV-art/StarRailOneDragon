@@ -8521,12 +8521,8 @@ def _flow_step_once_raw() -> str:
                 _engage_area = False
         # ★ 2026-12-01（作者裁定 C·A 部分）：**门已睁眼 ⇒ 本区已清完**，跳过开怪。
         #   实测：BOSS 打死后门 open，战斗分支仍调 `_battle_step()` ⇒ 白走 3 秒找不存在的怪。
-        if _engage_area and not boxes:
-            # 门态已在上面统一算过（全 flow 只算一次），这里直接复用
-            if _door_state == "open":
-                _engage_area = False
-                print("    战斗分支：门已睁眼 ⇒ 判定本区已清完，跳过开怪", flush=True)
-        if _engage_area and not boxes:
+        # 门态已在上面统一算过（全 flow 只算一次），这里直接复用
+        if _engage_area and not boxes and _door_state != "open":
             _b = _battle_step()
             _k_bt = _stage_key()
             _area_bt = (_k_bt[3] if _k_bt else "") or "?"
