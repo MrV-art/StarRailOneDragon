@@ -3155,6 +3155,71 @@ def _find_eyes_by_template(bgr=None):
     return best[1], best[2], best[0]
 
 
+#: 门状态记忆（滞回）。单步会话/正式流程共用一份即可（作者 2026-12-01 拍板）。
+_DOOR_MEM = None
+
+
+def _door_mem():
+    """懒加载门状态记忆（避免 import 期副作用）。"""
+    global _DOOR_MEM
+    if _DOOR_MEM is None:
+        from sr_od.app.div_uni.m7a_port import door_state as _DS
+        _DOOR_MEM = _DS.DoorStateMemory()
+    return _DOOR_MEM
+
+
+def _door_occluded(box, bgr=None) -> bool:
+    """门框**下半部分**是否被"非门色"像素大量占据（= 可能被人/角色挡住）。
+
+    为什么需要（作者 2026-12-01 确认「加遮挡检测」）：
+        门被长时间挡住时，眼睛看不见 ⇒ 旧逻辑一路判 closed ⇒ 走错分支（去找交互/重置）。
+        这里只看**下半部分**（眼睛在门框上 60%，下半被挡不影响眼睛本身，但说明有人站在门前）。
+
+    :return: True = 可能被挡（此时应判 unknown，不要判 closed）
+    """
+    from sr_od.app.div_uni.m7a_port import door_state as _DS
+
+    if box is None or bgr is None:
+        return False
+    import cv2
+    import numpy as _np
+
+    h_img, w_img = bgr.shape[:2]
+    x1, y1 = max(0, int(box[0][0])), max(0, int(box[0][1]))
+    x2, y2 = min(w_img, int(box[1][0])), min(h_img, int(box[1][1]))
+    if x2 - x1 < 20 or y2 - y1 < 20:
+        return False
+    H = y2 - y1
+    lower = bgr[y1 + int(H * 0.60):y2, x1:x2]
+    if lower.size == 0:
+        return False
+    hsv = cv2.cvtColor(lower, cv2.COLOR_BGR2HSV)
+    # "门色" = 粉色/紫色系（H 在品红-紫区间）或很暗（门缝）
+    door_color = cv2.inRange(hsv, _np.array([125, 40, 30]), _np.array([178, 255, 255]))
+    dark = cv2.inRange(hsv, _np.array([0, 0, 0]), _np.array([180, 255, 90]))
+    is_door = cv2.bitwise_or(door_color, dark)
+    other_ratio = 1.0 - (float((is_door > 0).sum()) / float(is_door.size))
+    return other_ratio >= _DS.OCCLUDE_MIN_RATIO
+
+
+def _door_state_stable(frame, *, kind: str = "", stage: str = "",
+                       prompt_whitelist: bool = False):
+    """带记忆的**门状态**判定（作者 2026-12-01 拍板的滞回方案）。
+
+    :return: ``(state, box, rule)``；state ∈ {open, closed, unknown}
+    """
+    try:
+        raw_state, box = _door_lock_state(bgr=frame)
+    except Exception:                        # noqa: BLE001
+        raw_state, box = None, None
+    has_eyes = (raw_state == "open")
+    occluded = _door_occluded(box, frame) if box is not None else False
+    state, rule = _door_mem().observe(
+        has_eyes=has_eyes, door_body=(box is not None), occluded=occluded,
+        box=box, kind=kind, stage=stage, prompt_whitelist=prompt_whitelist)
+    return state, box, rule
+
+
 def _door_lock_state(bgr=None, box=None):
     """判断随意门是**睁眼（可交互）**还是**闭眼（未解锁）**，返回 ``(state, box)``。
 
@@ -3174,6 +3239,18 @@ def _door_lock_state(bgr=None, box=None):
         bgr = _frame_grab()
     if bgr is None:
         return None, None
+    # ★ 2026-12-01（作者拍板 A 的正确形态）：**模板法命中眼睛 ⇒ 直接判 open**。
+    #   依据（证据帧 debug/frames/20261201/0001_174815.jpg）：
+    #     模板法能稳定找到门框（眼睛在），但"数白圆块"的几何法会被遮挡打败 ——
+    #     左眼被阮・梅的头压掉一角后只剩一段弧，面积 1272（≥ 新下限 939）但**圆度 0.13** ⇒ 筛掉 ⇒ 只数到 1 只。
+    #   认识：**几何法只是二次验证，不该否决"看见眼睛"这个强证据**（模板匹配本身就是拿眼睛当模板）。
+    _by_eyes = None
+    try:
+        _by_eyes = _find_door_by_eyes(bgr=bgr)
+    except Exception:                        # noqa: BLE001
+        _by_eyes = None
+    if _by_eyes is not None:
+        return "open", _by_eyes
     if box is None:
         try:
             box = _find_door_by_eyes(bgr=bgr)
@@ -3444,10 +3521,16 @@ def _door_has_eyes(box, bgr=None) -> bool:
     hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
     white = cv2.inRange(hsv, (0, 0, 200), (180, 60, 255))
     cnts, _ = cv2.findContours(white, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    eyes = []
+    # ★ 2026-12-01（作者拍板 A）：**面积下限 0.02 → 0.006** + **配对几何**。
+    #   证据帧 debug/frames/20261201/0001_174815.jpg：两只白眼肉眼完整，
+    #   但左眼被阮・梅的头压掉一角（面积 1272 / 156420 = 0.008）⇒ 旧下限直接筛掉 ⇒ 只数到 1 只 ⇒ 误判"无眼"。
+    #   下限放低会放进碎高光，因此必须靠**配对几何**挡假阳性（半径比 / 同高 / 间距 / 在框上 60%）。
+    from sr_od.app.div_uni.m7a_port import door_state as DS
+
+    cand = []
     for c in cnts:
         a = cv2.contourArea(c)
-        if not (0.02 * area <= a <= 0.30 * area):
+        if not (DS.EYE_AREA_MIN_RATIO * area <= a <= 0.30 * area):
             continue
         (cx, cy), r = cv2.minEnclosingCircle(c)
         if r < 0.03 * min(H, W):
@@ -3461,12 +3544,30 @@ def _door_has_eyes(box, bgr=None) -> bool:
         patch = hsv[max(0, oy - ry):min(H, oy + ry), max(0, ox - ry):min(W, ox + ry)]
         if patch.size == 0 or float(patch[:, :, 2].min()) > 110:
             continue
-        eyes.append((ox, oy))
-    if len(eyes) < 2:
+        cand.append((ox, oy, r))
+    if len(cand) < 2:
         return False
-    eyes.sort(key=lambda p: (p[1], p[0]))
-    for i in range(len(eyes) - 1):
-        if abs(eyes[i][1] - eyes[i + 1][1]) <= 0.18 * H:
+    # 配对：任意两球满足 半径比 / 同高 / 间距 / 都在上 60% ⇒ 认作一双眼睛
+    lo_r, hi_r = DS.EYE_RADIUS_RATIO
+    for i in range(len(cand)):
+        for j in range(i + 1, len(cand)):
+            ox1, oy1, r1 = cand[i]
+            ox2, oy2, r2 = cand[j]
+            if r2 == 0 or r1 == 0:
+                continue
+            ratio = r1 / r2
+            if not (lo_r <= ratio <= hi_r):
+                continue
+            if abs(oy1 - oy2) > DS.EYE_Y_DIFF_MAX * H:
+                continue
+            r_avg = (r1 + r2) / 2.0
+            if r_avg <= 0:
+                continue
+            d = ((ox1 - ox2) ** 2 + (oy1 - oy2) ** 2) ** 0.5
+            if not (DS.EYE_SPACING_IN_R[0] * r_avg <= d <= DS.EYE_SPACING_IN_R[1] * r_avg):
+                continue
+            if max(oy1, oy2) > DS.EYE_MAX_Y_RATIO * H:
+                continue
             return True
     return False
 
@@ -8233,10 +8334,14 @@ def _flow_step_once_raw() -> str:
     _area_is_event = (not _area_now) or any(k in _area_now for k in EVENT_AREA_TYPES)
     _has_event_now = _area_is_event and (bool(boxes) or bool(titles))
     try:
-        _door_state, _door_box = _door_lock_state(bgr=frame)
+        # ★ 2026-12-01（作者拍板）：改用**带记忆的滞回判定**（防遮挡/单帧误判）
+        _door_state, _door_box, _door_rule = _door_state_stable(
+            frame, kind=kind, stage=_area_now,
+            prompt_whitelist=bool(_lab and _should_press_f(_lab)))
+        print(f"    flow 门态：state={_door_state} rule={_door_rule}", flush=True)
     except Exception as _e_dl:                        # noqa: BLE001
         log.debug("门锁状态判定失败：%s", _e_dl)
-        _door_state, _door_box = None, None
+        _door_state, _door_box, _door_rule = None, None, "error"
 
     if _door_state == "open" and _door_box:
         _dx1, _dy1 = _door_box[0]
