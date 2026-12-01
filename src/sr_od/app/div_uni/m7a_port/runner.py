@@ -629,6 +629,52 @@ def _native_scale() -> float:
     return 1.0
 
 
+#: ★ 2026-12-01（作者裁定 A）：**唯一参考空间 = 4K 原生**。
+#   · 本机游戏窗口固定 3840×2160，模板/素材也是 4K 原生的 ⇒ 主流程零重采样
+#   · 小分辨率输入**上采样到参考空间**（放大不增信息，但保证坐标语义唯一）
+#   · 所有"几何 → err → 转向"只能吃参考空间坐标，进来前先过 `_ref_assert_cx`
+#   · 便宜的大范围搜索可以用 1/2 粗搜，但**输出的框必须换算回参考空间**
+REF_W = 3840
+REF_H = 2160
+REF_CX = REF_W // 2                  #: 参考空间画面中心 x（= 1920）
+REF_DEAD_RATIO = 0.015               #: 居中死区 = 1.5% 参考宽度（= 57px，约 13px@1920）
+
+#: 关键几何常量一律写成**比例**（乘 REF_W/REF_H 得像素），杜绝"像素魔数"
+EV_X_RATIO = (0.104, 0.896)          #: 事件框中心允许范围（原 1920 空间 200~1720）
+TITLE_X_RATIO = (0.15, 0.85)         #: 标题牌 x 允许范围（原 1920 空间 288~1632）
+TITLE_Y_MAX_RATIO = 0.55             #: 标题牌 y 上限
+DOOR_MIN_W_RATIO = 0.026             #: 门最小宽度（原 1080p 标定 50px / 1920）
+
+
+def _ref_size() -> tuple[int, int]:
+    """参考空间尺寸（4K）。"""
+    return REF_W, REF_H
+
+
+def _to_ref(bgr):
+    """把任意分辨率的帧**换算到参考空间 4K**（同尺寸则原样返回，零拷贝）。"""
+    import cv2
+
+    if bgr is None:
+        return None
+    h, w = bgr.shape[:2]
+    if (w, h) == (REF_W, REF_H):
+        return bgr
+    return cv2.resize(bgr, (REF_W, REF_H), interpolation=cv2.INTER_LINEAR)
+
+
+def _ref_assert_cx(cx: float, tag: str = "几何") -> float:
+    """**断言坐标在参考空间内**（今天踩过：4K 的 cx 当 1920 用，err 虚高一倍）。"""
+    if not (0 <= float(cx) <= REF_W):
+        raise AssertionError(f"{tag} 坐标不在参考空间 4K 内：cx={cx}（应 0~{REF_W}）")
+    return float(cx)
+
+
+def _ref_px_ratio(ratio: float) -> int:
+    """比例 → 参考空间像素。"""
+    return int(round(ratio * REF_W))
+
+
 def _px(frame, v1080: float, default: float = 1.0) -> int:
     """把 **1080p 标定的像素值**换算到**这一帧自己的尺度**。
 
@@ -7853,8 +7899,9 @@ def _wiggle_reacquire(getter, label: str = "event", key: str = ""):
 
 #: 标题牌（事件名字）的有效区域：事件名在画面上半部、水平居中一带。
 #: 右侧 UI 的角色名会被 OCR 当成"白字标题"，必须靠这两条排除（实测 x=1749 那种）。
-TITLE_X_RANGE = (288, 1632)      # 1920 空间：x ∈ [0.15, 0.85]
-TITLE_Y_MAX = 594                # 1080 空间：y ≤ 0.55（事件名不会贴到底部）
+#: ★ 2026-12-01：改为**比例**（乘 REF_W/REF_H），不再写像素
+TITLE_X_RANGE = (int(TITLE_X_RATIO[0] * REF_W), int(TITLE_X_RATIO[1] * REF_W))
+TITLE_Y_MAX = int(TITLE_Y_MAX_RATIO * REF_H)
 
 
 def _pick_title_plate(bgr=None):
@@ -7873,7 +7920,7 @@ def _pick_title_plate(bgr=None):
           if TITLE_X_RANGE[0] <= x <= TITLE_X_RANGE[1] and y <= TITLE_Y_MAX]
     if not ok:
         return None
-    return min(ok, key=lambda t: abs(t[0] - 960))
+    return min(ok, key=lambda t: abs(t[0] - REF_CX))
 
 
 def _pick_event_box(frame, boxes, fp_locked=None):
@@ -8041,8 +8088,9 @@ def _flow_step_once_raw() -> str:
         _dx1, _dy1 = _door_box[0]
         _dx2, _dy2 = _door_box[1]
         _cx_d = int((_dx1 + _dx2) / 2)
-        _err_d = _cx_d - 960
-        _dead_d = int(0.015 * 1920)
+        _ref_assert_cx(_cx_d, "睁眼门")      # ★ 参考空间断言（防 4K/1920 混用）
+        _err_d = _cx_d - REF_CX
+        _dead_d = int(REF_DEAD_RATIO * REF_W)
         _w_d = int(abs(_dx2 - _dx1))
         if abs(_err_d) <= _dead_d:
             _send_key_raw("w", up=False)
@@ -8091,8 +8139,9 @@ def _flow_step_once_raw() -> str:
         raw_cx = cx                                   # ★ 现测值（日志/结论报它）
         _EV_TRK.update(cx, 0.0)
         cx = int(round(_EV_TRK.x if _EV_TRK.x is not None else cx))
-        err = cx - 960
-        dead = int(0.015 * 1920)
+        _ref_assert_cx(cx, "事件框")
+        err = cx - REF_CX
+        dead = int(REF_DEAD_RATIO * REF_W)
         if abs(err) <= dead:
             went = False
             try:
