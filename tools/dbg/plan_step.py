@@ -83,7 +83,14 @@ def plan_once() -> str:
         if R._in_battle_now():
             out.append("拟：战斗中，只观察（等战斗结束）")
             return "｜".join(out)
-        if R._area_needs_engage_first():
+        _engage = R._area_needs_engage_first()
+        if not _engage:
+            try:
+                _rows = R._ocr_frame_norm(frame)
+                _engage = any("等级" in (t or "") for (t, _x, _y) in _rows) or bool(R._see_enemy_fast())
+            except Exception:                      # noqa: BLE001
+                _engage = False
+        if _engage:
             out.append("拟：调 _battle_step()（一轮开怪：走 3s + 按 Z 探 + 平 A 一次）")
             return "｜".join(out)
     except Exception as _e:                            # noqa: BLE001

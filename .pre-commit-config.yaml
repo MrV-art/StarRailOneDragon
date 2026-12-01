@@ -133,6 +133,16 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      # ⑳ 决策分支去重：同一个函数里不许出现两份同一决策（实测害过两次）
+      #    由来：flow 里有两份标题牌兜底、两份 station_select 分支，
+      #    我按作者要求给第一份加闸门、第二份没加 ⇒ 首领区连跑两轮都被抢了开怪。
+      - id: no-dup-branch
+        name: 决策分支去重（同一函数不许两份同一决策）
+        entry: .venv/Scripts/python.exe tools/dbg/single_impl_gate.py
+        language: system
+        pass_filenames: false
+        always_run: true
+
       # ⑮ 唯一实现检查（L10）：同一意图只许一个实现，新增必须给唯一实现加形参
       #    由来：我另写了 _center_on_candidate，符号反了、事件永远转错方向
       - id: single-impl

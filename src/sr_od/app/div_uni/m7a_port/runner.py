@@ -8442,11 +8442,6 @@ def _flow_step_once_raw() -> str:
         #   原来它跟 event_panel 混在一个分支调 _handle_event_ui ⇒ 结果 False 且界面还是 unknown。
         _send_click_norm(0.50, 0.90)
         return f"界面=reward_popup ⇒ 点空白处关闭（现在界面={_screen_kind()}）"
-    if kind == "station_select":
-        # ★ 2026-12-01（作者裁定 A）：选站分支接线（函数早写好了，之前漏接）
-        _ok_s = _handle_station_select()
-        return (f"界面=station_select ⇒ _handle_station_select 结果={_ok_s}，"
-                f"现在界面={_screen_kind()}")
     if kind == "event_panel":
         # ★ 2026-12-01（作者裁定 C）：事件面板 ⇒ 复用既有 _handle_event_ui 收尾（翻页/选择/领奖）。
         _ok = _handle_event_ui(max_pages=12)
@@ -8480,7 +8475,19 @@ def _flow_step_once_raw() -> str:
     try:
         if _in_battle_now():
             return "战斗中 ⇒ 本轮只观察（等战斗结束）"
-        if _area_needs_engage_first() and not boxes:
+        # ★ 2026-12-01（作者裁定 A）：阶段行**读不到**时，用画面特征兜底判"是否战斗区"：
+        #   顶部有 BOSS 名牌（"等级xx"）或 `_see_enemy()` 命中 ⇒ 也算战斗区。
+        #   这样"阶段行刚好读空"不会让开怪分支失效（实测首领区就是这样漏掉的）。
+        _engage_area = _area_needs_engage_first()
+        if not _engage_area:
+            try:
+                _rows_bt = _ocr_frame_norm(frame)
+                _boss_line = any(("等级" in (t or "")) or ("示死祸源" in (t or ""))
+                                 for (t, _x, _y) in _rows_bt)
+                _engage_area = bool(_boss_line or _see_enemy_fast())
+            except Exception:                      # noqa: BLE001
+                _engage_area = False
+        if _engage_area and not boxes:
             _b = _battle_step()
             _k_bt = _stage_key()
             _area_bt = (_k_bt[3] if _k_bt else "") or "?"
@@ -8598,7 +8605,12 @@ def _flow_step_once_raw() -> str:
     #   只有标题牌也读不到，才退到跟踪器预测（再不行才抖动重捕）。
     # ★ 2026-12-01（作者）：**商店等区域不会有事件** —— 只有 事件/奖励/遭遇 三区有。
     #   读不到区域类型时不拦（保持旧行为，防 OCR 抖动误杀）。
-    if not boxes and titles and _door_box is None and _area_is_event:
+    # ★ 2026-12-01（作者裁定 A）：标题牌兜底**必须确认**是事件区。
+    #   `_area_is_event` 在"区域读不到"时是 True（当初为了防 OCR 抖动误杀事件框），
+    #   但那对**兜底动作**是危险的：实测首领区阶段行读空那一刻，标题牌拿世界标签
+    #   （复活装置/造物调试台之类）当目标，抢在战斗分支前面走了一步 W。
+    _area_confirmed_event = bool(_area_now) and any(k in _area_now for k in EVENT_AREA_TYPES)
+    if not boxes and titles and _door_box is None and _area_confirmed_event:
         # ★ 2026-12-01（作者裁定 A）：**门优先于标题牌** —— 只要找到门体（哪怕状态 unknown），
         #   就不用标题牌兜底。实测：门 open 但记忆被 TTL 清空时，标题牌假阳性把镜头转走。
         _tp = _pick_title_plate(frame)
@@ -8623,26 +8635,9 @@ def _flow_step_once_raw() -> str:
 
     if titles or _EV_TRK.x is not None:
         if _EV_TRK.x is None:
-            # 走到这里说明：标题牌读不到、跟踪器也无历史 ⇒ 才允许抖动重捕
-            _tp = _pick_title_plate(frame)
-            if _tp is not None:
-                _cx_t = int(_tp[0])
-                _err_t = _cx_t - REF_CX
-                _dead_t = int(REF_DEAD_RATIO * REF_W)
-                if abs(_err_t) <= _dead_t:
-                    _send_key_raw("w", up=False)
-                    import time as _t4
-                    _t4.sleep(0.5)
-                    _send_key_raw("w", up=True)
-                    _EV_TRK.update(_cx_t, 0.0)
-                    return (f"画框=0 但标题牌 x={_cx_t} 已居中（|err|={abs(_err_t)}≤{_dead_t}）"
-                            f"⇒ 走一步 W 0.5s（src=title）")
-                _dx_t = _dx_for_want(-_err_t)
-                print(f"    flow 转向(标题牌)：dx={_dx_t:+.4f} err={_err_t:+d}", flush=True)
-                _turn_ctx("event_area_enter", _mv.TURN_FINE, _dx_t)
-                _EV_TRK.update(_cx_t, 0.0)
-                return (f"画框=0 ⇒ **用标题牌 x={_cx_t} 当目标**（err={_err_t:+d}px）"
-                        f"⇒ 自适应转向 dx={_dx_t:+.4f}（src=title）")
+            # ★ 2026-12-01（作者要求去重）：这里**不再**做标题牌兜底 ——
+            #   标题牌兜底只保留第一份（带 `_door_box is None` + 确认事件区 两个闸门）。
+            #   本块只负责：无历史位置时的**抖动重捕**（找画框，不碰标题牌）。
             # 作者 2026-11-30 定案：无历史位置时用**抖动重捕**（净回正），
             # 不再"单向转一小步"（那是净偏移，会越转越歪）。
             from sr_od.app.div_uni.m7a_port import event_templates as _et3
