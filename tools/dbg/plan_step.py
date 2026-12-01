@@ -68,6 +68,9 @@ def plan_once() -> str:
             out.append("拟：点「确认」")
         elif kind == "reward_panel":
             out.append("拟：点右上角 X")
+        elif kind in ("world_entrance", "du_home", "login"):
+            # flow 在这些界面走 `ensure_in_run()`（往返循环恢复链）
+            out.append(f"拟：调 ensure_in_run() 回到局内（当前={kind}）")
         elif kind == "unknown":
             out.append("拟：不动作（fail-closed）")
         else:
@@ -85,16 +88,52 @@ def plan_once() -> str:
             return "｜".join(out)
         _engage = R._area_needs_engage_first()
         if not _engage:
+            # 与 flow 同一条记忆兜底（阶段行短暂读空时用"最近一次已知战斗区"）
+            _engage = bool(getattr(R, "_LAST_BATTLE_AREA", False))
+        if not _engage:
             try:
                 _rows = R._ocr_frame_norm(frame)
                 _engage = any("等级" in (t or "") for (t, _x, _y) in _rows) or bool(R._see_enemy_fast())
             except Exception:                      # noqa: BLE001
                 _engage = False
+        # 与 flow 同一条让位判据：本区已判定无敌人 ⇒ 不再开怪，走找门/搜索
+        if _engage:
+            try:
+                _k_bt = R._current_area_key()
+            except Exception:                      # noqa: BLE001
+                _k_bt = ""
+            if _k_bt and _k_bt in R._ENGAGE_NO_TARGET_AREAS:
+                out.append("拟：本区已判定无敌人 ⇒ 走找门/搜索（不再开怪）")
+                return "｜".join(out)
         if _engage:
             out.append("拟：调 _battle_step()（一轮开怪：走 3s + 按 Z 探 + 平 A 一次）")
             return "｜".join(out)
     except Exception as _e:                            # noqa: BLE001
         out.append(f"战斗判定异常 {type(_e).__name__}")
+
+    # 门（只读）—— 与 flow 同一判据：滞回版 `_door_state_stable`（不是单帧 `_door_lock_state`）
+    _stage_now = R._stage_text() or ""
+    try:
+        _d_state, _d_box = R._door_state_stable(frame, stage=_stage_now)
+    except Exception as _e_d:                          # noqa: BLE001
+        _d_state, _d_box = None, None
+        out.append(f"门态判定异常 {type(_e_d).__name__}")
+    # 区域准入：只有 事件/奖励/遭遇 三区的事件框才算事件（与 flow 同一条）
+    _area_now = ""
+    try:
+        _k = R._stage_key()
+        _area_now = (_k[3] if _k else "") or ""
+    except Exception:                                  # noqa: BLE001
+        _area_now = ""
+    _area_ok_event = bool(_area_now) and any(
+        k in _area_now for k in ("事件", "奖励", "遭遇"))
+    try:
+        _n_boxes = len(ET.find_event_boxes(frame) or [])
+    except Exception:                                  # noqa: BLE001
+        _n_boxes = 0
+    if _n_boxes and not _area_ok_event:
+        out.append(f"画框={_n_boxes} 但区域={_area_now!r} 非事件区 ⇒ 不当作事件")
+        _n_boxes = 0
 
     # 门（只读）
     try:

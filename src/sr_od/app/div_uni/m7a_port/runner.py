@@ -2111,6 +2111,57 @@ _ENGAGE_TRIED_AREAS: set = set()
 #: 需要"先打怪后找门"的区域类型（作者：所有怪必打）
 BATTLE_AREA_TYPES = ("首领", "战斗", "精英")
 
+#: 2026-12-01: 最近一次成功解析到的区域是否为战斗类。
+#: 用途：阶段行短暂读空时兜底判「是不是战斗区」——实测普通「战斗」区没有 BOSS 名牌，
+#: 只靠画面特征会漏（见 flow 战斗分支里的注释）。
+_LAST_BATTLE_AREA = False
+
+#: 2026-12-01: **本区已判定无敌人**（首次盲走一轮后仍没见到怪）。
+#: 用途：战斗分支让位给"找门/搜索"逻辑 —— 否则每轮都"探针→不走位"⇒ 空转，永远回不到决策表。
+#: 实测：23:27 连续跑本区敌人其实已打完（23:05 那场），但战斗分支每轮抢在前面。
+def _runtime_state_path():
+    """运行期小状态文件（跨进程共享：让 `plan` 预演能读到单步/连续跑留下的判定）。"""
+    from pathlib import Path
+    return Path(__file__).resolve().parents[5] / "debug" / "runtime_state.json"
+
+
+def _load_no_target_areas() -> set[str]:
+    """从 disk 恢复"本区已判定无敌人"集合（预演是另一进程，必须持久化）。"""
+    import json
+    try:
+        p = _runtime_state_path()
+        if not p.is_file():
+            return set()
+        data = json.loads(p.read_text(encoding="utf-8", errors="replace") or "{}")
+        return set(data.get("engage_no_target_areas") or [])
+    except Exception:                                  # noqa: BLE001
+        return set()
+
+
+def _save_no_target_areas(areas: set[str]) -> None:
+    """把集合写回 disk（失败只记日志，不影响主流程）。"""
+    import json
+    try:
+        p = _runtime_state_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        old = {}
+        if p.is_file():
+            try:
+                old = json.loads(p.read_text(encoding="utf-8", errors="replace") or "{}")
+            except Exception:                          # noqa: BLE001
+                old = {}
+        old["engage_no_target_areas"] = sorted(areas)
+        p.write_text(json.dumps(old, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception as exc:                           # noqa: BLE001
+        log.debug("保存运行期状态失败：%s: %s", type(exc).__name__, exc)
+
+
+#: 2026-12-01: **本区已判定无敌人**（首次盲走一轮后仍没见到怪）。
+#: 用途：战斗分支让位给"找门/搜索"逻辑 —— 否则每轮都"探针→不走位"⇒ 空转，永远回不到决策表。
+#: 实测：23:27 连续跑本区敌人其实已打完（23:05 那场），但战斗分支每轮抢在前面。
+#: **持久化到 debug/runtime_state.json**：`plan` 预演是独立进程，不持久化就永远看不到让位。
+_ENGAGE_NO_TARGET_AREAS: set[str] = _load_no_target_areas()
+
 
 def _area_needs_engage_first() -> bool:
     """当前区域是不是"必须先开怪"的类型。"""
@@ -4644,8 +4695,14 @@ def _in_battle_now() -> bool:
         rows = _ocr_frame_norm()
     except Exception:                                  # noqa: BLE001
         return False
-    txt = "|".join(t for (t, _x, _y) in rows)
-    return any(k in txt for k in ("自动战斗", "终结技", "战技点", "回合"))
+    # 2026-12-01（作者裁定）：**只认「战技点」，且只认屏幕下方那条战斗 HUD**。
+    #   理由（实测两条）：
+    #     ① 「自动战斗」词不好（作者语）；「终结技」「回合」会出现在祝福/方程描述里
+    #        （选祝福页写着"持续3回合" ⇒ 误判成战斗中）；
+    #     ② 只去掉词还不够：祝福卡描述里就写着"回复1点战技点"（实测 rx=0.479 ry=0.580），
+    #        照样误判。战斗里的「战技点」固定在**屏幕下沿** HUD，所以限定 ry ≥ 0.75。
+    txt_bottom = "|".join(t for (t, _x, _y) in rows if (_y or 0.0) >= 0.75)
+    return "战技点" in txt_bottom
 
 
 def _battle_step(max_walk: float = 3.0) -> str:
@@ -4672,25 +4729,48 @@ def _battle_step(max_walk: float = 3.0) -> str:
     if _in_battle_now():
         return "已在战斗中（本轮不动作）"
 
+    # ★ 2026-12-01（作者裁定）：**首次进本战斗区允许盲走一轮**。
+    #   作者原话：「刚刚进入战斗类区域确实需要盲走一段来找怪」——
+    #   刚进区时怪本来就在视野外，若一上来就"先探再走"必然探不到 ⇒ 永远不走 ⇒ 卡死（实测第 1 步就是这样）。
+    #   规则（作者定：盲走**只一轮**，3 秒足够走一段距离）：
+    #     · 本区**首次**进来 ⇒ 直接盲走一轮（3s），不要求先看到怪
+    #     · 本区已经尝试过开怪 ⇒ 先探再走（没探到就不走，避免清完还到处乱走）
+    #     · 门态 open（已清完）⇒ 一步都不走
+    try:
+        _area_key_now = _current_area_key()
+    except Exception:                            # noqa: BLE001
+        _area_key_now = ""
+    _first_entry = bool(_area_key_now) and (_area_key_now not in _ENGAGE_TRIED_AREAS)
+    _door_now, _ = _door_lock_state(bgr=_frame_grab())
+    if _door_now == "open":
+        return "门已睁眼（本区已清完）⇒ 不走位找怪，交给走门分支"
+    _ENGAGE_TRIED_AREAS.add(_area_key_now)
+
     key0 = _stage_key()
     saw = False
-    # ★ 2026-12-01（作者裁定 C·B 部分）：**先探再走**。
-    #   实测：BOSS 清完后 `_battle_step()` 仍然盲走 3 秒，才发现"无目标"。
-    #   现在先看一眼：名牌命中 / `_see_enemy()` / Z 探针任一命中才走位；
-    #   都没有 ⇒ 直接返回"无目标"，不走、不按攻击（省 3 秒且不会走偏）。
-    try:
-        _pre_seen = bool(_see_enemy_fast() or _see_enemy())
+    # ★ 2026-12-01（作者裁定 A）：**首次进区跳过探针**，直接盲走一轮。
+    #   上一版这里是"无条件先探再走"，把 4684 的"首次盲走"彻底废掉了：
+    #   刚进战斗区怪在视野外 ⇒ 探针必然失败 ⇒ 直接 return ⇒ 永远不走（实测 23:01 就是这样）。
+    #   正确形态：
+    #     ① 门 open        ⇒ 不走（交给走门分支，前面已判）
+    #     ② 本区首次进来    ⇒ **跳过探针，直接盲走一轮 3 秒**
+    #     ③ 走完仍无敌人    ⇒ 返回「首次盲走已完成，仍无敌人」，后续交给找门/搜索逻辑
+    #     ④ 本区已试过开怪  ⇒ **先探再走**（探不到就不走，避免清完还到处乱走）
+    if not _first_entry:
+        try:
+            _pre_seen = bool(_see_enemy_fast() or _see_enemy())
+            if not _pre_seen:
+                _pre_seen = bool(_probe_enemy_by_z())
+        except Exception:                              # noqa: BLE001
+            _pre_seen = False
         if not _pre_seen:
-            _pre_seen = bool(_probe_enemy_by_z())
-    except Exception:                                  # noqa: BLE001
-        _pre_seen = False
-    if not _pre_seen:
-        return "开局探针：名牌/Z 都没有 ⇒ 视野内无敌人，本轮不走位"
+            return "一轮探针：名牌/Z 都没有 ⇒ 视野内无敌人，本轮不走位"
     try:
         auto.press_key_down("w")
         t0 = time.monotonic()
         _z_next = t0 + 1.2
         while time.monotonic() - t0 < max_walk:
+            # 首次进区：即使暂时没看到怪也走满一轮（作者：刚进区怪在视野外，必须盲走一段）
             if _see_enemy_fast():
                 saw = True
                 break
@@ -4716,7 +4796,14 @@ def _battle_step(max_walk: float = 3.0) -> str:
         if _probe_enemy_by_z():
             saw = True
         else:
-            return "一轮走位后仍无敌人名牌 / Z 也无反应 ⇒ 无目标（不空按攻击）"
+            if _first_entry:
+                # 作者裁定：首次盲走一轮仍无敌人 ⇒ **本区不再开怪**，交给找门/搜索逻辑
+                # （搜索用尽仍无门且门未睁眼 ⇒ 决策表报 BLOCKED_NO_DOOR_AFTER_SEARCH）。
+                _ENGAGE_NO_TARGET_AREAS.add(_area_key_now)
+                _save_no_target_areas(_ENGAGE_NO_TARGET_AREAS)
+                return (f"首次进本区：已盲走一轮（{max_walk:.1f}s）仍未见到敌人 ⇒ "
+                        "判定本区无敌人，后续交给找门/搜索逻辑（不再开怪）")
+            return "一轮探针后仍无敌人名牌 / Z 也无反应 ⇒ 无目标（不走位、不空按攻击）"
 
     if not _check_attack_enabled():
         return "确认有敌人，但 ATTACK_ENABLED=False ⇒ 跳过平A"
@@ -5536,7 +5623,13 @@ def _choice_page_title() -> str:
 
     from sr_od.app.div_uni.m7a_port import choice as CH
 
-    for crop in ((0.28, 0.05, 0.44, 0.09), (0.28, 0.45, 0.44, 0.09)):
+    # ★ 2026-12-01 实机修：**战后"选择祝福"页标题在左上角**（实测 rx=0.079 ry=0.073，
+    #   和「差分宇宙」logo 同一行），居中那两个 crop 完全读不到 ⇒ `_choice_page_title()`
+    #   返回空串 ⇒ `_handle_choice_page()` 第一行就 return False（选卡一步都没做）。
+    #   现在把左上角也纳入候选区域（先试左上，再试居中）。
+    for crop in ((0.02, 0.05, 0.16, 0.10),
+                 (0.28, 0.05, 0.44, 0.09),
+                 (0.28, 0.45, 0.44, 0.09)):
         try:
             txt = auto.get_single_line_text(crop=crop, max_retries=1) or ""
         except Exception:                    # noqa: BLE001
@@ -8522,6 +8615,25 @@ def _flow_step_once_raw() -> str:
         log.debug("门锁状态判定失败：%s", _e_dl)
         _door_state, _door_box, _door_rule = None, None, "error"
 
+    # ★ 2026-12-01（作者裁定 A）：**一次算好"过滤后的画框数"**，战斗分支与决策表共用，
+    #   避免同一概念在两个分支里取不同口径（实测被 1 个假候选挡住开怪）。
+    # ★ 2026-12-01（作者裁定 A · 修正）：**区域准入要算在战斗分支之前**。
+    #   实测 23:34：战斗区里 `find_event_boxes` 返回 1 个均值(34,34,34) 的暗框，
+    #   于是"有事件"成立 ⇒ 战斗分支被 `not _ev_boxes_ok` 挡掉 ⇒ 落到"小步搜索"，永不找怪。
+    #   正确语义：非 事件/奖励/遭遇 区**一律把画框当 0**（作者早已定过这条规则）。
+    _area_now_bt = ""
+    try:
+        _kk = _stage_key()
+        _area_now_bt = (_kk[3] if _kk else "") or ""
+    except Exception:                              # noqa: BLE001
+        _area_now_bt = ""
+    _area_ok_event_bt = bool(_area_now_bt) and any(
+        k in _area_now_bt for k in EVENT_AREA_TYPES) or (not _area_now_bt)
+    try:
+        _ev_boxes_ok = len(_ET.find_event_boxes(frame) or []) if _area_ok_event_bt else 0
+    except Exception:                              # noqa: BLE001
+        _ev_boxes_ok = len(boxes or []) if _area_ok_event_bt else 0
+
     # ★★ 2026-12-01（作者裁定 B）：**战斗区优先开怪**（`_area_needs_engage_first` 的
     #   顺序守卫 `_order_guard_blocks_walk()` 本来就是这个意思，但 flow 之前没调它）。
     #   战斗中 ⇒ 只报告；未进战 ⇒ 走一轮 `_battle_step()`。
@@ -8532,6 +8644,20 @@ def _flow_step_once_raw() -> str:
         #   顶部有 BOSS 名牌（"等级xx"）或 `_see_enemy()` 命中 ⇒ 也算战斗区。
         #   这样"阶段行刚好读空"不会让开怪分支失效（实测首领区就是这样漏掉的）。
         _engage_area = _area_needs_engage_first()
+        # 记忆「最近一次解析到的区域类型」：阶段行**短暂读空**时用它兜底。
+        # 实测 22:53 那一步就是这样漏掉战斗分支的：`_area_needs_engage_first()` 因
+        # `_stage_key()` 读到 None 返回 False，而画面特征兜底只认 BOSS 名牌
+        # （普通「战斗」区没有"等级xx"字样）=> 落到"小步搜索"，本该开怪。
+        global _LAST_BATTLE_AREA
+        try:
+            _area_key_bt = _current_area_key()
+        except Exception:                      # noqa: BLE001
+            _area_key_bt = ""
+        _k_area_now = _stage_key()
+        if _k_area_now is not None:
+            _LAST_BATTLE_AREA = any(t in (_k_area_now[3] or "") for t in BATTLE_AREA_TYPES)
+        if not _engage_area:
+            _engage_area = bool(_LAST_BATTLE_AREA)
         if not _engage_area:
             try:
                 _rows_bt = _ocr_frame_norm(frame)
@@ -8543,7 +8669,13 @@ def _flow_step_once_raw() -> str:
         # ★ 2026-12-01（作者裁定 C·A 部分）：**门已睁眼 ⇒ 本区已清完**，跳过开怪。
         #   实测：BOSS 打死后门 open，战斗分支仍调 `_battle_step()` ⇒ 白走 3 秒找不存在的怪。
         # 门态已在上面统一算过（全 flow 只算一次），这里直接复用
-        if _engage_area and not boxes and _door_state != "open":
+        # 2026-12-01（作者裁定 A）：**口径必须统一** —— 战斗分支看"过滤后的画框数"，
+        # 与决策表同一口径。原来这里用原始候选 `boxes`，1 个假候选就把开怪整个挡掉
+        # （实测 22:55：乙行画框=1、决策表事件=0，flow 落到"小步搜索"，与预演不一致）。
+        # 本区已判定"无敌人" ⇒ 战斗分支**让位**，落到决策表去找门/搜索（作者裁定）。
+        if _engage_area and _area_key_bt in _ENGAGE_NO_TARGET_AREAS:
+            _engage_area = False
+        if _engage_area and not _ev_boxes_ok and _door_state != "open":
             _b = _battle_step()
             _k_bt = _stage_key()
             _area_bt = (_k_bt[3] if _k_bt else "") or "?"
@@ -8586,6 +8718,14 @@ def _flow_step_once_raw() -> str:
         #   单步调试下这里只**报告状态并交棒**，由正式流程去跑那条既有实现。
         return ("**闭眼门 + 无事件** ⇒ 该做的做完了但门没开（异常态）；"
                 "交给既有 `_search_two_rounds()`（扫 2 圈→重置 1 次→仍无则 BLOCKED）；本轮不动作")
+
+    # ★ 2026-12-01（作者裁定 A）：**战斗/首领/商店/休整区不会有事件**。
+    #   实测：战斗区里冒出一个均值(34,34,34)的暗框被当事件，err=-1501px 把镜头猛拽过去。
+    #   作者早已定过「只有 事件/奖励/遭遇 三区有事件」，但决策表没查这条 —— 现在补上。
+    if boxes and not _ev_boxes_ok:
+        log.info("画框 %d 个但区域=%r 不是事件区 ⇒ 不当作事件（防暗色假框）",
+                 len(boxes), _area_now)
+        boxes = []
 
     # in_run：事件优先（**画框丢失时用卡尔曼预测位置**，作者 2026-11-30 要求）
     # ★ 2026-11-30（作者裁定 A）：**先按合理性闸门过滤**，再进分支。
@@ -8726,4 +8866,7 @@ def _flow_step_once_raw() -> str:
         _SEARCH_COUNT[_search_key] = _n + 1
         _turn_ctx("event_area_enter", _mv.TURN_FINE, _SEARCH_DX)
         return f"事件=0 门=0 ⇒ 小步搜索第 {_n + 1}/4 步（dx={_SEARCH_DX:+.4f}）"
-    return "事件=0 门=0 ⇒ 搜索 4 步仍无目标，停下等人工（本区不再转向）"
+    # 2026-12-01（作者要求）：搜索预算用完仍没找到门/事件 => 明确报错，不许静默等人工。
+    # 作者原话：「如果搜索结束后没有看到门睁眼，那就报错吧」。
+    return (f"**报错 BLOCKED_NO_DOOR_AFTER_SEARCH**：本区（{_search_key}）"
+            f"搜索 {_n} 步后仍无门/事件、门也未睁眼 ⇒ 需要人工介入（状态={_door_state!r}）")
