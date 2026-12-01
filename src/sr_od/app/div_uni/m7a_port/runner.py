@@ -8075,8 +8075,13 @@ def _flow_step_once_raw() -> str:
         _ok = _press_f_series(None, label_hint=_lab)
         return (f"F 提示={_lab!r}（白名单内）⇒ **按 F** 结果={_ok}"
                 f"（标题牌={len(titles)}）")
+    # ★ 2026-12-01（作者裁定 A）：**非白名单提示不再中止本步**。
+    #   实测：靠近随意门时 OCR 会把画面里的装饰点读成 '••••'（F 其实还没出现），
+    #   旧逻辑"非空即 return" ⇒ 这一步既不按 F 也不靠近，白跑一步。
+    #   作者说明：像「造物调试台」这类本来就不需要互动 ⇒ 走过去即可，不必停。
+    _lab_note = ""
     if _lab:
-        return (f"F 提示={_lab!r} **不在白名单**{F_PRESS_WHITELIST} ⇒ 不按，保持观察")
+        _lab_note = f"F 提示={_lab!r} 不在白名单（不按，继续接近）"
 
     # ★★ 2026-12-01（作者裁定 A）：**区域决策表** —— 一步只做一个动作，自上而下命中即执行
     #   1) 睁眼门            ⇒ 走向门
@@ -8113,11 +8118,13 @@ def _flow_step_once_raw() -> str:
             import time as _t6
             _t6.sleep(0.5)
             _send_key_raw("w", up=True)
-            return f"**睁眼门**已居中 cx={_cx_d} 宽={_w_d} ⇒ 走一步 W 0.5s（走向门）"
+            return (f"**睁眼门**已居中 cx={_cx_d} 宽={_w_d} ⇒ 走一步 W 0.5s（走向门）"
+                    + (f"｜{_lab_note}" if _lab_note else ""))
         _dx_d = _dx_for_want(-_err_d)
         _turn_ctx("door_in_view_center", _mv.TURN_FINE, _dx_d)
         return (f"**睁眼门** cx={_cx_d} 宽={_w_d} err={_err_d:+d}px "
-                f"⇒ 自适应转向 dx={_dx_d:+.4f}（走向门）")
+                f"⇒ 自适应转向 dx={_dx_d:+.4f}（走向门）"
+                + (f"｜{_lab_note}" if _lab_note else ""))
 
     if _door_state == "closed" and not _has_event_now:
         # ★ 2026-12-01（作者裁定 A）：**不新增重置实现**。
