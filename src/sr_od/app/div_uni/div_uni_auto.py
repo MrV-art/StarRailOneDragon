@@ -333,7 +333,7 @@ def _scan_side_of_door(img, door, side, inner_px=150, half=1500):
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     S = hsv[:, :, 1]
     H, W = gray.shape[:2]
-    dcx, dcy, dw, dh = int(door['cx']), int(door['cy']), int(door['w']), int(door.get('h') or door['w'] * 2)
+    dcx, dcy, _dw, dh = int(door['cx']), int(door['cy']), int(door['w']), int(door.get('h') or door['w'] * 2)
     # ★ 内侧边距用**固定像素**（门宽会因光晕而飘：素材 234 / 实时 285 ✗ 比例边距会推偏 ROI）
     if side == 'L':
         x1, x2 = dcx - half, dcx - inner_px
@@ -2002,7 +2002,7 @@ def find_door_by_eyes(img=None):
             if ey > hh * 0.72:                                 # 眼睛在上半部
                 continue
             # ② 周围要有亮白环（眼白）
-            r_in = int(er * 1.15); r_out = int(er * 2.1)
+            _r_in = int(er * 1.15); r_out = int(er * 2.1)
             y0 = max(0, int(ey) - r_out); y1 = min(hh, int(ey) + r_out)
             x0 = max(0, int(ex) - r_out); x1 = min(ww, int(ex) + r_out)
             patch = roi[y0:y1, x0:x1]
@@ -2753,7 +2753,7 @@ def door_eyes_open(d, img=None):
         if img is None:
             img = screenshot()
         H, W = img.shape[:2]
-        sx, sy = W / 960.0, H / 540.0
+        _sx, _sy = W / 960.0, H / 540.0
         x0 = int((d['cx'] - d['w'] / 2) / (W / 960.0))
         x1 = int((d['cx'] + d['w'] / 2) / (W / 960.0))
         y0 = int((d['cy'] - d['h'] / 2) / (H / 540.0))
@@ -4814,7 +4814,7 @@ DEG60_PX = int(60 * PX_PER_DEG)
 def _v3_turn(delta_px):
     """一次性转固定角度（分块发，避免单次过大被游戏吞掉）。"""
     left = int(delta_px)
-    step = 600 if left > 0 else -600
+    _step = 600 if left > 0 else -600
     while abs(left) > 0:
         n = int(max(-600, min(600, left)))
         try:
@@ -4906,7 +4906,7 @@ def _v4_pano_scan_door(step_px=600, steps=12):
     cum_px     = 扫完一圈后累计转过的像素（用来"转回去"）。
     """
     cum = 0
-    best = None
+    _best = None
     for i in range(steps):
         check_pause('全景找门')
         beat('全景找门')
@@ -5732,7 +5732,7 @@ def walk_steer_to_door(hud0=None, max_seconds=75, tol=70):
             continue
 
         off = d['cx'] - 1920
-        w_now = int(d.get('w', 0))
+        _w_now = int(d.get('w', 0))
         # ★ 2026-11-15：偏得多（>350）先**站定转过去**，别边走边偏（会走歪）
         if abs(off) > 300:
             mx = int(max(-300, min(300, off / max(0.6, g))))   # 限幅 ±300，避免一次转过丢门
