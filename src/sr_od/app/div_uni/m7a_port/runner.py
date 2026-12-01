@@ -6867,6 +6867,7 @@ _NEXT_ACTION = {
     "world_entrance": "按 F 进差分宇宙",
     "kicked": "被顶下线：点「确认」→ 登录页 → 点击进入 → 重置回局内",
     "supply_popup": "点「点击领取今日补给」领奖 → 继续进入流程",
+    "item_desc": "点右上角 X 关闭道具说明框",
     "login": "点「点击进入」进游戏",
     "reward_popup": "点空白处关闭奖励弹窗",
     "event_panel": "事件界面：读正文/选选项（选择逻辑待实现）",
@@ -6944,6 +6945,13 @@ def _screen_kind(bgr=None) -> str:
     if "列车补给" in _JOIN and ("点击领取" in _JOIN or "补给" in _JOIN):
         _rec_kind("supply_popup", bgr, _rows)
         return "supply_popup"
+
+    # ★ 2026-12-01（作者裁定 A）：**道具说明框**（点错时会弹出来）。
+    #   实测文案：「星琼 / 如同流星般划过夜空… / 稀有货币 / 当前持有：690」
+    #   判据：有「稀有货币」+「当前持有」⇒ 说明框；动作是点右上角 X 关掉。
+    if ("稀有货币" in _JOIN or "当前持有" in _JOIN) and ("星琼" in _JOIN or "材料" in _JOIN or "消耗品" in _JOIN):
+        _rec_kind("item_desc", bgr, _rows)
+        return "item_desc"
 
     #   作者要求：**不能只认「点击进入」**，要认整个界面（多锚点 + 几何）。
     #   判据（至少命中两条）：
@@ -7243,10 +7251,19 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
 
                 last_action = _t.monotonic()
 
-        elif kind == "supply_popup":
-            # 列车补给：点中央领取（领取后弹窗消失，进入主界面流程）
+        elif kind == "item_desc":
+            # 道具说明框：点右上角 X 关闭（实测 X 在 (0.76, 0.29)）
             if _act_allowed():
-                _send_click_norm(0.50, 0.50)
+                _send_click_norm(0.76, 0.29)
+                acts["leave"] += 1
+                expect_until = _t.monotonic() + ESC_IN_TRANSITION_GRACE * 3
+                last_action = _t.monotonic()
+
+        elif kind == "supply_popup":
+            # 列车补给：**点下方**领取（作者 2026-12-01 纠正）
+            #   ⚠️ 别点屏幕中央：补给弹窗中央是「星琼」图标，点了会弹出道具说明框（实测踩过）。
+            if _act_allowed():
+                _send_click_norm(0.50, 0.88)
                 acts["leave"] += 1
                 expect_until = _t.monotonic() + ESC_IN_TRANSITION_GRACE * 3
                 last_action = _t.monotonic()
