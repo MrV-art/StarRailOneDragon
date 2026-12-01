@@ -8100,22 +8100,17 @@ def flow_step_once() -> str:
     #   目录 debug/flow_frames/<session>/NNNN_<ts>.jpg + index.jsonl（一帧一条，含结论）
     _frame_path = ""
     try:
-        import json as _json
-        from pathlib import Path as _Path
-        import cv2 as _cv2
-        _root = _Path(__file__).resolve().parents[5] / "debug" / "flow_frames" / time.strftime("%Y%m%d")
-        _root.mkdir(parents=True, exist_ok=True)
         _frm = _frame_grab()
         if _frm is not None:
-            _frame_path = str(_root / f"{_FLOW_SEQ:04d}_{time.strftime('%H%M%S')}.jpg")
-            _ok, _buf = _cv2.imencode(".jpg", _frm, [int(_cv2.IMWRITE_JPEG_QUALITY), 85])
-            if _ok:
-                _buf.tofile(_frame_path)
-            with open(_root / "index.jsonl", "a", encoding="utf-8") as _fp:
-                _fp.write(_json.dumps({"seq": _FLOW_SEQ, "t": stamp, "frame": _frame_path},
-                                      ensure_ascii=False) + "\n")
+            # ★ 2026-12-01（作者定 A）：改用 evidence 模块 —— 4K 环形 1 万帧 + JSONL 判据永久
+            from sr_od.app.div_uni.m7a_port import evidence as _ev
+            _rec = _ev.record(_frm, kind="flow", action="", result="",
+                              extra={"flowSeq": _FLOW_SEQ, "stamp": stamp})
+            _frame_path = str(_ev.FRAMES / _rec["day"] / _rec["frame"]) if _rec["frame"] else ""
+            _EVIDENCE_REC = _rec
     except Exception as _e:                          # noqa: BLE001
         _frame_path = ""
+        _EVIDENCE_REC = None
     try:
         body = _flow_step_once_raw()
     except Exception as exc:                        # noqa: BLE001
@@ -8124,6 +8119,13 @@ def flow_step_once() -> str:
     if _frame_path:
         out += f"  [帧 {_frame_path.split(chr(92))[-1]}]"
     log.info("%s", out)
+    # ★ 2026-12-01（作者定 A）：把**结论**补进同一天 JSONL（一帧一条 → 一条完整记录）
+    try:
+        if _EVIDENCE_REC is not None:
+            from sr_od.app.div_uni.m7a_port import evidence as _ev
+            _ev.annotate(_EVIDENCE_REC, result=body)
+    except Exception:                                # noqa: BLE001
+        pass
     return out
 
 

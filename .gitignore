@@ -61,3 +61,8 @@ custom/selfheal/reports/
 
 # 2026-11-22 调试产物（探针画框图等，勿进库）
 debug/
+# 调试存证（4K 帧 + JSONL，体积大，不进仓库）
+debug/frames/
+debug/flow_frames/
+debug/shots/
+debug/steps/
