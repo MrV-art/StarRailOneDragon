@@ -8304,6 +8304,11 @@ def _flow_step_once_raw() -> str:
         #   原来它跟 event_panel 混在一个分支调 _handle_event_ui ⇒ 结果 False 且界面还是 unknown。
         _send_click_norm(0.50, 0.90)
         return f"界面=reward_popup ⇒ 点空白处关闭（现在界面={_screen_kind()}）"
+    if kind == "station_select":
+        # ★ 2026-12-01（作者裁定 A）：选站分支接线（函数早写好了，之前漏接）
+        _ok_s = _handle_station_select()
+        return (f"界面=station_select ⇒ _handle_station_select 结果={_ok_s}，"
+                f"现在界面={_screen_kind()}")
     if kind == "event_panel":
         # ★ 2026-12-01（作者裁定 C）：事件面板 ⇒ 复用既有 _handle_event_ui 收尾（翻页/选择/领奖）。
         _ok = _handle_event_ui(max_pages=12)

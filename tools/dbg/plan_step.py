@@ -54,6 +54,14 @@ def plan_once() -> str:
             out.append("拟：调 _handle_event_ui 收尾（翻页/选择/领奖）")
         elif kind == "choice_page":
             out.append("拟：调 _handle_choice_page（黄标=图鉴未收集优先 → 选卡 → OCR 找确认）")
+        elif kind == "station_select":
+            out.append("拟：调 _handle_station_select（首领/休整必选 → 按定稿优先级选站 → OCR 找确定）")
+        elif kind == "supply_popup":
+            out.append("拟：点下方 (0.50,0.88) 领补给")
+        elif kind == "item_desc":
+            out.append("拟：点右上角 X 关闭道具说明")
+        elif kind == "kicked":
+            out.append("拟：点「确认」（被顶下线）")
         elif kind == "pause":
             out.append("拟：点「暂离」")
         elif kind == "du_confirm":
