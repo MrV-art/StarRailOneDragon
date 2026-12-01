@@ -6866,6 +6866,7 @@ _NEXT_ACTION = {
     "phone_menu": "ESC 一次关掉手机菜单",
     "world_entrance": "按 F 进差分宇宙",
     "kicked": "被顶下线：点「确认」→ 登录页 → 点击进入 → 重置回局内",
+    "supply_popup": "点「点击领取今日补给」领奖 → 继续进入流程",
     "login": "点「点击进入」进游戏",
     "reward_popup": "点空白处关闭奖励弹窗",
     "event_panel": "事件界面：读正文/选选项（选择逻辑待实现）",
@@ -6936,6 +6937,13 @@ def _screen_kind(bgr=None) -> str:
     if "获得物品" in _JOIN and ("点击空白处关闭" in _JOIN or "点击空白" in _JOIN):
         _rec_kind("reward_popup", bgr, _rows)
         return "reward_popup"
+
+    # ★ 2026-12-01（作者裁定 A）：**列车补给弹窗**（每次进游戏弹一次）。
+    #   实测文案：「列车补给 / 剩余：9 天 / 点击领取今日补给 / UID:…」
+    #   它没有差分宇宙标题、没有阶段行，判在 login 之前（login 页不含「列车补给」）。
+    if "列车补给" in _JOIN and ("点击领取" in _JOIN or "补给" in _JOIN):
+        _rec_kind("supply_popup", bgr, _rows)
+        return "supply_popup"
 
     #   作者要求：**不能只认「点击进入」**，要认整个界面（多锚点 + 几何）。
     #   判据（至少命中两条）：
@@ -7233,6 +7241,14 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
 
                     log.warning("重置：被顶下线弹窗没点到「确认」")
 
+                last_action = _t.monotonic()
+
+        elif kind == "supply_popup":
+            # 列车补给：点中央领取（领取后弹窗消失，进入主界面流程）
+            if _act_allowed():
+                _send_click_norm(0.50, 0.50)
+                acts["leave"] += 1
+                expect_until = _t.monotonic() + ESC_IN_TRANSITION_GRACE * 3
                 last_action = _t.monotonic()
 
         elif kind == "login":

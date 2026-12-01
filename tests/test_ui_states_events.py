@@ -23,6 +23,7 @@ FIX = ROOT / "tests" / "fixtures" / "ui"
 
 #: (文件名, 期望状态)
 CASES = [
+    ("supply_popup__列车补给.png", "supply_popup"),
     ("login__开始游戏.png", "login"),
     ("kicked__顶号弹窗.png", "kicked"),
     ("event_panel__正文页.png", "event_panel"),
