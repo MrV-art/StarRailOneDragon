@@ -4674,6 +4674,18 @@ def _battle_step(max_walk: float = 3.0) -> str:
 
     key0 = _stage_key()
     saw = False
+    # ★ 2026-12-01（作者裁定 C·B 部分）：**先探再走**。
+    #   实测：BOSS 清完后 `_battle_step()` 仍然盲走 3 秒，才发现"无目标"。
+    #   现在先看一眼：名牌命中 / `_see_enemy()` / Z 探针任一命中才走位；
+    #   都没有 ⇒ 直接返回"无目标"，不走、不按攻击（省 3 秒且不会走偏）。
+    try:
+        _pre_seen = bool(_see_enemy_fast() or _see_enemy())
+        if not _pre_seen:
+            _pre_seen = bool(_probe_enemy_by_z())
+    except Exception:                                  # noqa: BLE001
+        _pre_seen = False
+    if not _pre_seen:
+        return "开局探针：名牌/Z 都没有 ⇒ 视野内无敌人，本轮不走位"
     try:
         auto.press_key_down("w")
         t0 = time.monotonic()
@@ -8469,38 +8481,6 @@ def _flow_step_once_raw() -> str:
     if _lab:
         _lab_note = f"F 提示={_lab!r} 不在白名单（不按，继续接近）"
 
-    # ★★ 2026-12-01（作者裁定 B）：**战斗区优先开怪**（`_area_needs_engage_first` 的
-    #   顺序守卫 `_order_guard_blocks_walk()` 本来就是这个意思，但 flow 之前没调它）。
-    #   战斗中 ⇒ 只报告；未进战 ⇒ 走一轮 `_battle_step()`。
-    try:
-        if _in_battle_now():
-            return "战斗中 ⇒ 本轮只观察（等战斗结束）"
-        # ★ 2026-12-01（作者裁定 A）：阶段行**读不到**时，用画面特征兜底判"是否战斗区"：
-        #   顶部有 BOSS 名牌（"等级xx"）或 `_see_enemy()` 命中 ⇒ 也算战斗区。
-        #   这样"阶段行刚好读空"不会让开怪分支失效（实测首领区就是这样漏掉的）。
-        _engage_area = _area_needs_engage_first()
-        if not _engage_area:
-            try:
-                _rows_bt = _ocr_frame_norm(frame)
-                _boss_line = any(("等级" in (t or "")) or ("示死祸源" in (t or ""))
-                                 for (t, _x, _y) in _rows_bt)
-                _engage_area = bool(_boss_line or _see_enemy_fast())
-            except Exception:                      # noqa: BLE001
-                _engage_area = False
-        if _engage_area and not boxes:
-            _b = _battle_step()
-            _k_bt = _stage_key()
-            _area_bt = (_k_bt[3] if _k_bt else "") or "?"
-            return f"战斗区（{_area_bt}）⇒ {_b}"
-    except Exception as _e_bt:                          # noqa: BLE001
-        log.warning("战斗分支异常：%s: %s", type(_e_bt).__name__, _e_bt)
-
-    # ★★ 2026-12-01（作者裁定 A）：**区域决策表** —— 一步只做一个动作，自上而下命中即执行
-    #   1) 睁眼门            ⇒ 走向门
-    #   2) 闭眼门 + 有事件    ⇒ 走向事件（落到下面的既有事件分支）
-    #   3) 闭眼门 + 无事件    ⇒ 重置位置（**每区只 1 次**，作者定案）
-    #   4) 没有门 + 有事件    ⇒ 走向事件（落到既有事件分支）
-    #   5) 没有门 + 无事件    ⇒ 小步搜索（≤4 步，见文件末尾兜底）
     # 区域准入（作者 2026-12-01）：只有 事件/奖励/遭遇 区域才把画框/标题牌当"有未完成事件"；
     # 读不到区域类型时**不拦**（保持旧行为），免得因为 OCR 抖动反而漏掉真事件。
     _area_now = ""
@@ -8520,6 +8500,46 @@ def _flow_step_once_raw() -> str:
     except Exception as _e_dl:                        # noqa: BLE001
         log.debug("门锁状态判定失败：%s", _e_dl)
         _door_state, _door_box, _door_rule = None, None, "error"
+
+    # ★★ 2026-12-01（作者裁定 B）：**战斗区优先开怪**（`_area_needs_engage_first` 的
+    #   顺序守卫 `_order_guard_blocks_walk()` 本来就是这个意思，但 flow 之前没调它）。
+    #   战斗中 ⇒ 只报告；未进战 ⇒ 走一轮 `_battle_step()`。
+    try:
+        if _in_battle_now():
+            return "战斗中 ⇒ 本轮只观察（等战斗结束）"
+        # ★ 2026-12-01（作者裁定 A）：阶段行**读不到**时，用画面特征兜底判"是否战斗区"：
+        #   顶部有 BOSS 名牌（"等级xx"）或 `_see_enemy()` 命中 ⇒ 也算战斗区。
+        #   这样"阶段行刚好读空"不会让开怪分支失效（实测首领区就是这样漏掉的）。
+        _engage_area = _area_needs_engage_first()
+        if not _engage_area:
+            try:
+                _rows_bt = _ocr_frame_norm(frame)
+                _boss_line = any(("等级" in (t or "")) or ("示死祸源" in (t or ""))
+                                 for (t, _x, _y) in _rows_bt)
+                _engage_area = bool(_boss_line or _see_enemy_fast())
+            except Exception:                      # noqa: BLE001
+                _engage_area = False
+        # ★ 2026-12-01（作者裁定 C·A 部分）：**门已睁眼 ⇒ 本区已清完**，跳过开怪。
+        #   实测：BOSS 打死后门 open，战斗分支仍调 `_battle_step()` ⇒ 白走 3 秒找不存在的怪。
+        if _engage_area and not boxes:
+            # 门态已在上面统一算过（全 flow 只算一次），这里直接复用
+            if _door_state == "open":
+                _engage_area = False
+                print("    战斗分支：门已睁眼 ⇒ 判定本区已清完，跳过开怪", flush=True)
+        if _engage_area and not boxes:
+            _b = _battle_step()
+            _k_bt = _stage_key()
+            _area_bt = (_k_bt[3] if _k_bt else "") or "?"
+            return f"战斗区（{_area_bt}）⇒ {_b}"
+    except Exception as _e_bt:                          # noqa: BLE001
+        log.warning("战斗分支异常：%s: %s", type(_e_bt).__name__, _e_bt)
+
+    # ★★ 2026-12-01（作者裁定 A）：**区域决策表** —— 一步只做一个动作，自上而下命中即执行
+    #   1) 睁眼门            ⇒ 走向门
+    #   2) 闭眼门 + 有事件    ⇒ 走向事件（落到下面的既有事件分支）
+    #   3) 闭眼门 + 无事件    ⇒ 重置位置（**每区只 1 次**，作者定案）
+    #   4) 没有门 + 有事件    ⇒ 走向事件（落到既有事件分支）
+    #   5) 没有门 + 无事件    ⇒ 小步搜索（≤4 步，见文件末尾兜底）
 
     if _door_state == "open" and _door_box:
         _dx1, _dy1 = _door_box[0]
