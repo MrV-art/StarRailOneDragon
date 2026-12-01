@@ -79,8 +79,29 @@ def test_mask_does_not_change_detection(name):
     masked = hud.mask_rect(frame.copy())
 
     assert R._screen_kind(frame) == R._screen_kind(masked), f"{name}: 状态判定被遮罩改变"
-    assert R._find_event_titles(bgr=frame) == R._find_event_titles(bgr=masked), \
-        f"{name}: 事件标题牌被遮罩改变"
+
+    # ★ 2026-12-01（作者裁定 A）：**标题牌走 OCR，允许抖动**。
+    #   实测：同一张图可读出「一抹色彩」/「抹色彩」；整轮 pytest 时 OCR 预热状态不同
+    #   ⇒ 严格逐字相等会偶发 1 failed（单独跑 5 passed）。
+    #   做法：两次取稳定值；仍不一致时允许**最多 1 条**差异（位置容差 8px）。
+    def _titles_stable(bgr):
+        a = R._find_event_titles(bgr=bgr)
+        b = R._find_event_titles(bgr=bgr)
+        return a if a == b else sorted(set(a) & set(b))
+
+    _t1 = _titles_stable(frame)
+    _t2 = _titles_stable(masked)
+    _only1 = [t for t in _t1 if t not in _t2]
+    _only2 = [t for t in _t2 if t not in _t1]
+    # 位置容差 8px 再比一次（OCR 框位置的小抖动）
+    def _close(a, b):
+        return any(abs(a[0] - b[0]) <= 8 and abs(a[1] - b[1]) <= 8 for b in _only2)
+
+    _real_diff = [t for t in _only1 if not _close(t, _only2)]
+    assert len(_real_diff) <= 1, (
+        f"{name}: 标题牌被遮罩改变（真实差异 {_real_diff}；frame={_t1} masked={_t2}）")
+
+    # 模板框/门：**确定性判据，仍然严格相等**
     assert ET.find_event_boxes(frame) == ET.find_event_boxes(masked), \
         f"{name}: 事件模板框被遮罩改变"
     assert R._frame_door_box(fast=True) == R._frame_door_box(fast=True), "door 快扫自洽"
