@@ -74,6 +74,18 @@ def main() -> int:
         print(f"  甲 {kind} | 乙 {seen} | 丙 {nxt}", flush=True)
         return kind
 
+    def _plan_once() -> str:
+        """加载并调用 plan_step.plan_once()（tools 不是包 ⇒ 按文件路径加载）。"""
+        try:
+            import importlib.util as _ilu
+            _ps = (ROOT / "tools" / "dbg" / "plan_step.py")
+            _spec = _ilu.spec_from_file_location("plan_step", str(_ps))
+            _mod = _ilu.module_from_spec(_spec)
+            _spec.loader.exec_module(_mod)      # type: ignore[union-attr]
+            return _mod.plan_once()
+        except Exception as _e:                    # noqa: BLE001
+            return f"预演失败：{type(_e).__name__}: {_e}"
+
     def run_cmd(cmd: str) -> None:
         cmd = cmd.strip()
         print(f"  >>> 执行命令: {cmd}", flush=True)
@@ -98,6 +110,10 @@ def main() -> int:
                 step = R.flow_step_once()
                 # ★ 每步**立刻打印**（原来只在循环后打一次 ⇒ 连跑只看到最后一步）
                 print(f"  >>> 自动化单步：{step}", flush=True)
+            # ★ 2026-12-01（作者要求）：连跑 N 步后，**自动报「第 N+1 步的意图」**
+            #   （只读预演，不动作）——这样一批跑完就知道下一步会干什么。
+            _nxt = _plan_once()
+            print(f"  >>> 第 {_n + 1} 步意图（预演，未执行）：{_nxt}", flush=True)
             last["result"] = step
             snap("flow")
             # snap() 会用状态映射覆盖"丙 作"，这里再写回**自动化自己的判断**
@@ -105,6 +121,12 @@ def main() -> int:
                          seen=dbg._VIEW.get("seen") or "",
                          next_action=f"[自动单步] {step}")
             dbg.decide("flow", phase="one_step")
+        elif cmd == "plan":
+            # ★ 2026-12-01（作者要求）：**预演**——只判断不动作，先告诉你"下一步会做什么"
+            _p = _plan_once()
+            print(f"  >>> 预演：{_p}", flush=True)
+            last["result"] = _p
+            snap("plan")
         elif cmd == "observe":
             last["result"] = "已判定（未动作）"
             snap("observe")

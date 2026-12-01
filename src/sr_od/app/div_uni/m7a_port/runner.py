@@ -6923,6 +6923,7 @@ _NEXT_ACTION = {
     "world_entrance": "按 F 进差分宇宙",
     "kicked": "被顶下线：点「确认」→ 登录页 → 点击进入 → 重置回局内",
     "supply_popup": "点「点击领取今日补给」领奖 → 继续进入流程",
+    "choice_page": "选卡（黄标=图鉴未收集优先）→ 点「确认」",
     "item_desc": "点右上角 X 关闭道具说明框",
     "login": "点「点击进入」进游戏",
     "reward_popup": "点空白处关闭奖励弹窗",
@@ -6991,7 +6992,12 @@ def _screen_kind(bgr=None) -> str:
     # ★ 2026-11-30（作者裁定 B + 修正）：**登录/进入游戏界面**
     # ★ 2026-11-30 实机（事件闭环最后一段）：**获得物品弹窗**
     #   判据：「获得物品」+「点击空白处关闭」。它没有差分宇宙标题、也没阶段行，必须单独判。
-    if "获得物品" in _JOIN and ("点击空白处关闭" in _JOIN or "点击空白" in _JOIN):
+    # ★ 2026-12-01（作者裁定 A）：**奖励类弹窗判据放宽**。
+    #   实测过门后会弹「财猫面具 / 面具已升级 / 获得愿力 +145 / 点击空白处关闭」——
+    #   它没有「获得物品」四个字，旧判据认不出 ⇒ 落到 unknown 卡住。
+    #   共同特征：底部都有「点击空白处关闭」⇒ 单凭它即可认定为"点击关闭类弹窗"。
+    if ("获得物品" in _JOIN or "点击空白处关闭" in _JOIN) and (
+            "点击空白处关闭" in _JOIN or "点击空白" in _JOIN):
         _rec_kind("reward_popup", bgr, _rows)
         return "reward_popup"
 
@@ -7001,6 +7007,17 @@ def _screen_kind(bgr=None) -> str:
     if "列车补给" in _JOIN and ("点击领取" in _JOIN or "补给" in _JOIN):
         _rec_kind("supply_popup", bgr, _rows)
         return "supply_popup"
+
+    # ★ 2026-12-01（作者裁定 A）：**选择页**（奇物/祝福/方程/奇迹 三选一）。
+    #   实机措辞：「选择你的奇迹」「愿力满盈」（见 choice.CHOICE_TITLES）。
+    #   动作交给既有 `_handle_choice_page()`（内部用 choice.pick_card 的"黄标=图鉴未收集优先"）。
+    try:
+        from sr_od.app.div_uni.m7a_port import choice as _choice_mod
+        if any(k in _JOIN for k in _choice_mod.CHOICE_TITLES):
+            _rec_kind("choice_page", bgr, _rows)
+            return "choice_page"
+    except Exception:                        # noqa: BLE001
+        pass
 
     # ★ 2026-12-01（作者裁定 A）：**道具说明框**（点错时会弹出来）。
     #   实测文案：「星琼 / 如同流星般划过夜空… / 稀有货币 / 当前持有：690」
@@ -8056,10 +8073,21 @@ def _flow_step_once_raw() -> str:
         return "界面=reward_panel ⇒ 点了右上角 X"
     if kind == "unknown":
         return "界面=unknown ⇒ **不动作**（fail-closed）"
-    if kind in ("event_panel", "reward_popup"):
-        # ★ 2026-12-01（作者裁定 C）：事件面板/领奖弹窗 ⇒ 复用既有 _handle_event_ui 收尾。
+    if kind == "choice_page":
+        # ★ 2026-12-01（作者裁定 A）：**复用**既有 `_handle_choice_page()`
+        #   （选择页标题→按黄标优先级选卡→点确认→验证消失），不新写选卡逻辑。
+        _ok = _handle_choice_page()
+        return (f"界面=choice_page ⇒ _handle_choice_page 结果={_ok}，"
+                f"现在界面={_screen_kind()}")
+    if kind == "reward_popup":
+        # ★ 2026-12-01（作者裁定 A）：奖励弹窗**只做一件事** —— 点空白处关闭。
+        #   原来它跟 event_panel 混在一个分支调 _handle_event_ui ⇒ 结果 False 且界面还是 unknown。
+        _send_click_norm(0.50, 0.90)
+        return f"界面=reward_popup ⇒ 点空白处关闭（现在界面={_screen_kind()}）"
+    if kind == "event_panel":
+        # ★ 2026-12-01（作者裁定 C）：事件面板 ⇒ 复用既有 _handle_event_ui 收尾（翻页/选择/领奖）。
         _ok = _handle_event_ui(max_pages=12)
-        return (f"界面={kind} ⇒ 调 _handle_event_ui 收尾：结果={_ok}，"
+        return (f"界面=event_panel ⇒ 调 _handle_event_ui 收尾：结果={_ok}，"
                 f"现在界面={_screen_kind()}")
     if kind != "in_run":
         return f"界面={kind} ⇒ 单步暂不处理（只记录）"

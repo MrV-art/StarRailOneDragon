@@ -32,6 +32,7 @@ CASES = [
     ("event_panel__选项页.png", "event_panel"),
     ("event_panel__已选待确定.png", "event_panel"),
     ("event_panel__后续剧情.png", "event_panel"),
+    ("reward_popup__面具升级.png", "reward_panel_OR_reward_popup"),
     ("reward_popup__获得物品.png", "reward_panel_OR_reward_popup"),
     ("in_run__事件在正面_标题牌1.png", "in_run"),
     ("pause__暂停面板.png", "pause"),

@@ -40,6 +40,8 @@ STATE_ROWS: dict[str, list[tuple[str, float, float]]] = {
               ("暂离", 0.703, 0.831), ("结束并结算", 0.725, 0.909)],
     "world_entrance": [("差分宇宙", 0.50, 0.62), ("UID:100004014", 0.05, 0.97)],
     "main": [("UID:100004014", 0.05, 0.97), ("任务", 0.02, 0.10)],
+"choice_page": [("差分宇宙", 0.07, 0.05), ("愿力满盈", 0.08, 0.07),
+                ("选择你的奇迹", 0.50, 0.13), ("确认", 0.55, 0.90)],
 "kicked": [("提示", 0.50, 0.38),
            ("账号已经在其它设备登录，此设备账号被强制下线", 0.50, 0.49),
            ("确认", 0.51, 0.62)],
@@ -75,6 +77,8 @@ TRANSITIONS: dict[tuple[str, str], str] = {
     # 重启游戏（外部动作）⇒ 回到登录页；这是真实世界唯一进 login 的途径
     ("in_run", "restart_game"): "login",
     ("in_run", "server_kick"): "kicked",   # 被顶下线（服务端事件）
+    ("in_run", "open_choice"): "choice_page",   # 过门后弹「选择你的奇迹」
+    ("choice_page", "click:确认"): "in_run",
     ("kicked", "click:确认"): "login",
     ("login", "click:点击进入"): "main",
     ("main", "key:esc"): "login",
