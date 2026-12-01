@@ -97,7 +97,8 @@ def test_eyes_override_after_closed():
     assert (st, rule) == ("open", "eyes")
 
 
-@pytest.mark.parametrize("why", ["ui_kind", "stage", "width_jump", "center_jump", "ttl"])
+@pytest.mark.parametrize("why", ["ui_kind", "stage", "width_jump", "center_jump",
+                                  "ttl_steps", "ttl_wall"])
 def test_invalidations(why):
     from sr_od.app.div_uni.m7a_port import door_state as DS
 
@@ -119,8 +120,15 @@ def test_invalidations(why):
         box = ((1000, 500), (1900, 1200))          # 宽 300 → 900（+200%）
     elif why == "center_jump":
         box = ((1600, 500), (1900, 1000))          # 中心 1150 → 1750（+600）
-    elif why == "ttl":
-        now = 13.0 + DS.MEM_TTL + 5
+    elif why == "ttl_steps":
+        # 连续 MEM_TTL_STEPS 次"没门体"⇒ 次数 TTL 触发（作者定案：单步调试时间停止）
+        now = 13.0
+        for _ in range(DS.MEM_TTL_STEPS + 1):
+            now += 0.1
+            m.observe(has_eyes=False, door_body=False, occluded=False,
+                      box=None, kind="in_run", stage="(11/13)第三位面-商店", now=now)
+    elif why == "ttl_wall":
+        now = 13.0 + DS.MEM_TTL_WALL + 5
 
     st, rule = m.observe(has_eyes=False, door_body=True, occluded=False,
                          box=box, kind=kind, stage=stage, now=now)

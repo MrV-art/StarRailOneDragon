@@ -8149,8 +8149,14 @@ def _pick_title_plate(bgr=None):
         rows = _find_event_titles(bgr=bgr)
     except Exception:                                  # noqa: BLE001
         return None
-    ok = [(x, y) for (x, y) in rows
-          if TITLE_X_RANGE[0] <= x <= TITLE_X_RANGE[1] and y <= TITLE_Y_MAX]
+    # ★ 2026-12-01 修真 bug：`_find_event_titles` 返回 **1920 归一化坐标**，
+    #   而 TITLE_X_RANGE/TITLE_Y_MAX 是**参考空间(4K) 像素** ⇒ 必须先换算。
+    #   不换算的后果（实测）：x=1749（1920 空间里已占屏宽 91%）被当成合法标题牌，
+    #   flow 拿它转视角，把真正的门甩出画面。
+    _k = REF_W / 1920.0
+    ok = [(int(x * _k), int(y * _k)) for (x, y) in rows
+          if TITLE_X_RANGE[0] <= int(x * _k) <= TITLE_X_RANGE[1]
+          and int(y * _k) <= TITLE_Y_MAX]
     if not ok:
         return None
     return min(ok, key=lambda t: abs(t[0] - REF_CX))
@@ -8425,12 +8431,14 @@ def _flow_step_once_raw() -> str:
                 f"（标题牌={len(titles)} 画框={len(_boxes_raw)}→{len(boxes)}）")
     # ★ 作者 2026-11-30 裁定 A：**现测优先** —— 画框检不到时，先每步重读标题牌；
     #   只有标题牌也读不到，才退到跟踪器预测（再不行才抖动重捕）。
-    if not boxes and titles:
+    if not boxes and titles and _door_box is None:
+        # ★ 2026-12-01（作者裁定 A）：**门优先于标题牌** —— 只要找到门体（哪怕状态 unknown），
+        #   就不用标题牌兜底。实测：门 open 但记忆被 TTL 清空时，标题牌假阳性把镜头转走。
         _tp = _pick_title_plate(frame)
         if _tp is not None:
             _cx_t = int(_tp[0])
-            _err_t = _cx_t - 960
-            _dead_t = int(0.015 * 1920)
+            _err_t = _cx_t - REF_CX
+            _dead_t = int(REF_DEAD_RATIO * REF_W)
             if abs(_err_t) <= _dead_t:
                 _send_key_raw("w", up=False)
                 import time as _t5
@@ -8452,8 +8460,8 @@ def _flow_step_once_raw() -> str:
             _tp = _pick_title_plate(frame)
             if _tp is not None:
                 _cx_t = int(_tp[0])
-                _err_t = _cx_t - 960
-                _dead_t = int(0.015 * 1920)
+                _err_t = _cx_t - REF_CX
+                _dead_t = int(REF_DEAD_RATIO * REF_W)
                 if abs(_err_t) <= _dead_t:
                     _send_key_raw("w", up=False)
                     import time as _t4

@@ -42,8 +42,14 @@ EYE_MAX_Y_RATIO = 0.60
 #: 遮挡判定：门框下半部分"非门色"像素占比达到该值 ⇒ 认为可能被挡
 OCCLUDE_MIN_RATIO = 0.18
 
-#: 记忆寿命（秒）：超过这么久没观测 ⇒ 清零
-MEM_TTL = 10.0
+#: 记忆寿命（**观测次数**，作者 2026-12-01 定案："单步调试时当作时间停止"）
+#: 连续这么多次没看到门/证据 ⇒ 清零。用"次数"而不是"秒"的原因：
+#:   · 单步调试每步间隔 30~65 秒，按秒算等于每步都清零（记忆形同虚设）；
+#:   · 用次数则连续自动跑（≈10 秒/步）与单步调试（≈60 秒/步）**同一个参数**都成立；
+#:   · 而且回放同一串帧，结果永远一致（不依赖跑多快）。
+MEM_TTL_STEPS = 6
+#: 墙钟兜底（秒）：只防"游戏卡死/挂机"，正常调试不会触发
+MEM_TTL_WALL = 300.0
 #: 分数饱和
 SCORE_CAP = 3
 #: 看见眼睛（强证据）一次就得的分
@@ -53,8 +59,8 @@ SCORE_NO_EYE = -1
 #: 判 open / closed 的阈值
 OPEN_SCORE = 1
 CLOSED_SCORE = -1
-#: 饱和后衰减：每这么多秒向 0 走 1 分
-DECAY_EVERY = 5.0
+#: 饱和后衰减：每这么多次观测向 0 走 1 分（同样不依赖墙钟）
+DECAY_EVERY_STEPS = 10
 
 
 class DoorStateMemory:
@@ -68,7 +74,8 @@ class DoorStateMemory:
         self.stage = ""
         self.fp: tuple[int, int] | None = None      # (宽, 中心x)
         self.rule = ""
-        self.last_decay_ts = 0.0
+        self.idle_steps = 0          # 连续没证据的观测次数
+        self.decay_steps = 0         # 距上次衰减的观测次数
 
     # ---------- 失效 ----------
 
@@ -77,6 +84,8 @@ class DoorStateMemory:
         self.state = "unknown"
         self.rule = f"reset:{why}"
         self.fp = None
+        self.idle_steps = 0
+        self.decay_steps = 0
 
     def _invalidate(self, kind: str, stage: str, fp, now: float,
                     prompt_whitelist: bool) -> str | None:
@@ -94,8 +103,11 @@ class DoorStateMemory:
                 return "width_jump"           # ④ 门宽变化 >60%
             if abs(c1 - c0) > 200:
                 return "center_jump"          # ④ 门中心位移 >200px
-        if self.ts and (now - self.ts) > MEM_TTL:
-            return "ttl"                      # ⑤ 太久没观测
+        # ⑤ 记忆寿命：**按观测次数**（单步调试时"时间停止"），墙钟只作卡死兜底
+        if self.idle_steps >= MEM_TTL_STEPS:
+            return "ttl_steps"
+        if self.ts and (now - self.ts) > MEM_TTL_WALL:
+            return "ttl_wall"
         return None
 
     # ---------- 观测 ----------
@@ -150,9 +162,16 @@ class DoorStateMemory:
 
         # 饱和衰减（防永久锁死）
         if abs(self.score) >= SCORE_CAP:
-            if now - self.last_decay_ts > DECAY_EVERY:
-                self.last_decay_ts = now
+            self.decay_steps += 1
+            if self.decay_steps >= DECAY_EVERY_STEPS:
+                self.decay_steps = 0
                 self.score -= 1 if self.score > 0 else -1
+
+        # 计数：本次是否看到了"门相关证据"（有门体或眼睛才算活）
+        if has_eyes or door_body:
+            self.idle_steps = 0
+        else:
+            self.idle_steps += 1
 
         self.ts = now
         self.kind = kind or self.kind
