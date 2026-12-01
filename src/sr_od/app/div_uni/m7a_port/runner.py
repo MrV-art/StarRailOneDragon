@@ -6351,6 +6351,11 @@ def _find_event_titles(bgr=None):
     h0, w0 = bgr.shape[:2]
     if w0 != 1920:
         bgr = cv2.resize(bgr, (1920, int(round(h0 * 1920.0 / w0))), interpolation=cv2.INTER_AREA)
+    # ★ 2026-12-01（作者裁定 A）：**排除右侧固定 UI 区**。
+    #   实测假阳性：队伍栏的角色名「大丽花」（x=1749/1920 = 91%）被当成事件标题牌 ——
+    #   它同样是"黑底纯白字 + 扁长块"，本条判据没有语义，只能靠位置排除。
+    #   右侧 UI（状态效果/角色名/延迟）一律在 86% 宽之后。
+    _TITLE_UI_X0 = int(0.86 * 1920)
     scr = bgr[:497]
     mask = np.zeros((497, scr.shape[1]), dtype=np.uint8)
     mask_zero = np.zeros((497, scr.shape[1]), dtype=np.uint8)
@@ -6382,6 +6387,9 @@ def _find_event_titles(bgr=None):
         x, y, w, h = cv2.boundingRect(cnt)
         if w * h >= 4 and abs(y - best_y) < 20:
             out.append((x + w // 2, y + h // 2))
+    # ★ 2026-12-01（作者裁定 A）：**排除右侧固定 UI 区**的假阳性
+    #   （实测：队伍栏角色名「大丽花」x=1749/1920=91%，与标题牌同为"黑底纯白字+扁长块"）
+    out = [(x, y) for (x, y) in out if int(x) < int(0.86 * 1920)]
     out.sort()
     if len(out) == 2 and out[1][0] - out[0][0] < 150:
         out = [((out[0][0] + out[1][0]) // 2, out[0][1])]
@@ -8431,7 +8439,9 @@ def _flow_step_once_raw() -> str:
                 f"（标题牌={len(titles)} 画框={len(_boxes_raw)}→{len(boxes)}）")
     # ★ 作者 2026-11-30 裁定 A：**现测优先** —— 画框检不到时，先每步重读标题牌；
     #   只有标题牌也读不到，才退到跟踪器预测（再不行才抖动重捕）。
-    if not boxes and titles and _door_box is None:
+    # ★ 2026-12-01（作者）：**商店等区域不会有事件** —— 只有 事件/奖励/遭遇 三区有。
+    #   读不到区域类型时不拦（保持旧行为，防 OCR 抖动误杀）。
+    if not boxes and titles and _door_box is None and _area_is_event:
         # ★ 2026-12-01（作者裁定 A）：**门优先于标题牌** —— 只要找到门体（哪怕状态 unknown），
         #   就不用标题牌兜底。实测：门 open 但记忆被 TTL 清空时，标题牌假阳性把镜头转走。
         _tp = _pick_title_plate(frame)
