@@ -7237,11 +7237,21 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
 
         elif kind == "login":
 
-            # 登录页：点「点击进入」（文字精确匹配；OCR 读成一行就是它）
+            # 登录页：**两种按钮**都要认（作者 2026-12-01 裁定 A + 修正）
+            #   ① 未登录：「点击进入」
+            #   ② 已登录：「开始游戏」⇒ 点它**之后会进到「点击进入」那个界面**（作者告知）
+            #   实测：只找「点击进入」时，已登录的登录页会一直等不到目标 ⇒ 空转 2 分钟没动作。
+            #   注：**不点「星穹列车」**（那是区服名，点了可能弹区服列表）。
 
             if _act_allowed():
 
-                if _click_reset_button("点击进入", (0.0, 0.0, 1.0, 1.0)):
+                _hit = _click_reset_button("点击进入", (0.0, 0.0, 1.0, 1.0))
+
+                if not _hit:
+                    _hit = _click_reset_button("开始游戏", (0.0, 0.0, 1.0, 1.0))
+
+
+                if _hit:
 
                     acts["start"] += 1
 
@@ -7249,7 +7259,7 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
 
                 else:
 
-                    log.warning("重置：登录页没点到「点击进入」")
+                    log.warning("重置：登录页没点到「点击进入/开始游戏」")
 
                 last_action = _t.monotonic()
 
