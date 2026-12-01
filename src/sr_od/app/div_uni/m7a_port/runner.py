@@ -6597,6 +6597,12 @@ def _our_stage_finish(self) -> None:
 AREA_TYPES = ("事件", "奖励", "遭遇", "异常", "铸造", "商店", "奇遇", "首领",
               "战斗", "精英", "转化", "财富", "休整", "空白", "位面")
 
+#: **会出现随机事件的区域类型**（作者 2026-12-01 让我查过 wiki 后确认）：
+#:   萌娘百科「区域-事件、区域-奖励、区域-遭遇 —— 事件、奖励、遭遇区域都会出现 1-2 个随机事件」
+#:   BWIKI「差分宇宙中的事件区域都有两个事件，需要全部完成才能继续前进」
+#:   其他区域（战斗/商店/财富/奇遇/铸造/休整/空白…）不该去找事件画框。
+EVENT_AREA_TYPES = ("事件", "奖励", "遭遇")
+
 
 def _is_known_area(station: str) -> bool:
     """区域名是否属于已知类型（含关键词即算，同 M7A 的 get_text_type）。"""
@@ -7942,6 +7948,10 @@ def flow_step_once() -> str:
     return out
 
 
+#: 「没门也没事件 ⇒ 小步搜索」的计数（键=阶段行文字），上限 4 步。
+_SEARCH_COUNT: dict[str, int] = {}
+
+
 def _flow_step_once_raw() -> str:
     """**自动化单步**：判界面 → 自己选一个动作 → 只做这一个 → 返回结论。
 
@@ -8004,6 +8014,54 @@ def _flow_step_once_raw() -> str:
                 f"（标题牌={len(titles)}）")
     if _lab:
         return (f"F 提示={_lab!r} **不在白名单**{F_PRESS_WHITELIST} ⇒ 不按，保持观察")
+
+    # ★★ 2026-12-01（作者裁定 A）：**区域决策表** —— 一步只做一个动作，自上而下命中即执行
+    #   1) 睁眼门            ⇒ 走向门
+    #   2) 闭眼门 + 有事件    ⇒ 走向事件（落到下面的既有事件分支）
+    #   3) 闭眼门 + 无事件    ⇒ 重置位置（**每区只 1 次**，作者定案）
+    #   4) 没有门 + 有事件    ⇒ 走向事件（落到既有事件分支）
+    #   5) 没有门 + 无事件    ⇒ 小步搜索（≤4 步，见文件末尾兜底）
+    # 区域准入（作者 2026-12-01）：只有 事件/奖励/遭遇 区域才把画框/标题牌当"有未完成事件"；
+    # 读不到区域类型时**不拦**（保持旧行为），免得因为 OCR 抖动反而漏掉真事件。
+    _area_now = ""
+    try:
+        _k_area = _stage_key()
+        _area_now = _k_area[3] if _k_area else ""
+    except Exception:                                  # noqa: BLE001
+        _area_now = ""
+    _area_is_event = (not _area_now) or any(k in _area_now for k in EVENT_AREA_TYPES)
+    _has_event_now = _area_is_event and (bool(boxes) or bool(titles))
+    try:
+        _door_state, _door_box = _door_lock_state(bgr=frame)
+    except Exception as _e_dl:                        # noqa: BLE001
+        log.debug("门锁状态判定失败：%s", _e_dl)
+        _door_state, _door_box = None, None
+
+    if _door_state == "open" and _door_box:
+        _dx1, _dy1 = _door_box[0]
+        _dx2, _dy2 = _door_box[1]
+        _cx_d = int((_dx1 + _dx2) / 2)
+        _err_d = _cx_d - 960
+        _dead_d = int(0.015 * 1920)
+        _w_d = int(abs(_dx2 - _dx1))
+        if abs(_err_d) <= _dead_d:
+            _send_key_raw("w", up=False)
+            import time as _t6
+            _t6.sleep(0.5)
+            _send_key_raw("w", up=True)
+            return f"**睁眼门**已居中 cx={_cx_d} 宽={_w_d} ⇒ 走一步 W 0.5s（走向门）"
+        _dx_d = _dx_for_want(-_err_d)
+        _turn_ctx("door_approach", _mv.TURN_FINE, _dx_d)
+        return (f"**睁眼门** cx={_cx_d} 宽={_w_d} err={_err_d:+d}px "
+                f"⇒ 自适应转向 dx={_dx_d:+.4f}（走向门）")
+
+    if _door_state == "closed" and not _has_event_now:
+        # ★ 2026-12-01（作者裁定 A）：**不新增重置实现**。
+        #   既有 `_search_two_rounds()` / `_exit_door_strict()` 已是
+        #   「扫 2 圈 ⇒ 找不到就重置 1 次 ⇒ 仍无 ⇒ BLOCKED」的唯一实现（runner.py:4038-4048）。
+        #   单步调试下这里只**报告状态并交棒**，由正式流程去跑那条既有实现。
+        return ("**闭眼门 + 无事件** ⇒ 该做的做完了但门没开（异常态）；"
+                "交给既有 `_search_two_rounds()`（扫 2 圈→重置 1 次→仍无则 BLOCKED）；本轮不动作")
 
     # in_run：事件优先（**画框丢失时用卡尔曼预测位置**，作者 2026-11-30 要求）
     # ★ 2026-11-30（作者裁定 A）：**先按合理性闸门过滤**，再进分支。
@@ -8143,4 +8201,12 @@ def _flow_step_once_raw() -> str:
         door = None
     if door and door[0]:
         return "没有事件、检出**门** ⇒ 下一步应走近门（本次不动，等你点头）"
-    return "事件=0 门=0 ⇒ 下一步应转向搜索（本次不动，等你点头）"
+    # 决策表第 5 条：没有门、也没有事件 ⇒ **小步转向搜索**（预算 4 步）
+    _SEARCH_DX = 0.012
+    _search_key = (_stage_text() or "unknown")
+    _n = _SEARCH_COUNT.get(_search_key, 0)
+    if _n < 4:
+        _SEARCH_COUNT[_search_key] = _n + 1
+        _turn_ctx("event_area_enter", _mv.TURN_FINE, _SEARCH_DX)
+        return f"事件=0 门=0 ⇒ 小步搜索第 {_n + 1}/4 步（dx={_SEARCH_DX:+.4f}）"
+    return "事件=0 门=0 ⇒ 搜索 4 步仍无目标，停下等人工（本区不再转向）"
