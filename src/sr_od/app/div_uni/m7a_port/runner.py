@@ -8103,6 +8103,7 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
     #: 连续"结论完全相同"的步数（作者裁定 C：达到 SAME_STEP_LIMIT 判卡住）
     _same_steps = 0
     _prev_step_sig = ""
+    _prev_progress_sig = ""        # 上一步的进展指纹（C 服从 A：指纹变了就不算重复）
     # 昂贵判据（YOLO/模板）节流：1.5 秒刷新一次，避免把主循环拖成 5 秒/轮
     cache = {"t": 0.0, "door": False, "size": None, "f": False,
              "icon": False, "enemy": False, "panel": None}
@@ -8225,6 +8226,11 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
             _sig_ev = len(_et_sig.find_event_boxes(_frame_grab()) or [])
         except Exception:                          # noqa: BLE001
             _sig_ev = -1
+        # 进展指纹先算出来并存进 cache：C（连续同结论）要用它判断"是否真的没进展"
+        cache["progress_sig"] = (
+            f"{int((cache['size'][0] if cache.get('size') else 0) // 20)}"
+            f"|{cache.get('door')}|{_sig_ev}|{'.'.join(key) if key else ''}"
+        )
         obs = _fsm.Obs(
             world=world, stage_key=key, stage_text=text,
             door_ok=cache["door"], door_size=cache["size"],
@@ -8234,10 +8240,7 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
                    else (f"区域={key[3]}" if key else "等待阶段行"),
             # ★ 2026-12-02（作者裁定 A）：**进展指纹** —— 门宽按 20px 分桶、门态、事件数、阶段行。
             #   任一项变化都算"有进展"，卡住计时器会被重置（治"越走越像卡住"）。
-            progress_sig=(
-                f"{int((cache['size'][0] if cache.get('size') else 0) // 20)}"
-                f"|{cache.get('door')}|{_sig_ev}|{'.'.join(key) if key else ''}"
-            ),
+            progress_sig=cache["progress_sig"],
         )
         rec = machine.update(obs)
         if rec:
@@ -8318,13 +8321,22 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
             _decide("dispatch", station=station, handler="step_once", cur=cur, total=total)
             if getattr(self, "process_stage", False):
                 log.info("本区域处理完成（process_stage=True）⇒ 交给单步继续走门")
-            # 2026-12-02（作者裁定 C）：连续 N 步结论完全相同 ⇒ 判卡住。
-            # 归一化：去掉 flow#序号、帧名、数字（门宽/坐标每步都变，不算结论变化）。
+            # 2026-12-02（作者裁定 A · 修正）：**C 服从 A**。
+            #   原实现只看"去掉数字后的结论文本是否重复"，而"走近门"这件事的文本天然重复
+            #   （每步都是"睁眼门已居中 ⇒ 走一步 W"），真正的进展恰好写在被抹掉的数字里
+            #   （门宽 295→412→462→517→581）⇒ 实测走到第 8 步被误判卡住、强制重置。
+            #   现在：**只有当"进展指纹也没变"时**才累加；指纹一变（门宽跨桶/门态变/事件数变/区域变）就清零。
             _sig_txt = re.sub(r"flow#\d+|\[\d+_\d+\.jpg\]|\d+(?:\.\d+)?", "#", _step_out or "")
-            if _sig_txt == _prev_step_sig:
-                _same_steps += 1
+            _now_sig = cache.get("progress_sig") or ""
+            if _now_sig and _now_sig == _prev_progress_sig:
+                if _sig_txt == _prev_step_sig:
+                    _same_steps += 1
+                else:
+                    _prev_step_sig, _same_steps = _sig_txt, 1
             else:
+                # 有进展（或首次）⇒ 不计"重复"
                 _prev_step_sig, _same_steps = _sig_txt, 1
+            _prev_progress_sig = _now_sig
             if _same_steps >= SAME_STEP_LIMIT:
                 log.warning("连续 %d 步结论完全相同（%s…）⇒ 判定卡住，强制重置位置",
                             _same_steps, (_step_out or "")[:60])

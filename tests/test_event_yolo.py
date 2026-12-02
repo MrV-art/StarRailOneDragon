@@ -64,14 +64,21 @@ def test_model_contract():
 
 
 def test_event_boxes_in_1920_space():
-    """坐标约定：返回 1920 空间（调用方按 1920 算 cx）。"""
-    frames = sorted(FRAMES.glob("*.jpg"))
+    """坐标约定：返回 1920 空间（调用方按 1920 算 cx）。
+
+    2026-12-02 修：原来用"最新一帧"当样本，而最新帧可能正好是**镜头对着门**的画面
+    （连续跑时每步都会产生新帧）⇒ 用例随运行状态随机变红。
+    现在固定用一张**已知含 event 的存证帧**（0009_082943，实测 0.98）；
+    找不到就跳过，避免依赖"今天一定有存证"。
+    """
+    cand = [FRAMES / "0009_082943.jpg", FRAMES / "0009_151251.jpg"]
+    frames = [p for p in cand if p.is_file()] or sorted(FRAMES.glob("*.jpg"))
     if not frames:
-        pytest.skip("今天没有存证帧")
-    img = _load(frames[-1])
+        pytest.skip("没有可用存证帧")
+    img = _load(frames[0])
     assert img is not None
     boxes = _yolo().event_boxes(img)
-    assert boxes, "最后一帧没检出 event"
+    assert boxes, f"{frames[0].name} 没检出 event（该帧实测应有事件）"
     (x1, y1), (x2, y2) = boxes[0]
     assert 0 <= x1 < x2 <= 1920 + 1, f"框未换算到 1920 空间：{(x1, y1, x2, y2)}"
     assert 0 <= y1 < y2 <= 1080 + 1
