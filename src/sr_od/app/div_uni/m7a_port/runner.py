@@ -8630,7 +8630,7 @@ def _flow_step_once_raw() -> str:
         titles = []
     try:
         from sr_od.app.div_uni.m7a_port import event_templates as _ET
-        boxes = _ET.find_event_boxes(frame)
+        boxes = _ET.find_event_boxes(frame, kind=kind)
     except Exception:                              # noqa: BLE001
         boxes = []
 
@@ -8723,7 +8723,7 @@ def _flow_step_once_raw() -> str:
     _area_ok_event_bt = bool(_area_now_bt) and any(
         k in _area_now_bt for k in EVENT_AREA_TYPES) or (not _area_now_bt)
     try:
-        _ev_boxes_ok = len(_ET.find_event_boxes(frame) or []) if _area_ok_event_bt else 0
+        _ev_boxes_ok = len(_ET.find_event_boxes(frame, kind=kind) or []) if _area_ok_event_bt else 0
     except Exception:                              # noqa: BLE001
         _ev_boxes_ok = len(boxes or []) if _area_ok_event_bt else 0
 

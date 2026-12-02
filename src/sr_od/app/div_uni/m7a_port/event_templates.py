@@ -229,8 +229,50 @@ def direct_template_boxes(bgr, min_score: float = 0.62, max_hits: int = 3) -> li
 
 
 # ----------------------------------------------------------------------------- 合并入口
-def find_event_boxes(bgr, min_shell_score: float = 0.45) -> list[tuple]:
-    """**唯一入口**：外壳检测 → 掩码模板确认 → 直接模板兜底 → 去重。"""
+def find_event_boxes(bgr, min_shell_score: float = 0.45,
+                     kind: str | None = None) -> list[tuple]:
+    """**唯一入口**：YOLO（divergent.onnx, door+event）为主 → 紫色壳模板兜底 → 颜色校验。
+
+    2026-12-02 换主检测器（作者裁定）：
+      · 实机 4K 帧 bench：YOLO **9/9 检出 event**，分数 0.73~0.98，能认「腐败交易」油画；
+      · 旧「紫色壳 + 掩码模板」只认紫色面板 ⇒ 油画类 0 检出；
+      · 「41 张 art 平图模板匹配」实机会误检角色头发且 5.6 秒 ⇒ 不作为实现保留。
+    故：先 YOLO；YOLO 没给 event 时才走旧的紫色壳路径（保留它是因为它有离线用例覆盖）。
+    """
+    # ★ 2026-12-02（作者裁定 C·A）：**界面域闸门**。
+    #   `divergent.onnx` 是在**局内画面**上训练的；暂停面板/主页/结算等不属于训练域
+    #   （实测：暂停面板的角色大图被 model 判 event 0.812）。
+    #   `kind` 由调用方传它**已经算好的**界面类型 ⇒ 零额外开销，不在这里再做 OCR。
+    if kind is not None and kind != "in_run":
+        return []
+
+    try:
+        from sr_od.app.div_uni.m7a_port import event_yolo as _ey
+
+        _yolo = _ey.event_boxes(bgr)
+        if _yolo:
+            # YOLO 的框已在原图坐标，且模型自带 NMS ⇒ 直接做颜色校验后返回
+            try:
+                _h, _w = bgr.shape[:2]
+                _keep = []
+                for _b in _yolo:
+                    _x1, _y1 = int(_b[0][0]), int(_b[0][1])
+                    _x2, _y2 = int(_b[1][0]), int(_b[1][1])
+                    _crop = bgr[max(0, _y1):_y2, max(0, _x1):_x2]
+                    if _crop.size == 0:
+                        continue
+                    _ok, _smean, _cf = verify_event_crop(_crop)
+                    if _ok:
+                        _keep.append(_b)
+                    else:
+                        print("  [EV-YOLO] 颜色校验不过 S=%.1f CF=%.1f ⇒ 丢弃" % (_smean, _cf), flush=True)
+                if _keep:
+                    return _keep
+            except Exception:                        # noqa: BLE001
+                return _yolo
+    except Exception as _e:                          # noqa: BLE001
+        print(f"  [EV-YOLO] 未启用（{type(_e).__name__}）⇒ 退回紫色壳模板", flush=True)
+
     boxes: list[tuple] = []
     for b in shell_boxes(bgr):
         score = confirm_by_shell_template(bgr, b)
@@ -334,7 +376,7 @@ def _oblique_template_boxes(bgr, min_score: float = 0.55, max_hits: int = 2) -> 
         k = _frame_scale(W)
         hits.append(((x / k, y / k), ((x + w) / k, (y + h) / k)))
         try:
-            log.info("斜视角兜底命中：fx=%.2f scale=%.2f 分%.3f", fx, sc, best[0])
+            print("斜视角兜底命中：fx=%.2f scale=%.2f 分%.3f", fx, sc, best[0])
         except Exception:                    # noqa: BLE001
             pass
     return hits
