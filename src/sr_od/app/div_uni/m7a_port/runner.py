@@ -89,6 +89,9 @@ F_CROP = (998 / 1920, 473 / 1080, 40 / 1920, 30 / 1080)         # 屏幕中央�
 #   两侧括号都改成可选；进度/区域仍是必填。
 _STAGE_RE = re.compile(r"^\(?(\d+)/(\d+)\)?第(.)位面(?:-(.+))?$")
 
+#: 2026-12-02：阶段行 0.8 秒缓存（同一轮里 text/key 必须一致，见 _stage_text 注释）
+_STAGE_CACHE: dict = {"t": 0.0, "txt": ""}
+
 #: 合法区域名（照抄 M7A ``check_stage`` 的 keywords）。
 #: ★ 2026-11-24 01:35 实机：OCR 会读到截断的「(1/13)第一位面-战」（少一个"斗"），
 #: 这个串仍然能通过上面的正则（区域捕获是 `.+`）⇒ 被当成"阶段已推进"。
@@ -1594,16 +1597,65 @@ def _wait_battle_end(self, max_seconds: float = 420.0) -> bool:
 
 
 # ---------------------------------------------------------------- 阶段文本
-def _stage_text() -> str:
-    """读左上角阶段行并归一化（全角括号→半角、去掉装饰前缀、压缩空白）。"""
-    from sr_od.app.div_uni.m7a_compat import auto, screen
-
-    txt = auto.get_single_line_text(crop=screen.IN_RUN_LINE_CROP, max_retries=1) or ""
-    txt = (txt.replace("（", "(").replace("）", ")")
-              .replace("－", "-").replace("—", "-"))
+def _norm_stage_text(txt: str) -> str:
+    """阶段行文本归一化（全角括号→半角、去装饰前缀、压空白、补掉字的位面字符）。"""
+    txt = (txt or "").replace("（", "(").replace("）", ")")
+    txt = txt.replace("－", "-").replace("—", "-")
     txt = re.sub(r"^[^0-9(]*", "", txt)
     txt = re.sub(r"\s+", "", txt)
+    # ★ 2026-12-02：OCR 会把「第一位面」读成「位面」（掉字）⇒ 补成 `?` 让 _STAGE_RE 仍能匹配
+    txt = txt.replace("第位面", "第?位面")
     return txt if ("/" in txt or "位面" in txt) else ""
+
+
+def _stage_text() -> str:
+    """读左上角阶段行并归一化（全角括号→半角、去掉装饰前缀、压缩空白）。
+
+    ★ 2026-12-02（作者裁定 A）：**单行 OCR 失败时用全屏 OCR 拼**。
+      实测 2/13 第一位面-异常 那一帧：`get_single_line_text(IN_RUN_LINE_CROP)` 返回空，
+      而全屏 OCR 顶部拿到两段碎片 `（2/13）第` + `位面-异常`（"一"掉了）。
+      单行读不到就拼碎片 —— 阶段行是**所有后续判断的基础**，读空等于主循环瞎了。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto, screen
+
+    # ★ 2026-12-02：**0.8 秒内复用同一次 OCR**。
+    #   同一轮里 `_stage_text()` 与 `_stage_key()` 各做一次 OCR（各约 0.3~1 秒），
+    #   两次之间画面一变就会出现"text 有、key 无"或反过来的矛盾（实测第 1/3 次读不一致）。
+    #   阶段行在同一轮里就该只有一个答案。
+    global _STAGE_CACHE
+    _now_s = time.monotonic()
+    if _STAGE_CACHE.get("txt") and (_now_s - _STAGE_CACHE.get("t", 0.0)) < 0.8:
+        return _STAGE_CACHE["txt"]
+
+    txt = _norm_stage_text(auto.get_single_line_text(crop=screen.IN_RUN_LINE_CROP,
+                                                    max_retries=1) or "")
+    if txt and _parse_stage(txt) is not None:
+        return txt
+
+    # 兜底：全屏 OCR 顶部条带（阶段行在最上面一行），按 y 分组、按 x 拼
+    try:
+        rows = [(t or "", float(x), float(y)) for (t, x, y) in _ocr_frame_norm()
+                if float(y) < 0.06 and float(x) < 0.40]
+    except Exception:                                  # noqa: BLE001
+        rows = []
+    if not rows:
+        return txt
+    rows.sort(key=lambda r: (round(r[2], 2), r[1]))
+    groups: list[list[tuple]] = []
+    for r in rows:
+        if groups and abs(groups[-1][-1][2] - r[2]) < 0.012:
+            groups[-1].append(r)
+        else:
+            groups.append([r])
+    for g in groups:
+        joined = _norm_stage_text("".join(t for (t, _x, _y) in sorted(g, key=lambda r: r[1])))
+        if joined and _parse_stage(joined) is not None:
+            log.info("阶段行拼接成功（单行 OCR 为空）：%r", joined)
+            _STAGE_CACHE = {"t": time.monotonic(), "txt": joined}
+            return joined
+    if txt:
+        _STAGE_CACHE = {"t": time.monotonic(), "txt": txt}
+    return txt
 
 
 def _parse_stage(txt: str):
