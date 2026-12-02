@@ -2116,6 +2116,10 @@ BATTLE_AREA_TYPES = ("首领", "战斗", "精英")
 #: 只靠画面特征会漏（见 flow 战斗分支里的注释）。
 _LAST_BATTLE_AREA = False
 
+#: 2026-12-02（作者裁定 C）：连续这么多步"结论完全相同"⇒ 判卡住并强制重置位置。
+#: 与 fsm 的"状态时限"互补：时限治"长时间同一状态"，本判据治"一直重复同一结论"。
+SAME_STEP_LIMIT = 8
+
 #: 2026-12-01: **本区已判定无敌人**（首次盲走一轮后仍没见到怪）。
 #: 用途：战斗分支让位给"找门/搜索"逻辑 —— 否则每轮都"探针→不走位"⇒ 空转，永远回不到决策表。
 #: 实测：23:27 连续跑本区敌人其实已打完（23:05 那场），但战斗分支每轮抢在前面。
@@ -7916,6 +7920,9 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
     quiet = 0
     machine = _fsm.Machine(log_fn=lambda msg: log.info("%s", msg))
     stuck_hits = 0
+    #: 连续"结论完全相同"的步数（作者裁定 C：达到 SAME_STEP_LIMIT 判卡住）
+    _same_steps = 0
+    _prev_step_sig = ""
     # 昂贵判据（YOLO/模板）节流：1.5 秒刷新一次，避免把主循环拖成 5 秒/轮
     cache = {"t": 0.0, "door": False, "size": None, "f": False,
              "icon": False, "enemy": False, "panel": None}
@@ -8032,6 +8039,12 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
         elif key is not None:
             refresh(None)
         world = world_of(in_run_now, key is not None)
+        # 进展指纹里要用"事件框数"（作者裁定 A）：放在构造 Obs 之前算
+        try:
+            from sr_od.app.div_uni.m7a_port import event_templates as _et_sig
+            _sig_ev = len(_et_sig.find_event_boxes(_frame_grab()) or [])
+        except Exception:                          # noqa: BLE001
+            _sig_ev = -1
         obs = _fsm.Obs(
             world=world, stage_key=key, stage_text=text,
             door_ok=cache["door"], door_size=cache["size"],
@@ -8039,6 +8052,12 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
             panel=panel_name,
             action=("处理面板：" + panel_name) if panel_name
                    else (f"区域={key[3]}" if key else "等待阶段行"),
+            # ★ 2026-12-02（作者裁定 A）：**进展指纹** —— 门宽按 20px 分桶、门态、事件数、阶段行。
+            #   任一项变化都算"有进展"，卡住计时器会被重置（治"越走越像卡住"）。
+            progress_sig=(
+                f"{int((cache['size'][0] if cache.get('size') else 0) // 20)}"
+                f"|{cache.get('door')}|{_sig_ev}|{'.'.join(key) if key else ''}"
+            ),
         )
         rec = machine.update(obs)
         if rec:
@@ -8119,6 +8138,26 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
             _decide("dispatch", station=station, handler="step_once", cur=cur, total=total)
             if getattr(self, "process_stage", False):
                 log.info("本区域处理完成（process_stage=True）⇒ 交给单步继续走门")
+            # 2026-12-02（作者裁定 C）：连续 N 步结论完全相同 ⇒ 判卡住。
+            # 归一化：去掉 flow#序号、帧名、数字（门宽/坐标每步都变，不算结论变化）。
+            _sig_txt = re.sub(r"flow#\d+|\[\d+_\d+\.jpg\]|\d+(?:\.\d+)?", "#", _step_out or "")
+            if _sig_txt == _prev_step_sig:
+                _same_steps += 1
+            else:
+                _prev_step_sig, _same_steps = _sig_txt, 1
+            if _same_steps >= SAME_STEP_LIMIT:
+                log.warning("连续 %d 步结论完全相同（%s…）⇒ 判定卡住，强制重置位置",
+                            _same_steps, (_step_out or "")[:60])
+                _same_steps = 0
+                _prev_step_sig = ""
+                try:
+                    _re_ok2 = bool(self.process_re_enter())
+                except Exception as exc:         # noqa: BLE001
+                    log.warning("（连续同结论）重置失败：%s: %s", type(exc).__name__, exc)
+                    _re_ok2 = False
+                log.info("（连续同结论）重置结果：%r", _re_ok2)
+                machine.restart_clock()
+                last_key = None
             time.sleep(0.4)
             quiet += 1
             continue

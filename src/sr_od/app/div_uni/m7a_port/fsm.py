@@ -75,7 +75,8 @@ class Obs:
     door_icon: bool = False                # 门图标命中
     enemy: bool = False                    # 敌人名牌命中
     panel: Optional[str] = None            # 命中的面板名（选祝福/点击空白处关闭…）
-    action: str = ""                       # 当前正在做的动作（人可读）
+    action: str = ""
+    progress_sig: str = ""                       # 当前正在做的动作（人可读）
     now: float = 0.0                       # 观测时间（默认取 time.monotonic）
 
     def __post_init__(self) -> None:
@@ -153,6 +154,8 @@ class Machine:
         self.recoveries = 0        # 强制恢复次数（诊断用）
         self._stuck_reported_at: Optional[float] = None
         self._last_obs: Optional[Obs] = None
+        #: 2026-12-02（作者裁定 A）：进展指纹（门宽分桶/门态/事件数/阶段行），变了就重置卡住计时
+        self._last_sig = ""
 
     # -- 标识 -----------------------------------------------------------
     @property
@@ -171,6 +174,15 @@ class Machine:
         new_task = classify_task(obs)
         new_stage = obs.stage_key
         old = self.progress_key
+        # ★ 2026-12-02（作者裁定 A）：**进展信号也重置卡住计时**。
+        #   实测（23:51~23:54）：flow 一路成功走近门（门宽 210→910），
+        #   但 FSM 状态恒为 IN_RUN/HUNTING_DOOR ⇒ 219 秒后被判"卡住"强制重置，白走一趟。
+        #   progress_sig 由调用方按"门宽分桶/门态/事件数/阶段行"算，窗口内一变就算有进展。
+        if obs.progress_sig and obs.progress_sig != self._last_sig:
+            self._last_sig = obs.progress_sig
+            if self.progress_key == old:
+                self.since = obs.now
+                self._stuck_reported_at = None
         self.world, self.task, self.stage_key = new_world, new_task, new_stage
         if self.progress_key != old:
             self.since = obs.now
