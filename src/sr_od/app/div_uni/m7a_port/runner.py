@@ -89,8 +89,16 @@ F_CROP = (998 / 1920, 473 / 1080, 40 / 1920, 30 / 1080)         # 屏幕中央�
 #   两侧括号都改成可选；进度/区域仍是必填。
 _STAGE_RE = re.compile(r"^\(?(\d+)/(\d+)\)?第(.)位面(?:-(.+))?$")
 
-#: 2026-12-02：阶段行 0.8 秒缓存（同一轮里 text/key 必须一致，见 _stage_text 注释）
-_STAGE_CACHE: dict = {"t": 0.0, "txt": ""}
+
+
+def _stage_invalidate() -> None:
+    """占位：**阶段行已不再缓存**（2026-12-02 作者要求建护栏）。
+
+    历史：这里曾实现 0.8 秒时间缓存，结果是**所有"等待阶段行变化"的循环都被毒化**
+    （21 处循环一直读到旧值；按 F 后等面板出现永远判失败）。现在同轮复用改为
+    显式传参 `_stage_key(txt=...)`，因此本函数只保留为兼容占位，不做任何事。
+    """
+    return None
 
 #: 合法区域名（照抄 M7A ``check_stage`` 的 keywords）。
 #: ★ 2026-11-24 01:35 实机：OCR 会读到截断的「(1/13)第一位面-战」（少一个"斗"），
@@ -1618,15 +1626,6 @@ def _stage_text() -> str:
     """
     from sr_od.app.div_uni.m7a_compat import auto, screen
 
-    # ★ 2026-12-02：**0.8 秒内复用同一次 OCR**。
-    #   同一轮里 `_stage_text()` 与 `_stage_key()` 各做一次 OCR（各约 0.3~1 秒），
-    #   两次之间画面一变就会出现"text 有、key 无"或反过来的矛盾（实测第 1/3 次读不一致）。
-    #   阶段行在同一轮里就该只有一个答案。
-    global _STAGE_CACHE
-    _now_s = time.monotonic()
-    if _STAGE_CACHE.get("txt") and (_now_s - _STAGE_CACHE.get("t", 0.0)) < 0.8:
-        return _STAGE_CACHE["txt"]
-
     txt = _norm_stage_text(auto.get_single_line_text(crop=screen.IN_RUN_LINE_CROP,
                                                     max_retries=1) or "")
     if txt and _parse_stage(txt) is not None:
@@ -1651,10 +1650,7 @@ def _stage_text() -> str:
         joined = _norm_stage_text("".join(t for (t, _x, _y) in sorted(g, key=lambda r: r[1])))
         if joined and _parse_stage(joined) is not None:
             log.info("阶段行拼接成功（单行 OCR 为空）：%r", joined)
-            _STAGE_CACHE = {"t": time.monotonic(), "txt": joined}
             return joined
-    if txt:
-        _STAGE_CACHE = {"t": time.monotonic(), "txt": txt}
     return txt
 
 
@@ -1700,9 +1696,15 @@ def _progress_key(key=None):
     return (k[0], k[1], k[3] if len(k) > 3 else "")
 
 
-def _stage_key():
-    """阶段行 → (序号, 总数, 位面, 区域)（每次都重新 OCR，供外部调用）。"""
-    return _parse_stage(_stage_text())
+def _stage_key(txt: str | None = None):
+    """阶段行 → 三元组。`txt` 可传入**本轮已读过**的阶段行文本，避免重复 OCR。
+
+    2026-12-02（作者要求建护栏）：**不再使用时间缓存**。
+    时间缓存会把所有"等待阶段行变化"的循环毒化（实测 21 处循环会一直读到旧值，
+    于是"按 F 后等待面板出现"永远判失败）。同轮复用一律走这个显式参数。
+    """
+    """阶段行 → (序号, 总数, 位面, 区域)。"""
+    return _parse_stage(txt if txt is not None else _stage_text())
 
 # ---------------------------------------------------------------- 走门
 def _door_box(du):
@@ -1850,6 +1852,8 @@ def _press_f_series(key0=None, label_hint: str | None = None) -> bool:
     none_streak = 0
     for _ in range(14):   # ★ 2026-11-29 08:5x：事件长文页 7 次点不完（r52 实测 7 次后误判 PANEL_GATE_STUCK），放宽到 14
         time.sleep(0.5)
+        # ★ 2026-12-02：等待"变化"的循环必须先作废缓存，否则读到按 F 前的旧阶段行
+        _stage_invalidate()
         # ① 先看是否弹出**事件面板**（右上角关闭按钮）—— 这是"交互成功但需要关面板"
         try:
             pos = _event_close_pos()
@@ -1874,8 +1878,14 @@ def _press_f_series(key0=None, label_hint: str | None = None) -> bool:
                 log.info("按 F 后阶段行持续消失且无事件面板（过场/其他界面）⇒ 视为已触发交互")
                 _decide("press_f", phase="result", label=_label, outcome="vanished")
                 return True
-    log.info("按 F 后没有任何变化 ⇒ 视为未生效")
-    _decide("press_f", phase="result", label=_label, outcome="no_change")
+    # ★ 2026-12-02（作者要求建护栏 #24）：**具名失败**，不许只返回 False。
+    #   实测 15:58：F 提示=事件、按键通道正常（面板事后确认弹出了），
+    #   但因为读阶段行被时间缓存毒化 ⇒ 这里返回 False，调用方以为是"按了没反应"。
+    #   现在失败路径带上唯一常量，日志/存证/回放都能精确检索它。
+    log.warning("%s：按 F 后 7 秒内既无事件面板也无阶段行变化（label=%r）",
+                PRESS_F_NO_EFFECT, _label)
+    _decide("press_f", phase="result", label=_label, outcome="no_change",
+            code=PRESS_F_NO_EFFECT)
     return False
 
 
@@ -1988,6 +1998,10 @@ def _note_door_try(sig) -> None:
     """
     log.info("门候选已试：sig=%r", sig)
 
+
+#: 2026-12-02（护栏 #24）：按 F 后"没生效"的**唯一**具名结论。
+#: 调用方/日志/回放都按它检索，避免再把"按了没反应"和"根本没按"混为一谈。
+PRESS_F_NO_EFFECT = "BLOCKED_F_NO_EFFECT"
 
 F_PRESS_WHITELIST = ("随意门", "事件", "战利品", "结束", "退出")
 
@@ -8419,41 +8433,6 @@ EV_X_RANGE = (200, 1720)
 EV_SWITCH_CONFIRM = 2
 
 
-def _ev_plausible(box, fp=None, frame=None) -> bool:
-    """候选框是否像事件：尺寸 / 位置 / 颜色（偏紫）。"""
-    try:
-        x1, y1 = box[0]
-        x2, y2 = box[1]
-        w = float(x2 - x1)
-        h = float(y2 - y1)
-        cx = (x1 + x2) / 2.0
-        if w < EV_MIN_W or h < 1.5 * w:
-            return False
-        if not (EV_X_RANGE[0] <= cx <= EV_X_RANGE[1]):
-            return False
-        # ★ 2026-11-30（作者裁定 A）：颜色判据**复用 event_templates 的唯一实现**
-        #   （原来手写 R/B>G+15；事件材质各异，改用饱和度+色彩丰富度更稳）
-        if frame is not None:
-            from sr_od.app.div_uni.m7a_port.event_templates import (
-                _frame_scale, verify_event_crop)
-            _k = _frame_scale(frame.shape[1])
-            _crop = frame[max(0, int(y1 * _k)):int(y2 * _k),
-                          max(0, int(x1 * _k)):int(x2 * _k)]
-            if _crop.size == 0:
-                return False
-            _ok_color, _s, _cf = verify_event_crop(_crop)
-            if not _ok_color:
-                return False
-        elif fp is not None:
-            # 没有整帧时的退路：仍用指纹均值做弱颜色判断（离线用例用）
-            r, g, b = fp[2]
-            if not (b > g + 15 and r > g + 15):
-                return False
-        return True
-    except Exception:                                # noqa: BLE001
-        return False
-
-
 #: 抖动重捕：单次幅度（dx/px≈0.000267 ⇒ 0.010 ≈ 37px）与每个事件的预算
 WIGGLE_DX = 0.020
 WIGGLE_BUDGET = 2
@@ -8534,9 +8513,11 @@ def _pick_event_box(frame, boxes, fp_locked=None):
       1. 有锁定指纹时，优先挑与它 `same_fp` 的框（可能有多个，取最靠中心的）；
       2. 都不与锁定指纹同源 ⇒ 视为"换目标"，取最靠中心的一个（并报告换了）；
       3. 没有锁定指纹 ⇒ 取最靠中心的一个。
-    取"最靠中心"而不是 boxes[0]，是因为同一区域可能同时有 2 个紫色框。
+    取"最靠中心"而不是 boxes[0]，是因为同一区域可能同时有 2 个事件框。
+    2026-12-02（作者裁定 A）：**不再做 `_ev_plausible` 二次过滤** ——
+    合法性只由 `event_yolo`（置信度 + `_geom_ok`）判一次；这里只负责"锁定同一个目标"。
     """
-    boxes = [b for b in (boxes or []) if _ev_plausible(b, _box_fingerprint(frame, b), frame)]
+    boxes = [b for b in (boxes or [])]
     if not boxes:
         return None, None, "none"
     global _EV_SWITCH_VOTES
@@ -8823,11 +8804,11 @@ def _flow_step_once_raw() -> str:
     # in_run：事件优先（**画框丢失时用卡尔曼预测位置**，作者 2026-11-30 要求）
     # ★ 2026-11-30（作者裁定 A）：**先按合理性闸门过滤**，再进分支。
     #   否则"只剩假框"时 boxes 非空 ⇒ 走"都不可信 ⇒ 不动作"，永远到不了抖动重捕。
+    # 2026-12-02（作者裁定 A）：**不再有第二道判据**。
+    #   旧的 `_ev_plausible`（“高≥1.5×宽”）是紫色壳时代的经验，会把 YOLO 认出的
+    #   油画事件（473x561，比例 1.19）否掉。合法性现在**只由 event_yolo 一处负责**
+    #   （置信度 + `_geom_ok`）。这里直接使用检测结果。
     _boxes_raw = boxes
-    boxes = [b for b in _boxes_raw
-             if _ev_plausible(b, _box_fingerprint(frame, b), frame)]
-    if len(boxes) != len(_boxes_raw):
-        log.info("事件候选过滤：%d → %d（剔除不可信）", len(_boxes_raw), len(boxes))
     if boxes:
         global _EV_ID_FP
         box, fp, why = _pick_event_box(frame, boxes, _EV_ID_FP)

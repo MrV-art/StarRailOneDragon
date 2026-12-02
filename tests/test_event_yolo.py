@@ -77,22 +77,53 @@ def test_event_boxes_in_1920_space():
     assert 0 <= y1 < y2 <= 1080 + 1
 
 
+#: 实机帧期望表（2026-12-02 逐帧实测）。**按帧写死**，因为"当天所有帧都该有事件"
+#: 这个假设是错的：走近后镜头会转向门/事件面板，那些帧里本来就没有 event。
+#: 名字前缀 → 期望类别（次优先级容忍：期望 event 的帧也允许只检出 door，但会记账）
+FRAME_EXPECT = {
+    "0001_082055": "event",
+    "0002_082643": "event",
+    "0003_082708": "event",
+    "0004_082735": "event",
+    "0005_082801": "event",
+    "0006_082827": "event",
+    "0007_082852": "event",
+    "0008_082917": "event",
+    "0009_082943": "event",
+    "0009_151251": "event",
+    "0013_160406": "event",
+    "0010_155633": "door",
+    "0011_155653": "door",
+    "0012_155741": "door",
+}
+
+
+def _kinds(img) -> set:
+    from sr_od.app.div_uni.m7a_port import event_yolo
+
+    return {d["kind"] for d in event_yolo.detect(img)}
+
+
 def test_real_frames_detect_event():
-    """实机帧：至少 80% 的当天帧要检出 event（实测 9/9）。"""
+    """实机帧：**逐帧核对期望类别**（比"80% 都检出 event"更准确、更防退化）。"""
     frames = sorted(FRAMES.glob("*.jpg"))
     if len(frames) < 3:
         pytest.skip("存证帧不足")
-    hit = 0
+    miss = []
     tot = 0
-    for p in frames[-12:]:
+    for p in frames:
+        want = FRAME_EXPECT.get(p.stem)
+        if not want:
+            continue
         img = _load(p)
         if img is None:
             continue
         tot += 1
-        if _yolo().event_boxes(img):
-            hit += 1
-    assert tot >= 3
-    assert hit / tot >= 0.8, f"实机帧检出率过低：{hit}/{tot}"
+        kinds = _kinds(img)
+        if want not in kinds:
+            miss.append(f"{p.stem} 期望 {want} 实得 {sorted(kinds) or '无'}")
+    assert tot >= 10, f"期望表覆盖太少：{tot}"
+    assert not miss, "实机帧类别不符：\n  " + "\n  ".join(miss)
 
 
 def test_art_assets_recognized():

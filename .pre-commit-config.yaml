@@ -143,6 +143,15 @@ repos:
         pass_filenames: false
         always_run: true
 
+      # ㉑ 安全护栏三件套（作者 2026-12-02："必须要查清楚，并且建立护栏，我才敢用"）
+      #    #22 禁止阶段行时间缓存  #23 事件区判据唯一  #24 按 F 失败必须具名
+      - id: safety-guard
+        name: 安全护栏（缓存/事件区判据/按F闭环）
+        entry: .venv/Scripts/python.exe tools/dbg/safety_gate.py
+        language: system
+        pass_filenames: false
+        always_run: true
+
       # ⑳ 决策分支去重：同一个函数里不许出现两份同一决策（实测害过两次）
       #    由来：flow 里有两份标题牌兜底、两份 station_select 分支，
       #    我按作者要求给第一份加闸门、第二份没加 ⇒ 首领区连跑两轮都被抢了开怪。

@@ -231,82 +231,49 @@ def direct_template_boxes(bgr, min_score: float = 0.62, max_hits: int = 3) -> li
 # ----------------------------------------------------------------------------- 合并入口
 def find_event_boxes(bgr, min_shell_score: float = 0.45,
                      kind: str | None = None) -> list[tuple]:
-    """**唯一入口**：YOLO（divergent.onnx, door+event）为主 → 紫色壳模板兜底 → 颜色校验。
+    """**事件框检测的唯一实现**：YOLO（divergent.onnx）+ 颜色校验。
 
-    2026-12-02 换主检测器（作者裁定）：
-      · 实机 4K 帧 bench：YOLO **9/9 检出 event**，分数 0.73~0.98，能认「腐败交易」油画；
-      · 旧「紫色壳 + 掩码模板」只认紫色面板 ⇒ 油画类 0 检出；
-      · 「41 张 art 平图模板匹配」实机会误检角色头发且 5.6 秒 ⇒ 不作为实现保留。
-    故：先 YOLO；YOLO 没给 event 时才走旧的紫色壳路径（保留它是因为它有离线用例覆盖）。
+    2026-12-02（作者裁定 A）：把并存的 4 条候选来源收敛成 1 条。
+    改前的 4 条 + 1 个后置判据互相打架（实测：YOLO 判 event 0.994，
+    `runner._ev_plausible` 却因"高≥1.5×宽"把 473x561 的油画框否掉 ⇒ flow 拿到 0 个）。
+    现在只剩：
+      · **检测**：`event_yolo.event_boxes()`（模型自带 NMS + `_geom_ok` 几何不变式）
+      · **材质校验**：`verify_event_crop()`（饱和度/色彩丰富度；灯泡这类灰度物体会被挡）
+    两条都是**各自概念的唯一实现**，不再有第二套候选来源。
+
+    :param bgr: 4K/1080 帧
+    :param min_shell_score: 已废弃（保留形参兼容旧调用，不再使用）
+    :param kind: 调用方**已算好**的界面类型；非 in_run 直接返回 []（模型训练域闸门）
     """
-    # ★ 2026-12-02（作者裁定 C·A）：**界面域闸门**。
-    #   `divergent.onnx` 是在**局内画面**上训练的；暂停面板/主页/结算等不属于训练域
-    #   （实测：暂停面板的角色大图被 model 判 event 0.812）。
-    #   `kind` 由调用方传它**已经算好的**界面类型 ⇒ 零额外开销，不在这里再做 OCR。
+    # 界面域闸门：`divergent.onnx` 只在局内画面上训练过；暂停面板/主页/结算不在域内
+    # （实测：暂停面板的角色大图被模型判 event 0.812）。
     if kind is not None and kind != "in_run":
         return []
 
     try:
         from sr_od.app.div_uni.m7a_port import event_yolo as _ey
+    except Exception as _e:                              # noqa: BLE001
+        print("  [EV] event_yolo 不可用（%s）⇒ 无检测器" % type(_e).__name__, flush=True)
+        return []
 
-        _yolo = _ey.event_boxes(bgr)
-        if _yolo:
-            # YOLO 的框已在原图坐标，且模型自带 NMS ⇒ 直接做颜色校验后返回
-            try:
-                _h, _w = bgr.shape[:2]
-                _keep = []
-                for _b in _yolo:
-                    _x1, _y1 = int(_b[0][0]), int(_b[0][1])
-                    _x2, _y2 = int(_b[1][0]), int(_b[1][1])
-                    _crop = bgr[max(0, _y1):_y2, max(0, _x1):_x2]
-                    if _crop.size == 0:
-                        continue
-                    _ok, _smean, _cf = verify_event_crop(_crop)
-                    if _ok:
-                        _keep.append(_b)
-                    else:
-                        print("  [EV-YOLO] 颜色校验不过 S=%.1f CF=%.1f ⇒ 丢弃" % (_smean, _cf), flush=True)
-                if _keep:
-                    return _keep
-            except Exception:                        # noqa: BLE001
-                return _yolo
-    except Exception as _e:                          # noqa: BLE001
-        print(f"  [EV-YOLO] 未启用（{type(_e).__name__}）⇒ 退回紫色壳模板", flush=True)
+    boxes = _ey.event_boxes(bgr)
+    if not boxes:
+        return []
 
-    boxes: list[tuple] = []
-    for b in shell_boxes(bgr):
-        score = confirm_by_shell_template(bgr, b)
-        if score >= min_shell_score:
-            boxes.append(b)
-    if not boxes:                                  # 外壳一个都没过 ⇒ 兜底
-        boxes = direct_template_boxes(bgr)
-    out: list[tuple] = []
-    for b in boxes + direct_template_boxes(bgr):
-        if not any(_iou(b, c) > 0.7 for c in out):
-            out.append(b)
-
-    # ★ 2026-11-30（作者裁定 A）：出口统一做**颜色/饱和度校验**。
-    #   灰度模板只负责"找候选"；"是不是事件"由 verify_event_crop 决定。
-    #   实测：灯泡/文字这类灰度物体 S≈35，事件 S≈107+ ⇒ 在这里被挡掉。
-    try:
-        _h, _w = bgr.shape[:2]
-        _k = _frame_scale(_w)
-        _keep: list[tuple] = []
-        for _b in out:
-            _x1, _y1 = int(_b[0][0] * _k), int(_b[0][1] * _k)
-            _x2, _y2 = int(_b[1][0] * _k), int(_b[1][1] * _k)
-            _crop = bgr[max(0, _y1):_y2, max(0, _x1):_x2]
-            if _crop.size == 0:
-                continue
-            _ok, _smean, _cf = verify_event_crop(_crop)
-            if _ok:
-                _keep.append(_b)
-            else:
-                print("  [EV] 剔除不可信候选 S=%.1f CF=%.1f" % (_smean, _cf), flush=True)
-        return _keep
-    except Exception:                                  # noqa: BLE001
-        return out
-
+    h, w = bgr.shape[:2]
+    keep: list[tuple] = []
+    for b in boxes:
+        x1, y1 = int(b[0][0]), int(b[0][1])
+        x2, y2 = int(b[1][0]), int(b[1][1])
+        crop = bgr[max(0, y1):y2, max(0, x1):x2]
+        if crop.size == 0:
+            continue
+        ok, s_mean, cf = verify_event_crop(crop)
+        if ok:
+            keep.append(b)
+        else:
+            print("  [EV] 剔除不可信候选 S=%.1f CF=%.1f" % (s_mean, cf), flush=True)
+    return keep
 
 
 def _oblique_template_boxes(bgr, min_score: float = 0.55, max_hits: int = 2) -> list[tuple]:

@@ -59,9 +59,22 @@ MAX_H_RATIO = 0.88
 AR_RANGE = (0.45, 1.15)
 
 
+#: 2026-12-02（收敛成一套判据）：把原先散在 `runner._ev_plausible` 里的两条
+#: **与外观无关**的不变式搬到这里，避免"删掉旧判据顺手丢了保护"：
+#:   · 最小宽度：太小的框不可能是事件（r99 假目标 56x102 就是靠它挡的）
+#:   · 中心 x 范围：贴左右边缘的框是墙/柱子/招牌，不是立在场地里的事件
+MIN_W_RATIO = 0.04          # 4K: 154px（实测最远的事件 329px，留足余量）
+CX_RATIO = (0.104, 0.896)   # 沿用旧实现 EV_X_RANGE（1920 空间 200~1720）
+
+
 def _geom_ok(box, w: int, h: int) -> bool:
     (x1, y1), (x2, y2) = box
     bw, bh = max(1, x2 - x1), max(1, y2 - y1)
+    if bw < MIN_W_RATIO * w:                       # 太小 ⇒ 不是事件
+        return False
+    cx = (box[0][0] + box[1][0]) / 2.0
+    if not (CX_RATIO[0] * w <= cx <= CX_RATIO[1] * w):   # 贴边 ⇒ 墙/柱子/招牌
+        return False
     if bh / float(h) > MAX_H_RATIO:
         return False
     ar = bw / float(bh)

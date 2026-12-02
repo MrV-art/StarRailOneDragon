@@ -125,8 +125,10 @@ def plan_once() -> str:
         _area_now = (_k[3] if _k else "") or ""
     except Exception:                                  # noqa: BLE001
         _area_now = ""
+    # 2026-12-02：**复用 runner 的唯一实现**（原来这里写死了三个字，
+    # 漏掉「异常」⇒ 异常区里事件被当"非事件区"忽略，实机预演就报过这句话）。
     _area_ok_event = bool(_area_now) and any(
-        k in _area_now for k in ("事件", "奖励", "遭遇"))
+        k in _area_now for k in R.EVENT_AREA_TYPES)
     try:
         _n_boxes = len(ET.find_event_boxes(frame) or [])
     except Exception:                                  # noqa: BLE001
