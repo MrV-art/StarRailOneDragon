@@ -114,10 +114,14 @@ def plan_once() -> str:
     # 门（只读）—— 与 flow 同一判据：滞回版 `_door_state_stable`（不是单帧 `_door_lock_state`）
     _stage_now = R._stage_text() or ""
     try:
-        _d_state, _d_box = R._door_state_stable(frame, stage=_stage_now)
+        # ★ 2026-12-02 修：`_door_state_stable` 返回 **(state, box, rule) 三个值**，
+        #   这里原来只解包两个 ⇒ `ValueError: too many values to unpack (expected 2)`
+        #   ⇒ 每次都被 except 吞掉、`_d_state` 变 None，预演永远报"门态判定异常 ValueError"。
+        #   （离线 130 帧直接调该函数 0 异常 —— 说明函数没问题，是**调用方解包写错**）
+        _d_state, _d_box, _d_rule = R._door_state_stable(frame, stage=_stage_now)
     except Exception as _e_d:                          # noqa: BLE001
-        _d_state, _d_box = None, None
-        out.append(f"门态判定异常 {type(_e_d).__name__}")
+        _d_state, _d_box, _d_rule = None, None, f"异常 {type(_e_d).__name__}"
+        out.append(f"门态判定异常 {type(_e_d).__name__}: {_e_d}")
     # 区域准入：只有 事件/奖励/遭遇 三区的事件框才算事件（与 flow 同一条）
     _area_now = ""
     try:

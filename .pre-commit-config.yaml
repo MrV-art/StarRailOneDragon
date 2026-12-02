@@ -152,6 +152,16 @@ repos:
         pass_filenames: false
         always_run: true
 
+      # ㉕ 解包数量校验：函数返回 N 个值，调用方必须解包 N 个
+      #    由来：`_door_state_stable` 改成返回 3 个值后，plan 仍解包 2 个 ⇒
+      #    ValueError 被 except 吞掉 ⇒ 预演长期报"门态判定异常"，门态退化成 None。
+      - id: arity-check
+        name: 解包数量校验（返回值 arity）
+        entry: .venv/Scripts/python.exe tools/dbg/arity_gate.py
+        language: system
+        pass_filenames: false
+        always_run: true
+
       # ⑳ 决策分支去重：同一个函数里不许出现两份同一决策（实测害过两次）
       #    由来：flow 里有两份标题牌兜底、两份 station_select 分支，
       #    我按作者要求给第一份加闸门、第二份没加 ⇒ 首领区连跑两轮都被抢了开怪。
