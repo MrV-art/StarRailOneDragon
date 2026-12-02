@@ -5724,7 +5724,9 @@ def _find_confirm_point_ref(bgr=None):
         rows = _ocr_frame_norm(bgr)
     except Exception:                                  # noqa: BLE001
         return None
-    cands = [(rx, ry) for (t, rx, ry) in rows if "确认" in (t or "") and ry >= 0.60]
+    # 2026-12-02 实测：事件页按钮写「确定」（ry≈0.642），选择页写「确认」（ry≈0.90）
+    cands = [(rx, ry) for (t, rx, ry) in rows
+             if any(k in (t or "") for k in ("确认", "确定")) and ry >= 0.45]
     if not cands:
         return None
     rx, ry = min(cands, key=lambda p: abs(p[1] - 0.90))     # 取最靠底部那条
@@ -5855,6 +5857,109 @@ def _handle_choice_page() -> bool:
     return ok
 
 
+#: 事件选项页的具名终态（作者 2026-12-02 评审：失败不许静默）
+BLOCKED_EVENT_OPTION_UNCONFIRMABLE = "BLOCKED_EVENT_OPTION_UNCONFIRMABLE"
+BLOCKED_EVENT_DIALOG_TIMEOUT = "BLOCKED_EVENT_DIALOG_TIMEOUT"
+
+#: 事件选项页参数（评审定稿）
+EV_OPTION_TRIES = 10          #: 与 M7A 同值：连续 10 次确认失败就报错
+EV_DIALOG_SECONDS = 120.0     #: 与 M7A 同值：整页处理硬超时
+
+
+def _event_options_right() -> list:
+    """读右侧选项区，返回 [(中心x_norm, 中心y_norm, 文本)]（**只读**，不发输入）。
+
+    复用 `_ocr_frame_norm`（全屏 OCR）而不是旧脚本的 `ocr_items`：
+    旧脚本用的是 1920 物理坐标 + 自己的输入通道，这里是 4K 归一化坐标，两套不能混。
+    选项的判据沿用旧脚本实测过的两条：
+      · 只取屏幕右侧（rx ≥ 0.62，M7A 也是 cx > 2500/3840≈0.65）
+      · 文本里必须带 `❇`（差分宇宙选项标记）或 `获得/失去/放弃` 这类代价词
+    """
+    try:
+        rows = _ocr_frame_norm()
+    except Exception:                                  # noqa: BLE001
+        return []
+    marked = []
+    fallback = []
+    for (txt, rx, ry) in rows:
+        t = (txt or "").strip()
+        if rx < 0.62 or not t:
+            continue
+        if not (0.28 <= ry <= 0.86):
+            continue
+        if "❇" in t:
+            # ★ 实测：选项的**第一行**带 ❇，紧接着的说明行不带。
+            #   以前把说明行也当选项 ⇒ 随机可能"选中"一段说明文字（点上去等于选上一项）。
+            marked.append((rx, ry, t))
+        elif any(k in t for k in ("获得", "失去", "放弃")):
+            fallback.append((rx, ry, t))
+    out = marked or fallback
+    out.sort(key=lambda r: r[1])                       # 从上到下
+    return out
+
+
+def _event_confirm_visible() -> bool:
+    """「确定」是否已经露出来（选项被折叠时它是不见的）。"""
+    try:
+        for (txt, rx, ry) in _ocr_frame_norm():
+            # 实测事件页「确定」在 (rx≈0.886, ry≈0.642)；选择页的「确认」在底部。
+            if any(k in (txt or "") for k in ("确定", "确认")) and rx >= 0.72 and 0.45 <= ry <= 0.92:
+                return True
+    except Exception:                                  # noqa: BLE001
+        return False
+    return False
+
+
+def _reveal_event_confirm() -> bool:
+    """**让「确定」露出来**（M7A `reveal_event_confirm` 的等价物）。
+
+    实测：选项超过 3 个时会折叠，必须先点一下选项区（选中首项）才滚出「确定」。
+    这里点「最后一个选项」——随机策略下它本来就是候选之一，顺带完成“选中”。
+    """
+    if _event_confirm_visible():
+        return True
+    opts = _event_options_right()
+    if not opts:
+        return False
+    rx, ry, _t = opts[-1]
+    _send_click_norm(rx, ry)
+    time.sleep(0.6)
+    return _event_confirm_visible()
+
+
+def _event_option_pick(max_tries: int = EV_OPTION_TRIES) -> tuple:
+    """随机选一个选项并**验证它真的被选中**（失败就换下一个，最多 max_tries 次）。
+
+    :return: (ok, detail)。ok=False 时 detail 里带 BLOCKED_EVENT_OPTION_UNCONFIRMABLE
+    """
+    import random as _rnd
+
+    started = time.monotonic()
+    for attempt in range(1, max_tries + 1):
+        if time.monotonic() - started > EV_DIALOG_SECONDS:
+            return False, BLOCKED_EVENT_DIALOG_TIMEOUT
+        opts = _event_options_right()
+        if not opts:
+            return False, "选项区读不到（OCR 空）"
+        # 随机（作者 2026-11-29 策略）；用 attempt 打散，避免每次同一项
+        idx = _rnd.randrange(len(opts))
+        rx, ry, txt = opts[idx]
+        log.info("事件选项：第 %d/%d 次尝试，随机选第 %d 项（%r）",
+                 attempt, max_tries, idx + 1, txt[:18])
+        _send_click_norm(rx, ry)
+        time.sleep(0.6)
+        # 选中验证：结构上没有“选中态”可读，用 M7A 同一判据 —— **「确定」出现即可确认**
+        if _reveal_event_confirm():
+            pos = _find_confirm_point_ref()
+            if pos is None:
+                return False, "「确定」可见但定位失败"
+            _send_click_norm(pos[0] / REF_W, pos[1] / REF_H)
+            time.sleep(0.8)
+            return True, f"选了第 {idx + 1} 项（{txt[:14]}）"
+        log.info("事件选项：第 %d 次未露出「确定」⇒ 换一项", attempt)
+    return False, BLOCKED_EVENT_OPTION_UNCONFIRMABLE
+
+
 def _handle_event_ui(max_pages: int = 12) -> bool:
     """把「模拟宇宙 · 事件」页**翻到底**：点 ▼ 翻页；遇选项/确认页点「确定」。
 
@@ -5931,12 +6036,19 @@ def _handle_event_ui(max_pages: int = 12) -> bool:
             if pos:
                 x, y = pos
                 log.info("事件页正文不再变化（%r）⇒ 按文字点「确定」@(%d,%d)", txt[:12], x, y)
-                # 2026-11-29 09:3x: 正文不再变化 => 选项页, 先点第一个选项
-                if _click_first_event_option():
-                    time.sleep(1.2)
-                    if _click_confirm_icon():
-                        time.sleep(0.8)
+                # ★ 2026-12-02（作者评审通过）：选项页 ⇒ **随机选 + 选中验证 + 失败换项**
+                #   （旧的 `_click_first_event_option()` 永远点第一个、且不验证是否选中）
+                _ok_opt, _why_opt = _event_option_pick()
+                if _ok_opt:
+                    log.info("事件选项处理完成：%s", _why_opt)
+                    same = 0
+                    last_txt = ""
+                    time.sleep(0.6)
                     continue
+                log.warning("事件选项无法确认：%s", _why_opt)
+                _decide("event_option", result=_why_opt)
+                if _why_opt.startswith("BLOCKED_"):
+                    return False
             else:
                 x, y = EVENT_PAGE_CONFIRM
                 # 2026-11-29 09:2x: 找不到确定文字 => 这是选项页, 点第一个选项
