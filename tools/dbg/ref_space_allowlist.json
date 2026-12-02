@@ -1,0 +1,65 @@
+{
+  "_说明": "ref_space_gate 的白名单。每条必须写 reason（为什么这里的 1920/1080 是合法的）。line 必须是**去缩进后的整行原文**，改了代码就要同步更新。",
+  "allow": [
+    {
+      "file": "event_templates.py",
+      "line": "坐标约定：返回 **1920 归一化空间**的框（与 runner 里 `_interact_candidates` 一致）。",
+      "reason": "文档字符串：明确声明本模块返回 1920 归一化空间（旧检测器的对外契约）"
+    },
+    {
+      "file": "event_yolo.py",
+      "line": "\"\"\"只取 event 类，按分数降序，返回 **1920 空间**的 [(x1,y1),(x2,y2)]。",
+      "reason": "文档字符串：event_boxes() 的对外契约就是 1920 空间（调用方负责换算）"
+    },
+    {
+      "file": "runner.py",
+      "line": "2. 偏差 ``bias = 框中心x - 960``；|bias| > 60 就按比例转视角（不动腿）；",
+      "reason": "文档字符串：描述旧实现，非可执行代码"
+    },
+    {
+      "file": "runner.py",
+      "line": "if tl[1] > 0.22 * 1080:              # 只在顶部 22% 内算名牌",
+      "reason": "tl 来自 auto.calculate_text_position()，那是 M7A 兼容层的 **1920 归一化 OCR** 坐标，因此 0.22*1080 合法"
+    },
+    {
+      "file": "runner.py",
+      "line": "而 `_approach_and_attack`（auto.mouse_click(960,540)）和巡逻（960,520）照旧点击",
+      "reason": "注释：描述旧实现历史，非可执行代码"
+    },
+    {
+      "file": "runner.py",
+      "line": "if cy < min_y * 1080:",
+      "reason": "同上：cy 来自 auto.calculate_text_position()（1920 归一化 OCR 坐标）"
+    },
+    {
+      "file": "runner.py",
+      "line": "bgr = cv2.resize(bgr, (1920, int(round(h0 * 1920.0 / w0))), interpolation=cv2.INTER_AREA)",
+      "reason": "标题牌检测的**约定输入**就是 1920 宽图（event_mask 图是 1920 制的），这里主动降采样到 1920 是协议要求"
+    },
+    {
+      "file": "runner.py",
+      "line": "_TITLE_UI_X0 = int(0.86 * 1920)",
+      "reason": "标题牌检测工作在 1920 宽图上（同一函数的约定），此处按 1920 计右侧 UI 边界"
+    },
+    {
+      "file": "runner.py",
+      "line": "out = [(x, y) for (x, y) in out if int(x) < int(0.86 * 1920)]",
+      "reason": "同上：同一个 1920 宽图里的过滤"
+    },
+    {
+      "file": "runner.py",
+      "line": "frame = cv2.resize(frame, (1920, int(round(h0 * 1920.0 / w0))),",
+      "reason": "OCR 前统一缩到 1920 宽（M7A 兼容层 OCR 的输入协议）"
+    },
+    {
+      "file": "runner.py",
+      "line": "x1, y1 = int(crop[0] * 1920), int(crop[1] * 1080)",
+      "reason": "把 **比例式 crop** 换成 1920 空间像素（auto.* 的 crop 参数就是 1920 空间）"
+    },
+    {
+      "file": "runner.py",
+      "line": "x2, y2 = x1 + int(crop[2] * 1920), y1 + int(crop[3] * 1080)",
+      "reason": "同上：比例式 crop → 1920 空间像素"
+    }
+  ]
+}

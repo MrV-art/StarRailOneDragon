@@ -25,8 +25,12 @@ from __future__ import annotations
 class DoorTracker:
     """门中心的一维 α-β 跟踪器（带已知控制输入）。"""
 
-    def __init__(self, v0: float = 3460.0, alpha: float = 0.65, beta: float = 0.25,
-                 center_px: float = 960.0):
+    # ★ 2026-12-02（作者要求全工程审批）：**按 4K 参考空间标定**。
+    #   原来 center_px=960 / v0=3460 是 1920 空间的标定值，而 flow 喂进来的是 4K 坐标
+    #   ⇒ err 恒偏 +960、预测位移只有真实的一半 ⇒ 丢框后在同一方向上反复大转。
+    #   实测 4K 增益：dx=0.12 让门移动 872px ⇒ ≈7270 px per dx_ratio。
+    def __init__(self, v0: float = 7270.0, alpha: float = 0.65, beta: float = 0.25,
+                 center_px: float = 1920.0):
         self.x: float | None = None
         self.v: float = v0            # px per unit dx_ratio（实测 ≈3460）
         self.alpha = alpha

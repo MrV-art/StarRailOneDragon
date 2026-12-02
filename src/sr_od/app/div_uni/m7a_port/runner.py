@@ -1545,7 +1545,7 @@ def _approach_and_attack(self, max_steps: int = 10) -> bool:
     from sr_od.app.div_uni.m7a_compat import auto
 
     for step in range(1, max_steps + 1):
-        (_check_attack_enabled() and auto.mouse_click(960, 540))
+        (_check_attack_enabled() and auto.mouse_click(REF_CX, REF_W * 9 // 16))
         time.sleep(0.35)
         if auto.find_element(STAGE_TEMPLATE, "image", 0.9, crop=STAGE_CROP) is None:
             log.info("阶段图标消失 ⇒ 已进入战斗（第 %d 步）", step)
@@ -2965,7 +2965,7 @@ def _walk_into_door(self, before_stage: str, max_forward: float = 25.0) -> bool:
         (x1, y1), (x2, y2) = box
         cx = (x1 + x2) // 2
         height = y2 - y1
-        offset = cx - 960
+        offset = cx - REF_CX
         if abs(offset) > 90:
             # ★ 横移在障碍前常原地不动 ⇒ 改成转镜头对准（符号自校准）
             _turn_to_door(box, max_steps=2)
@@ -3950,7 +3950,7 @@ def _steer_until_f(self, max_seconds: float = 20.0, target=None) -> bool:
             continue
         (x1, _y1), (x2, _y2) = box
         cx = (x1 + x2) // 2
-        bias = cx - 960
+        bias = cx - REF_CX
         if abs(bias) > 60:
             deg = max(-28.0, min(28.0, bias / 14.0))     # 偏差 -> 转向角（比例控制）
             _turn_ctx("door_in_view_center", "fine", deg / 120.0)
@@ -4878,7 +4878,7 @@ def _battle_step(max_walk: float = 3.0) -> str:
     if not _check_attack_enabled():
         return "确认有敌人，但 ATTACK_ENABLED=False ⇒ 跳过平A"
     try:
-        auto.mouse_move(960, 540)
+        auto.mouse_move(REF_CX, REF_W * 9 // 16)
     except Exception:                                  # noqa: BLE001
         pass
     time.sleep(0.1)
@@ -4994,7 +4994,7 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
             # 2026-11-29 14:2x（作者：差分宇宙的怪站着不动；攻击距离因角色而异）：
             #   攻击 → 小幅前进 → 再攻击，最多 10 步（约 4 米）。
             for _ in range(10):
-                auto.mouse_move(960, 540)
+                auto.mouse_move(REF_CX, REF_W * 9 // 16)
                 time.sleep(0.1)
                 _left_click()
                 time.sleep(0.5)
@@ -6983,7 +6983,7 @@ def _interact_event(self, box, key0=None):
                 stable = []
             if not stable:
                 return None
-            b = min(stable, key=lambda bb: abs((bb[0][0] + bb[1][0]) / 2.0 - 960.0))
+            b = min(stable, key=lambda bb: abs((bb[0][0] + bb[1][0]) / 2.0 - REF_CX))
             return ((b[0][0] * sc, b[0][1] * sc), (b[1][0] * sc, b[1][1] * sc))
 
         _fr0 = _frame_grab()
@@ -7003,7 +7003,7 @@ def _interact_event(self, box, key0=None):
                 _fr2 = _frame_grab()
                 if _fr2 is not None:
                     _sc2 = float(_fr2.shape[1]) / 1920.0
-                    _b = min(_chk, key=lambda bb: abs((bb[0][0] + bb[1][0]) / 2.0 - 960.0))
+                    _b = min(_chk, key=lambda bb: abs((bb[0][0] + bb[1][0]) / 2.0 - REF_CX))
                     _cx2 = ((_b[0][0] + _b[1][0]) / 2.0) * _sc2
                     _fw2 = float(_fr2.shape[1])
                     _err2 = abs(_cx2 - _fw2 * 0.5)
@@ -8653,14 +8653,14 @@ def _pick_event_box(frame, boxes, fp_locked=None):
         same_ok = [b for (b, ok) in same if ok]
         if same_ok:
             _EV_SWITCH_VOTES = 0
-            best = min(same_ok, key=lambda b: abs(_cx(b) - 960))
+            best = min(same_ok, key=lambda b: abs(_cx(b) - REF_CX))
             return best, _box_fingerprint(frame, best), "same"
         _EV_SWITCH_VOTES += 1
-        best = min(boxes, key=lambda b: abs(_cx(b) - 960))
+        best = min(boxes, key=lambda b: abs(_cx(b) - REF_CX))
         if _EV_SWITCH_VOTES < EV_SWITCH_CONFIRM:
             return None, None, "pending"
         return best, _box_fingerprint(frame, best), "switched"
-    best = min(boxes, key=lambda b: abs(_cx(b) - 960))
+    best = min(boxes, key=lambda b: abs(_cx(b) - REF_CX))
     return best, _box_fingerprint(frame, best), "new"
 
 
@@ -9030,8 +9030,10 @@ def _flow_step_once_raw() -> str:
         if pred is not None:
             # ★ 卡尔曼：画框被角色挡住时，用预测位置继续决策（不判"没目标"）
             cx_p = int(round(pred))
-            err = cx_p - 960
-            dead = int(0.015 * 1920)
+            # 2026-12-02：改成参考空间常量（原来硬编码 960 / 0.015*1920，
+            # 而 cx_p 是 4K 坐标 ⇒ err 恒偏 +960 ⇒ 丢框后一直同一方向补偿）
+            err = cx_p - REF_CX
+            dead = int(REF_DEAD_RATIO * REF_W)
             if abs(err) <= dead:
                 _send_key_raw("w", up=False)
                 import time as _t3

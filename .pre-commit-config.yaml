@@ -152,6 +152,16 @@ repos:
         pass_filenames: false
         always_run: true
 
+      # ㉖ 参考空间字面量：4K 代码里不许出现 1920 空间写法（作者"整个工程审批"）
+      #    由来：TargetTracker 的 center=960/v0=3460、`err = cx_p - 960`、
+      #    `mouse_move(960,540)` 全是 1920 空间写法 ⇒ 丢框后同一方向反复大转。
+      - id: ref-space
+        name: 参考空间字面量（4K 代码不许写 1920 空间）
+        entry: .venv/Scripts/python.exe tools/dbg/ref_space_gate.py
+        language: system
+        pass_filenames: false
+        always_run: true
+
       # ㉕ 解包数量校验：函数返回 N 个值，调用方必须解包 N 个
       #    由来：`_door_state_stable` 改成返回 3 个值后，plan 仍解包 2 个 ⇒
       #    ValueError 被 except 吞掉 ⇒ 预演长期报"门态判定异常"，门态退化成 None。

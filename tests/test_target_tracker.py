@@ -72,8 +72,16 @@ def test_same_fp_tolerance():
 
 
 def test_miss_and_likely_centered():
+    """丢失但误差小 ⇒ 判"可能已居中"。
+
+    ★ 2026-12-02（作者裁定 A）：**数值改用参考空间（4K）**。
+      原来写 965.0 —— 那是 1920 空间里"离中心 5px"的值；
+      tracker 的 center 已从 960 改成 1920（4K 中心）⇒ 965 变成"离中心 955px"，
+      用例就红了。现在用 1935.0（离 4K 中心 15px），语义不变。
+    """
     t = TargetTracker()
-    t.update(965.0, 0.0)                       # 已经很接近中心
+    assert t.center == 1920.0, f"tracker 中心必须是 4K 参考中心，实得 {t.center}"
+    t.update(1935.0, 0.0)                      # 离中心 15px（参考空间）
     t.predict(0.0)
     t.miss()
     assert t.misses == 1
