@@ -68,6 +68,16 @@ def _frame_scale(w: int) -> float:
 
 
 # ----------------------------------------------------------------------------- ① 外壳
+# =============================================================================
+# ⚠️ 以下 4 个函数是**旧检测链的残留**（紫色壳时代），目前只有旧用例在调用：
+#     shell_boxes / confirm_by_shell_template / direct_template_boxes / _oblique_template_boxes
+#   它们返回 **1920 空间**坐标，与现在的「全链路 4K 参考空间」不一致，
+#   **生产代码已不再调用**（`find_event_boxes` 现在只走 YOLO）。
+#   作者 2026-12-02：「所有参考空间都改成 4k」 ⇒ 这里显式标记为 DEPRECATED，
+#   禁止再从 runner / plan 调用（ref_space 闸门会检查调用点）。
+#   下一步：等新用例覆盖够了对这些函数做删除（见 docs/待办.md）。
+# =============================================================================
+
 def shell_boxes(bgr) -> list[tuple]:
     """外壳几何检测，返回 1920 空间的框（不含画心信息，故对任意事件成立）。"""
     import cv2
@@ -261,10 +271,13 @@ def find_event_boxes(bgr, min_shell_score: float = 0.45,
         return []
 
     h, w = bgr.shape[:2]
+    # `event_yolo` 返回 **4K 参考空间**；裁图要用**这一帧自己的像素** ⇒ 先换回来。
+    from sr_od.app.div_uni.m7a_port.runner import REF_W as _REF_W
+    _kf = w / _REF_W if _REF_W else 1.0
     keep: list[tuple] = []
     for b in boxes:
-        x1, y1 = int(b[0][0]), int(b[0][1])
-        x2, y2 = int(b[1][0]), int(b[1][1])
+        x1, y1 = int(round(b[0][0] * _kf)), int(round(b[0][1] * _kf))
+        x2, y2 = int(round(b[1][0] * _kf)), int(round(b[1][1] * _kf))
         crop = bgr[max(0, y1):y2, max(0, x1):x2]
         if crop.size == 0:
             continue

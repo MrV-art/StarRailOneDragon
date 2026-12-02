@@ -63,8 +63,13 @@ def test_model_contract():
     assert "'door'" in names and "'event'" in names, names
 
 
-def test_event_boxes_in_1920_space():
-    """坐标约定：返回 1920 空间（调用方按 1920 算 cx）。
+def test_event_boxes_in_reference_space():
+    """坐标约定：返回 **参考空间（4K）**，调用方直接用 `REF_CX` 比较。
+
+    ★ 2026-12-02 修根因（作者："所有参考空间都改成 4K"）：
+      旧版返回 1920 空间，flow 却用 REF_CX=1920（4K 中心）比较 ⇒
+      实测 YOLO 框 (2850,399)-(3417,1152)（4K，右侧，真值 err=+1213）
+      被换算成 raw_cx=1566 ⇒ err=-354 ⇒ **转向反了** ⇒ 事件被转出画面。
 
     2026-12-02 修：原来用"最新一帧"当样本，而最新帧可能正好是**镜头对着门**的画面
     （连续跑时每步都会产生新帧）⇒ 用例随运行状态随机变红。
@@ -80,8 +85,12 @@ def test_event_boxes_in_1920_space():
     boxes = _yolo().event_boxes(img)
     assert boxes, f"{frames[0].name} 没检出 event（该帧实测应有事件）"
     (x1, y1), (x2, y2) = boxes[0]
-    assert 0 <= x1 < x2 <= 1920 + 1, f"框未换算到 1920 空间：{(x1, y1, x2, y2)}"
-    assert 0 <= y1 < y2 <= 1080 + 1
+    h, w = img.shape[:2]
+    assert 0 <= x1 < x2 <= w + 1, f"框超出参考空间宽度 {w}：{(x1, y1, x2, y2)}"
+    assert 0 <= y1 < y2 <= h + 1, f"框超出参考空间高度 {h}：{(x1, y1, x2, y2)}"
+    from sr_od.app.div_uni.m7a_port import runner as _R
+    assert _R.REF_CX == w // 2, (
+        f"REF_CX={_R.REF_CX} 与帧宽 {w} 不匹配 ⇒ 说明又出现两个坐标空间")
 
 
 #: 实机帧期望表（2026-12-02 逐帧实测）。**按帧写死**，因为"当天所有帧都该有事件"

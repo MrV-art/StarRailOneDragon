@@ -126,19 +126,23 @@ def detect(bgr, conf: float = 0.35) -> list[dict]:
 
 
 def event_boxes(bgr, conf: float = 0.35) -> list[tuple]:
-    """只取 event 类，按分数降序，返回 **1920 空间**的 [(x1,y1),(x2,y2)]。
+    """只取 event 类，按分数降序，返回 **参考空间（4K）** 的 [(x1,y1),(x2,y2)]。
 
-    ★ 2026-12-02：必须与旧实现同一约定 —— `event_templates._frame_scale()` 说明
-    "4K 帧 → 1920 空间"，`shell_boxes` 等全部返回 1920 空间；调用方
-    （`_box_fingerprint` / `raw_cx` / 事件框中心）都按 1920 空间算。
-    模型输出是原图坐标，这里统一换算，否则 `raw_cx` 会是 2 倍（实机验证时发现需换算）。
+    ★★ 2026-12-02 修根因（作者：「所有参考空间都改成 4K」）
+    旧版本这里做了 `k = 1920/w` 的换算，返回 1920 空间；而 flow 用 REF_CX=1920（**4K 中心**）
+    去比 ⇒ 实测：YOLO 框 (2850,399)-(3417,1152)（4K，屏幕右侧，真实 err=+1213）
+    被换算成 raw_cx=1566 ⇒ err=-354 ⇒ **转向反了** ⇒ 事件被转出画面 ⇒ 之后每帧"无检出"。
+    现在**不再缩放**：模型输出即参考空间坐标，全链路一个空间。
     """
-    h, w = (bgr.shape[:2] if bgr is not None else (1080, 1920))
-    k = 1920.0 / max(1, w)
     hits = [d for d in detect(bgr, conf) if d["kind"] == "event"]
     hits.sort(key=lambda d: -d["score"])
-    out = []
-    for d in hits:
-        (x1, y1), (x2, y2) = d["box"]
-        out.append(((int(x1 * k), int(y1 * k)), (int(x2 * k), int(y2 * k))))
-    return out
+    # ★ 2026-12-02（作者裁定）：对外一律 **4K 参考空间**，与输入帧宽无关。
+    #   模型输出是"这一帧"的像素坐标：4K 帧恰好等于参考空间，1920 帧就不是。
+    #   用例实测：1920 fixture 上模板中心 382 vs 标题牌 780（差 398px）就是这么来的。
+    # 参考空间常量从 runner 懒加载（runner 在模块级 import 本文件 ⇒ 必须函数内 import 避免循环）
+    from sr_od.app.div_uni.m7a_port.runner import REF_W as _REF_W
+    w = (bgr.shape[1] if bgr is not None else _REF_W)
+    k = _REF_W / max(1, w)
+    return [((int(round(d["box"][0][0] * k)), int(round(d["box"][0][1] * k))),
+             (int(round(d["box"][1][0] * k)), int(round(d["box"][1][1] * k))))
+            for d in hits]

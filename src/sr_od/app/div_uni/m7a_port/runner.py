@@ -6752,7 +6752,8 @@ def _find_event_titles(bgr=None):
       · 找"纯白像素" ∩ "黑色底" ⇒ 剩下标题牌上的白字；
       · 用两张 mask 图（`event_mask.jpg` / `event_mask_clean.jpg`）扣掉固定 UI（血条/称号等）；
       · 膨胀(8×55)+腐蚀(6×40)×2 把字连成块；只要扁长块(h≤22)。
-    返回：标题牌中心点列表 [(cx, cy)]（1920 归一化坐标）；空列表 = 没看到标题牌。
+    返回：标题牌中心点列表 [(cx, cy)]，**参考空间（4K）坐标**（作者 2026-12-02：
+          「所有参考空间都改成 4K」）。内部仍按 M7A 的 1920 尺度做检测，出口 ×k 换算一次。
     """
     import cv2
     import numpy as np
@@ -6815,6 +6816,10 @@ def _find_event_titles(bgr=None):
     # ★ 2026-12-01（作者裁定 A）：**排除右侧固定 UI 区**的假阳性
     #   （实测：队伍栏角色名「大丽花」x=1749/1920=91%，与标题牌同为"黑底纯白字+扁长块"）
     out = [(x, y) for (x, y) in out if int(x) < int(0.86 * 1920)]
+    # ★ 2026-12-02（作者裁定）：出口统一换算到**参考空间（4K）**，全链路一个空间。
+    #   原来返回 1920，调用方要么忘记换算（实战事故），要么各写一次 ×2（重复实现）。
+    _k_title = REF_W / 1920.0
+    out = [(int(round(x * _k_title)), int(round(y * _k_title))) for (x, y) in out]
     out.sort()
     if len(out) == 2 and out[1][0] - out[0][0] < 150:
         out = [((out[0][0] + out[1][0]) // 2, out[0][1])]
@@ -8617,14 +8622,11 @@ def _pick_title_plate(bgr=None):
         rows = _find_event_titles(bgr=bgr)
     except Exception:                                  # noqa: BLE001
         return None
-    # ★ 2026-12-01 修真 bug：`_find_event_titles` 返回 **1920 归一化坐标**，
-    #   而 TITLE_X_RANGE/TITLE_Y_MAX 是**参考空间(4K) 像素** ⇒ 必须先换算。
-    #   不换算的后果（实测）：x=1749（1920 空间里已占屏宽 91%）被当成合法标题牌，
-    #   flow 拿它转视角，把真正的门甩出画面。
-    _k = REF_W / 1920.0
-    ok = [(int(x * _k), int(y * _k)) for (x, y) in rows
-          if TITLE_X_RANGE[0] <= int(x * _k) <= TITLE_X_RANGE[1]
-          and int(y * _k) <= TITLE_Y_MAX]
+    # ★ 2026-12-02：`_find_event_titles` 已在出口换算成**参考空间(4K)**，
+    #   这里直接用、不要再乘（之前这里乘了一次，是因为上游返回 1920；上游改了就必须同步）。
+    ok = [(int(x), int(y)) for (x, y) in rows
+          if TITLE_X_RANGE[0] <= int(x) <= TITLE_X_RANGE[1]
+          and int(y) <= TITLE_Y_MAX]
     if not ok:
         return None
     return min(ok, key=lambda t: abs(t[0] - REF_CX))
