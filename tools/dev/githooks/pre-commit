@@ -1,0 +1,36 @@
+#!/bin/sh
+# 仓库内置的 pre-commit 钩子（随 git 版本库分发）。
+# 接上方式：python tools/dev/setup_hooks.py
+# 撤销方式：python tools/dev/setup_hooks.py --remove
+#
+# 只做"转调"，不写规则 —— 规则全在仓库里的 python 脚本中，改规则改那里。
+
+set -e
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+# python 候选：PATH 上的 python → 本机 S:/_PROGRAM_Python → 项目 venv
+PY=""
+for cand in python S:/_PROGRAM_Python/python.exe .venv/Scripts/python.exe; do
+    if "$cand" -c "import sys" >/dev/null 2>&1; then PY="$cand"; break; fi
+done
+if [ -z "$PY" ]; then
+    echo "[钩子] ❌ 找不到可用的 python，提交被拒（请装 python 或加 PATH）"
+    exit 1
+fi
+
+# 1) 本机若装了 pre-commit 框架，先跑 `.pre-commit-config.yaml` 里的 23 道闸
+if "$PY" -c "import pre_commit" >/dev/null 2>&1; then
+    echo "[钩子] 1/2 pre-commit 框架（23 道闸）"
+    "$PY" -m pre_commit run --hook-stage pre-commit || {
+        echo "[钩子] ❌ pre-commit 闸门未通过"; exit 1; }
+else
+    echo "[钩子] 1/2 未装 pre-commit 框架 → 跳过 23 道闸"
+    echo "        （装法：$PY -m pip install pre-commit && $PY -m pre_commit install --install-hooks）"
+fi
+
+# 2) 项目自带的跨平台静态闸：只查本次改动/暂存的 .py
+echo "[钩子] 2/2 改动文件静态闸（语法 + ruff F821/F811/F841）"
+"$PY" tools/dev/guard_changed.py --staged || {
+    echo "[钩子] ❌ 静态闸未通过"; exit 1; }
+
+echo "[钩子] ✅ 全部通过"

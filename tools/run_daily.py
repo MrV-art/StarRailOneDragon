@@ -31,7 +31,17 @@ def main() -> int:
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="只打印计划，不真正执行")
+    ap.add_argument("--no-guard", action="store_true",
+                    help="跳过入口静态闸（救急用；提交与 CI 仍会拦）")
+    ap.add_argument("--app", default=None, help="只跑单个应用（等价 GUI 的「单个功能」按钮），如 div_uni / trailblaze_power")
     args = ap.parse_args()
+
+    # ★ 入口自检（2026-12-06 作者要求）：改完代码直接跑也必须过静态闸，
+    #   否则「绕开提交直接跑」就是一条没人管的路。--no-guard 可救急跳过。
+    if not args.no_guard:
+        sys.path.insert(0, str(ROOT / 'tools'))
+        from dev.guard_changed import require_clean
+        require_clean()
 
     from sr_od.context.sr_context import SrContext
 
@@ -61,8 +71,13 @@ def main() -> int:
     from one_dragon.base.operation.application import application_const
     inst = cfg.current_active_instance
     print("  === 开始执行一键长草（run_context.run_application）===", flush=True)
-    ok = ctx.run_context.run_application(
-        application_const.ONE_DRAGON_APP_ID, inst.idx, application_const.DEFAULT_GROUP_ID)
+    if args.app:
+        print(f"  === 只执行单个应用：{args.app}（等价 GUI 单个功能按钮）===", flush=True)
+        ok = ctx.run_context.run_application(
+            args.app, inst.idx, application_const.DEFAULT_GROUP_ID)
+    else:
+        ok = ctx.run_context.run_application(
+            application_const.ONE_DRAGON_APP_ID, inst.idx, application_const.DEFAULT_GROUP_ID)
     print(f"  === 一键长草结束：ok={ok} ===", flush=True)
     return 0 if ok else 1
 

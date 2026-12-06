@@ -7140,15 +7140,41 @@ def enter_via_guide():
         press('f1', 1.2)
         time.sleep(1.6)
 
-    # ② 指南 → 星球图标
-    if _click('指南'):
+    # ② 指南（字形 + 文字双判据；作者 2026-12-06：不吃底色/主题色）
+    from sr_od.app.div_uni.m7a_port import ui_icons as UI
+    _guide_icon = UI.find_icon('guide')
+    if _guide_icon is not None:
+        log('        点「指南」字形 (%d,%d) 分 %.2f' % (_guide_icon[0], _guide_icon[1], _guide_icon[2]))
+        click_phys(_guide_icon[0], _guide_icon[1], settle=1.8)
         time.sleep(1.8)
-    if ocr_find('旷宇纷争', tries=3, interval=0.9) is None:
-        log('        点星球图标 %s' % (GUIDE_PLANET_XY,))
-        click_phys(GUIDE_PLANET_XY[0], GUIDE_PLANET_XY[1], settle=1.8)
-        time.sleep(1.6)
+    elif _click('指南'):
+        time.sleep(1.8)
+    else:
+        log('        ✗ 手机菜单里既没命中「指南」字形、也没 OCR 到文字')
+        return False
+    if '星际和平指南' not in '|'.join(_texts(ocr_items())):
+        log('        ✗ 点了指南但没进指南页')
+        return False
 
-    # ③ 差分宇宙 → 前往参与
+    # ③ 顶部星球图标（旷宇纷争）：字形优先，固定坐标兜底
+    if ocr_find('旷宇纷争', tries=2, interval=0.9) is None:
+        _planet = UI.find_icon('planet_void')
+        if _planet is not None:
+            log('        点星球图标（字形）(%d,%d) 分 %.2f' % (_planet[0], _planet[1], _planet[2]))
+            click_phys(_planet[0], _planet[1], settle=1.8)
+        else:
+            log('        星球图标字形未命中 → 退回固定坐标 %s' % (GUIDE_PLANET_XY,))
+            click_phys(GUIDE_PLANET_XY[0], GUIDE_PLANET_XY[1], settle=1.8)
+        time.sleep(1.8)
+        if ocr_find('旷宇纷争', tries=3, interval=0.9) is None:
+            log('        ✗ 点了星球图标仍未到「旷宇纷争」页（当前含：%s）'
+                % '|'.join(_texts(ocr_items()))[:60])
+            return False
+
+    # ④ 差分宇宙 → 前往参与（严禁「前往模拟宇宙」，那是旧版模拟宇宙）
+    _page_txt = '|'.join(_texts(ocr_items()))
+    if '前往模拟宇宙' in _page_txt and '前往参与' in _page_txt:
+        log('        屏幕同时有「前往模拟宇宙」与「前往参与」→ 只用后者 ✓')
     if not _click('差分宇宙'):
         log('        ✗ 旷宇纷争里没有「差分宇宙」')
         return False

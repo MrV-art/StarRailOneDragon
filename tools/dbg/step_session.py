@@ -213,5 +213,19 @@ def main() -> int:
     return 0
 
 
+def _entry_guard() -> None:
+    """入口自检（2026-12-06 作者要求）：改完工具代码直接跑也要过静态闸。
+
+    --no-guard 可救急跳过；提交与 CI 仍会拦。
+    """
+    if "--no-guard" in sys.argv:
+        print("  ⚠ 已跳过入口静态闸（--no-guard）")
+        return
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from dev.guard_changed import require_clean
+    require_clean()
+
+
 if __name__ == "__main__":
+    _entry_guard()
     sys.exit(main())
