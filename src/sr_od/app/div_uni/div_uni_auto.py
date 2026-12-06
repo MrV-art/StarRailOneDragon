@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import os
+from pathlib import Path as _Path
 import re
 import sys
 import threading
@@ -909,10 +910,29 @@ def detect_state(verbose=True):
 
 
 # 模板路径（用 Learn 的 templates 目录统一管理 ✓）
-TPL_DIR = r'D:\_PROGRAM_PythonProjects\Learn\tools\templates'
+# ★ 2026-12-06 修：模板必须**随仓库走**。
+#   原来写死 D:\_PROGRAM_PythonProjects\Learn\tools\templates —— 那是 2026-11-18 搬家前的工作区，
+#   目录早就不存在 ⇒ 所有 door*.png 的 imread 全失败（只 warn，很容易被忽略 ✗）。
+TPL_DIR = str(_Path(__file__).resolve().parents[4] / 'assets' / 'm7a' / 'images' / 'du_templates')
 TPL_MASK = os.path.join(TPL_DIR, 'mask_card.png')          # 「选择一张面具」的面具卡（含左箭头）
 TPL_BOARD = os.path.join(TPL_DIR, 'board.png')             # 大世界/副本里的事件板
 TPL_DOOR = os.path.join(TPL_DIR, 'door5.png')             # 随意门
+
+_TPL_NAMES = ('board.png', 'chest.png', 'mask_card.png', 'door.png', 'door2.png', 'door3.png',
+              'door4.png', 'door5.png', 'door7.png', 'door8.png', 'door9.png', 'door_casting.png',
+              'door_wealth.png', 'door_wealth_m15l.png', 'door_wealth_m15r.png',
+              'door_wealth_m30l.png', 'door_wealth_m30r.png', 'door_front_top.png', 'door_ref_crop.png',
+              'badge_book.png')          # mat_01_full.png 只在注释里当标定素材，代码不加载
+
+
+def report_templates():
+    """启动时把"模板加载 N/M"打进日志：缺模板必须**看得见**，别再静默 continue。"""
+    ok = [n for n in _TPL_NAMES if os.path.exists(os.path.join(TPL_DIR, n))]
+    miss = [n for n in _TPL_NAMES if n not in ok]
+    log('  [模板] 加载 %d/%d 张（%s）' % (len(ok), len(_TPL_NAMES), TPL_DIR))
+    if miss:
+        log('  [模板] ⚠ 缺 %d 张：%s' % (len(miss), ', '.join(miss)))
+    return len(ok), miss
 
 
 def pick_first_card(row=0, n_cols=1):
@@ -7568,6 +7588,7 @@ def auto_entry(h, force_entry=False):
 
 
 def run(max_areas=14, dry=False, skip_entry=False, force_entry=False):
+    report_templates()
     h = find_game()
     if not h:
         log('✗ 没找到游戏窗口（%s）' % GAME_TITLE)
