@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import py_compile
 import subprocess
 import sys
@@ -35,6 +36,14 @@ PY_SUFFIX = ".py"
 # 这些目录不查（构建产物 / 第三方 / 运行时数据）
 SKIP_PARTS = {".venv", "venv", ".git", "node_modules", "__pycache__", "build", "dist", ".runtime"}
 
+# 历史豁免区（作者 2026-11-30 裁定 A，见 docs/静态检查范围.md §2）：
+#   上游框架 / M7A 移植代码 / 第三方 OCR 内核 —— 不许修，也不该拦我们。
+EXEMPT_PREFIXES = (
+    "src/one_dragon/",
+    "src/sr_od/app/div_uni/m7a_port/asud/",
+    "src/onnxocr/",
+)
+
 
 def _reconfigure() -> None:
     # 本机控制台是 GBK：中文/✓ 一律 replace，别让脚本自己崩
@@ -46,7 +55,8 @@ def _reconfigure() -> None:
 
 
 def _git(*args: str) -> str:
-    out = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
+    out = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
     if out.returncode != 0:
         raise SystemExit(f"git {' '.join(args)} 失败：{out.stderr.strip()}")
     return out.stdout
@@ -92,9 +102,46 @@ def collect(mode: str) -> list[Path]:
             continue
         if any(part in SKIP_PARTS for part in rel.parts):
             continue
+        rel_posix = rel.as_posix()
+        if rel_posix.startswith(EXEMPT_PREFIXES):
+            continue
         if p.is_file():
             keep.append(p)
     return keep
+
+
+def _added_lines(mode: str) -> dict[str, set[int]]:
+    """算出本次「新增的行」（按文件），用于只报新债、不报历史豁免区的旧账。
+
+    返回 {相对路径(posix): 行号集合}；不在字典里的文件（新增文件/未跟踪）视为「整文件都算新增」。
+    """
+    if mode == "all":
+        return {}
+    if mode == "staged":
+        args = ["diff", "--cached", "-U0", "--diff-filter=ACMR"]
+    elif mode.startswith("diff:"):
+        ref = mode.split(":", 1)[1]
+        args = ["diff", "-U0", "--diff-filter=ACMR", ref + "...HEAD"]
+    else:
+        args = ["diff", "-U0", "--diff-filter=ACMR", "HEAD"]
+
+    text = _git(*args)
+    out: dict[str, set[int]] = {}
+    cur = None
+    for line in text.splitlines():
+        if line.startswith("+++ b/"):
+            cur = line[6:].strip()
+            out.setdefault(cur, set())
+            continue
+        if line.startswith("+++ /dev/null"):
+            cur = None
+            continue
+        m = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", line)
+        if m and cur:
+            start = int(m.group(1))
+            count = int(m.group(2) or 1)
+            out[cur].update(range(start, start + count))
+    return out
 
 
 def check_syntax(files: list[Path]) -> list[str]:
@@ -118,7 +165,7 @@ def _pick_ruff() -> list[str]:
     return [_pick_python(), "-m", "ruff"]
 
 
-def check_ruff(files: list[Path]) -> list[str]:
+def check_ruff(files: list[Path], added: dict[str, set[int]] | None = None) -> list[str]:
     if not files:
         return []
     cmd = [*_pick_ruff(), "check", *[str(f) for f in files],
@@ -131,6 +178,18 @@ def check_ruff(files: list[Path]) -> list[str]:
         print("[warn] 没找到 ruff（项目 venv 或 PATH）→ 只跑了语法检查", flush=True)
         return []
     lines = [ln for ln in text.splitlines() if ln.strip() and not ln.startswith(("warning:", "Found "))]
+    if added is not None:
+        kept = []
+        for ln in lines:
+            m = re.match(r"^(.*?):(\d+):(\d+): (\S+) (.*)$", ln)
+            if not m:
+                kept.append(ln)
+                continue
+            rel = m.group(1).replace("\\", "/")
+            allowed = added.get(rel)
+            if allowed is None or int(m.group(2)) in allowed:
+                kept.append(ln)
+        lines = kept
     return [f"[{BLOCK_RULES}] {ln}" for ln in lines]
 
 
@@ -145,7 +204,7 @@ def require_clean(mode: str = "worktree") -> None:
     if not files:
         print("[入口自检] 没有改动的 .py 文件 → 放行", flush=True)
         return
-    problems = check_syntax(files) + check_ruff(files)
+    problems = check_syntax(files) + check_ruff(files, _added_lines(mode))
     if problems:
         print(f"\n❌ [入口自检] {len(files)} 个改动文件未通过：", flush=True)
         for p in problems:
@@ -180,7 +239,7 @@ def main() -> int:
         return 0
 
     print(f"检查 {len(files)} 个改动文件（{mode}）：语法 + ruff {BLOCK_RULES}")
-    problems = check_syntax(files) + check_ruff(files)
+    problems = check_syntax(files) + check_ruff(files, _added_lines(mode))
     if problems:
         print("\n❌ 静态闸未通过：")
         for p in problems:

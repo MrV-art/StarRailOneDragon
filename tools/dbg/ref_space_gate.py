@@ -66,7 +66,6 @@ def main() -> int:
             for rule_name, pat in RULES:
                 if not pat.search(code):
                     continue
-                hit = (p.name, line.strip(), rule_name)
                 if any(a.get("file") == p.name and a.get("line") == line.strip()
                        and a.get("reason") for a in allow):
                     continue
