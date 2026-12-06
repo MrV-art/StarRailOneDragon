@@ -76,6 +76,12 @@ def main(argv: list[str]) -> int:
             A.click_phys(p[0], p[1], settle=1.0)
             time.sleep(0.8)
             snap("click_" + text.replace("/", "_"))
+        elif act.startswith("clickat:"):
+            _x, _y = act.split(":", 1)[1].split(",")
+            import sr_od.app.div_uni.div_uni_auto as _du
+            _du.click_phys(int(_x), int(_y), settle=1.2)
+            print(f"  · 点坐标 ({_x},{_y})")
+            snap("clickat")
         elif act.startswith("wait:"):
             time.sleep(float(act.split(":", 1)[1]))
             snap("wait")

@@ -66,6 +66,15 @@ def main() -> int:
         print("  --dry-run：到此为止", flush=True)
         return 0
 
+    # ★ 2026-12-07（作者要求）：一条龙启动前先处理「人在差分宇宙里」的情况
+    #   → 暂离回大世界（**不结算**）；见 docs/状态机.md §3.4 EXIT 表。
+    try:
+        from du_leave import leave_if_in_div_uni
+        if not leave_if_in_div_uni(ctx):
+            print('  [警告] 差分宇宙暂离失败 → 继续尝试跑一条龙', flush=True)
+    except Exception as _exc:                       # noqa: BLE001
+        print(f'  [警告] 差分宇宙暂离检查异常：{type(_exc).__name__}: {_exc}', flush=True)
+
     # ★ 必须走 `run_context.run_application()`：它内部会 `start_running()`（初始化控制器），
     #   直接 `app.execute()` 会因为上下文仍在 STOP 而被判「人工结束」（实测 operation.py:677）。
     from one_dragon.base.operation.application import application_const
