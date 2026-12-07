@@ -377,6 +377,22 @@ def leave_current_run(timeout: float = 90.0) -> bool:
     return False
 
 
+def leave_to_world_via_zzz(timeout: float = 60.0) -> tuple[bool, str]:
+    """差分宇宙 → 主世界（**表驱动唯一实现**，2026-12-07）。
+
+    表在 ``m7a_port/ui_flow.py`` 的 ``EXIT``：
+      in_run → ESC → pause → 点「暂离」 → world（保留进度）
+      du_home / guide / menu / fenxiang → ESC → world
+    **绝不点「结束并结算」**（会把这局结算掉）。
+
+    ``BackToNormalWorldPlus.div_uni_in_run / div_uni_lobby`` 与
+    ``tools/du_leave.py`` 都调这里，别再各写一套 ESC/点击。
+    """
+    from sr_od.app.div_uni.m7a_port import ui_flow as _flow
+
+    return _flow.leave_to_world(max_steps=max(4, int(timeout / 3)))
+
+
 def _normalize_to_world(max_esc: int = 6) -> bool:
     """连续 ESC 直到回到主世界（从详情页/局内可能要按 3~4 次）。
 

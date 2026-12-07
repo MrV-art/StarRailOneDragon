@@ -74,6 +74,14 @@ class BackToNormalWorldPlus(SrOperation):
             self.round_by_click_area('菜单', '右上角返回')
             return self.round_wait(wait=1)
 
+        # ★ 2026-12-07：差分宇宙（3.4）走**表驱动**暂离 —— 局内 ESC→暂离、大厅 ESC。
+        #   以前这里认不出差分宇宙 ⇒ 落进「点右上角返回」兜底，15 次都点不动、整轮拖死。
+        _du_state = self._du_detect_state()
+        if _du_state in ('in_run', 'pause'):
+            return self.div_uni_in_run()
+        if _du_state == 'du_home':
+            return self.div_uni_lobby()
+
         # 模拟宇宙内的画面
         sim_uni_state = sim_uni_screen_state.get_sim_uni_screen_state(
             self.ctx, screen,
@@ -173,6 +181,47 @@ class BackToNormalWorldPlus(SrOperation):
             return self.round_wait('按 ESC 尝试退出当前页面', wait=1)
         result = self.round_by_click_area('菜单', '右上角返回')
         return self.round_wait(result.status, wait=1)
+
+    # ------------------------------------------------------------------
+    # 差分宇宙（3.4）：局内 / 大厅 → 暂离回主世界
+    # 表的唯一实现在 ``sr_od/app/div_uni/m7a_port/ui_flow.py``（EXIT 表）：
+    #   in_run → ESC → pause → 点「暂离」 → world   （保留进度，绝不「结束并结算」）
+    #   du_home → ESC → world
+    # ------------------------------------------------------------------
+    def _du_detect_state(self) -> str:
+        """认当前是不是差分宇宙（认不出/异常一律当 unknown，不影响原有流程）。"""
+        try:
+            from sr_od.app.div_uni.m7a_port import ui_flow as du_flow
+
+            return du_flow.detect_state()
+        except Exception:                                # noqa: BLE001
+            return 'unknown'
+
+    @operation_node(name='差分宇宙局内暂离')
+    def div_uni_in_run(self) -> OperationRoundResult:
+        """局内：ESC → 暂离 → 主世界（进度保留）。"""
+        try:
+            from sr_od.app.div_uni.m7a_port import entry as du_entry
+
+            ok, state = du_entry.leave_to_world_via_zzz()
+        except Exception as exc:                         # noqa: BLE001
+            return self.round_retry(f'差分宇宙暂离异常：{type(exc).__name__}', wait=1)
+        if ok:
+            return self.round_wait('差分宇宙已暂离 → 大世界', wait=1)
+        return self.round_retry(f'差分宇宙暂离未完成：{state}', wait=1)
+
+    @operation_node(name='差分宇宙大厅暂离')
+    def div_uni_lobby(self) -> OperationRoundResult:
+        """大厅（乐园漫记主页）：ESC → 主世界。"""
+        try:
+            from sr_od.app.div_uni.m7a_port import entry as du_entry
+
+            ok, state = du_entry.leave_to_world_via_zzz()
+        except Exception as exc:                         # noqa: BLE001
+            return self.round_retry(f'差分宇宙大厅退出异常：{type(exc).__name__}', wait=1)
+        if ok:
+            return self.round_wait('差分宇宙大厅已退出 → 大世界', wait=1)
+        return self.round_retry(f'差分宇宙大厅退出未完成：{state}', wait=1)
 
     def sim_uni_exit(self, is_in_x: bool = False) -> OperationRoundResult:
         op = SimUniExit(self.ctx, is_in_x, temporarily_leave=True)
