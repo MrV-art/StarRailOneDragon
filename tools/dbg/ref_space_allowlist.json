@@ -60,6 +60,11 @@
       "file": "runner.py",
       "line": "x2, y2 = x1 + int(crop[2] * 1920), y1 + int(crop[3] * 1080)",
       "reason": "同上：比例式 crop → 1920 空间像素"
+    },
+    {
+      "file": "ui_flow.py",
+      "line": "sx, sy = pw / 1920.0, ph / 1080.0",
+      "reason": "标准坐标 → 物理坐标的**比例换算**：标准空间就是 1920x1080（entry.TEXTS 的归一化契约），这里的 1920/1080 是换算分母，不是布局字面量"
     }
   ]
 }

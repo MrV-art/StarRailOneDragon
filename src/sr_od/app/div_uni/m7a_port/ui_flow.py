@@ -35,8 +35,10 @@ from sr_od.app.div_uni.m7a_port import ui_icons as UI
 
 #: 手机上「指南」入口所在菜单的关键文字（有 ≥2 个即认为在菜单）
 MENU_KEYS = ("跃迁", "角色", "指南", "联机玩法", "导航")
-#: 大世界特征（任一条命中即认为在主世界；不含手机菜单/指南的特征）
-WORLD_KEYS = ("收容舱段", "雅利洛", "仙舟", "匹诺康尼", "空间站", "黑塔")
+#: 大世界特征（任一条命中即认为在主世界）
+#: ★ 2026-12-07 实机：别放「黑塔」「空间站」—— 差分宇宙大厅有「黑塔的商店」，会被判成世界，
+#:   于是「点前往参与 → 当成回世界 → ESC」来回弹（实测在 du_tab/世界 之间打了 5 个来回）。
+WORLD_KEYS = ("收容舱段", "开拓之尾号", "雅利洛", "仙舟", "匹诺康尼")
 #: 差分宇宙大厅（主页）特征
 #: ★ 2026-12-07 实测：手机菜单里也有「狸狸通信/展开」（差分宇宙入口卡）⇒ 不能拿它们判大厅，
 #:   必须用大厅独有的按钮文字；否则手机菜单会被误判成 du_home（回归集 3 帧就是这么红的）。
@@ -51,15 +53,16 @@ STEPS: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
     ("menu",       MENU_KEYS,                       ("icon_text", "guide", "guide"),         "guide"),
     ("guide",      ("星际和平指南",),                ("icon_xy", "planet_void", E.GUIDE_PLANET_STD), "fenxiang"),
     ("fenxiang",   ("旷宇纷争",),                    ("text", "divergent"),                   "du_tab"),
-    ("du_tab",     ("前往参与",),                    ("text", "participate"),                 "du_home"),
+    ("du_tab",     ("前往模拟宇宙",),                 ("text", "participate"),                 "du_home"),
     ("du_home",    LOBBY_KEYS,                      ("text_any", "continue", "start"),       "in_run"),
 )
 
 #: 退场表：一条龙启动时先查这张（在局内也能先退出来做日常）
 #: ★ 绝不允许「结束并结算」出现 —— 那会把整局结算掉（进度归零）。
 EXIT: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
-    ("in_run",     ("位面", "暂离"),                 ("pause_leave",),                        "world"),
+    ("in_run",     ("位面",),                       ("pause_leave",),                        "world"),
     ("pause",      ("暂离",),                        ("text", "leave"),                       "world"),
+    ("du_tab",     ("前往参与",),                    ("esc",),                                "world"),
     ("du_home",    LOBBY_KEYS,                      ("esc",),                                "world"),
     ("fenxiang",   ("旷宇纷争",),                    ("esc",),                                "world"),
     ("guide",      ("星际和平指南",),                ("esc",),                                "world"),
@@ -90,7 +93,9 @@ def _ocr_texts() -> str:
             from sr_od.app.div_uni import div_uni_auto as DU
         except Exception:                                # noqa: BLE001
             import div_uni_auto as DU                     # 兜底：runner 把 app 目录放进 sys.path 时
-        return DU._texts(DU.ocr_items(DU.screenshot()))   # noqa: SLF001
+        # 与 div_uni_auto 内部同款调用：ocr_items() 自己会截图，别再传 img（传错会 TypeError）
+        # ★ _texts() 返回的是 **list**（每项一个文本），这里必须 join 成串再判状态
+        return "|".join(DU._texts(DU.ocr_items()))      # noqa: SLF001
     except Exception:                                     # noqa: BLE001
         return ""
 
@@ -114,9 +119,12 @@ def classify(texts: str) -> str:
     # ② 局内（左上阶段行 (5/13) / 位面-事件）
     if IN_RUN_RE.search(txt):
         return "in_run"
-    # ③ 旷宇纷争页：有「前往参与」= 已选中差分宇宙；只有「旷宇纷争」= 还没选
+    # ③ 旷宇纷争页：**已选**差分宇宙才点「前往参与」，没选要先点左侧「差分宇宙」
+    #    ★ 2026-12-07 作者纠正：昨天记的是「点左侧差分宇宙 → 再点前往参与」两步。
+    #      「前往参与」在**没选**的时候就已经在列表行里了 ⇒ 不能拿它当"已选中"的判据 ✗
+    #      已选中的唯一稳定标志是右侧面板换成「前往模拟宇宙 / 乐园漫记 / 智械帝皇」。
     if "旷宇纷争" in txt:
-        return "du_tab" if "前往参与" in txt else "fenxiang"
+        return "du_tab" if ("前往模拟宇宙" in txt or "乐园漫记" in txt) else "fenxiang"
     # ④ 差分宇宙大厅（主页按钮；不含手机菜单的「狸狸通信/展开」）
     if sum(1 for k in LOBBY_KEYS if k in txt) >= 2:
         return "du_home"
@@ -132,14 +140,77 @@ def classify(texts: str) -> str:
     return "unknown"
 
 
+def _click_text_phys(key: str, timeout: float = 4.0) -> bool:
+    """按 ``entry.TEXTS[key]`` 点文字；``entry._click_text`` 崩了就自己 OCR 再物理点。"""
+    try:
+        if E._click_text(key, timeout=timeout):  # noqa: SLF001
+            return True
+        log.warning("entry._click_text(%s) 没找到（不抛异常）→ 自己 OCR 再点", key)
+    except Exception as e:  # noqa: BLE001
+        log.warning("entry._click_text(%s) 失败（%s）→ 自己 OCR 再点", key, type(e).__name__)
+    try:
+        from sr_od.app.div_uni import div_uni_auto as DU
+
+        texts, crop = E.TEXTS[key]
+        for name in texts:
+            hit = DU.ocr_find(name, tries=3, interval=0.6)
+            if hit:
+                log.info("自己点「%s」@物理 (%d,%d)", name, int(hit[0]), int(hit[1]))
+                DU.click_phys(int(hit[0]), int(hit[1]), settle=1.6)
+                return True
+    except Exception as e:  # noqa: BLE001
+        log.warning("自己 OCR 点击也失败：%s", type(e).__name__)
+    return False
+
+
 def _click_icon(name: str) -> bool:
-    """白字形图标（换主题不失效）。返回是否点到。"""
+    """点白字形图标（换主题不失效）。
+
+    ★ 2026-12-07 实机踩中：``ui_icons.find_icon`` 返回的是 **4K 物理坐标**，
+      而 ``entry._click_std`` 要的是**标准坐标** —— 直接把 4K 坐标喂进去，
+      实际点到标准 (2683,1482) = 物理 (5366,2964)，点在屏幕外 ⇒ 指南永远打不开 ✗。
+      图标坐标一律走**物理点击**（``div_uni_auto.click_phys``，与旧实现一致）。
+    """
     hit = UI.find_icon(name)
     if hit is None:
         return False
-    log.info("点图标「%s」@(%d,%d) 分 %.2f", name, hit[0], hit[1], hit[2])
-    E._click_std(int(hit[0]), int(hit[1]), settle=1.6)  # noqa: SLF001 —— 同包内部原语
+    x, y = int(hit[0]), int(hit[1])
+    log.info("点图标「%s」@4K(%d,%d) 分 %.2f", name, x, y, hit[2])
+    try:
+        from sr_od.app.div_uni import div_uni_auto as DU
+
+        DU.click_phys(x, y, settle=1.6)
+    except Exception as e:  # noqa: BLE001
+        log.warning("物理点击失败（%s: %s）→ 折半走标准坐标", type(e).__name__, e)
+        _click_std_phys(x // 2, y // 2)
     return True
+
+
+def _click_std_phys(x: int, y: int, settle: float = 1.6) -> bool:
+    """点**标准坐标**：按当前截图比例换算成物理坐标再点。
+
+    ★ 2026-12-07 实机：``entry._click_std`` 在 ``auto._input`` 为 None（脱离 app 上下文）时
+      会走 ``auto.click_element_with_pos((x, y))`` —— 那个函数要的是**框**不是点，
+      直接抛 ``TypeError: cannot unpack non-iterable int object`` ✗。
+      这里统一走 ``div_uni_auto.click_phys``（物理坐标，唯一实现），两种场景都成立。
+    """
+    try:
+        from sr_od.app.div_uni import div_uni_auto as DU
+
+        img = DU.screenshot()
+        ph, pw = img.shape[:2]
+        sx, sy = pw / 1920.0, ph / 1080.0
+        px, py = int(round(x * sx)), int(round(y * sy))
+        log.info("点标准坐标 (%d,%d) → 物理 (%d,%d)", x, y, px, py)
+        DU.click_phys(px, py, settle=settle)
+        return True
+    except Exception as e:  # noqa: BLE001
+        log.warning("换算点击失败（%s: %s）→ 退回 entry._click_std", type(e).__name__, e)
+        try:
+            E._click_std(x, y, settle=settle)  # noqa: SLF001
+            return True
+        except Exception:  # noqa: BLE001
+            return False
 
 
 def _act(action: tuple) -> bool:
@@ -150,10 +221,10 @@ def _act(action: tuple) -> bool:
         time.sleep(1.5)
         return True
     if kind == "text":
-        return bool(E._click_text(action[1]))  # noqa: SLF001
+        return _click_text_phys(action[1])
     if kind == "text_any":
         for key in action[1:]:
-            if E._click_text(key, timeout=4.0):  # noqa: SLF001
+            if _click_text_phys(key):
                 return True
         return False
     if kind == "icon_text":
@@ -166,8 +237,7 @@ def _act(action: tuple) -> bool:
             return True
         x, y = action[2]
         log.info("图标「%s」未命中 → 退回固定坐标 %s", action[1], (x, y))
-        E._click_std(int(x), int(y), settle=1.6)  # noqa: SLF001
-        return True
+        return _click_std_phys(int(x), int(y))
     if kind == "pause_leave":
         # 局内：ESC 打开暂停面板（幂等），下一轮由 pause 行点「暂离」
         return bool(E._open_pause_panel())  # noqa: SLF001
@@ -256,12 +326,13 @@ def self_check() -> list[str]:
                 bad.append("%s 行 %r 缺动作" % (tbl_name, state))
             if not nxt:
                 bad.append("%s 行 %r 缺下一状态" % (tbl_name, state))
-            flat = "|".join(str(x) for x in (keys, action))
-            if tbl_name == "EXIT" and "结束并结算" in flat:
-                bad.append("EXIT 行 %r 含「结束并结算」（会把整局结算掉）" % state)
-            if tbl_name == "STEPS" and "前往模拟宇宙" in flat:
-                bad.append("STEPS 行 %r 含「前往模拟宇宙」（旧版入口，禁止点）" % state)
-            if action[0] == "esc" and state not in ("in_run", "world", "du_home", "fenxiang", "guide", "menu"):
+            # ★ 判据文字可以出现这些词（用来**认**界面），真正禁止的是把它们当**动作**去点
+            act = "|".join(str(x) for x in action)
+            if tbl_name == "EXIT" and "结束并结算" in act:
+                bad.append("EXIT 行 %r 的动作含「结束并结算」（会把整局结算掉）" % state)
+            if "前往模拟宇宙" in act:
+                bad.append("%s 行 %r 的动作含「前往模拟宇宙」（旧版入口，禁止点）" % (tbl_name, state))
+            if action[0] == "esc" and state not in ("in_run", "world", "du_home", "du_tab", "fenxiang", "guide", "menu"):
                 bad.append("%s 行 %r 用了 ESC，但不在允许列表" % (tbl_name, state))
     return bad
 

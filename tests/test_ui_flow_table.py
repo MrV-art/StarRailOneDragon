@@ -47,8 +47,8 @@ def _ui_flow():
 def test_frames_exist_and_cover_seven_states():
     frames = _load_frames()
     states = {f["expected"] for f in frames}
-    assert states == {"world", "menu", "guide", "fenxiang", "du_tab", "du_home", "in_run"} or \
-        states >= {"world", "menu", "guide", "du_tab", "du_home", "in_run"}, f"覆盖不全：{sorted(states)}"
+    assert states >= {"world", "menu", "guide", "fenxiang", "du_tab", "du_home", "in_run"}, \
+        f"覆盖不全：{sorted(states)}"
     assert len(frames) >= 15, f"样本太少：{len(frames)}"
 
 
@@ -74,16 +74,17 @@ def test_every_observed_state_has_out_edge():
 
 
 def test_forbidden_texts_never_in_tables():
+    """判据文字可以出现（用来认界面），**动作**里绝不能出现。"""
     flow = _ui_flow()
     for row in flow.EXIT:
-        assert "结束并结算" not in str(row), f"EXIT 行含「结束并结算」：{row[0]}"
-    for row in flow.STEPS:
-        assert "前往模拟宇宙" not in str(row), f"STEPS 行含「前往模拟宇宙」：{row[0]}"
+        assert "结束并结算" not in str(row[2]), f"EXIT 行 {row[0]} 的动作含「结束并结算」"
+    for row in flow.STEPS + flow.EXIT:
+        assert "前往模拟宇宙" not in str(row[2]), f"{row[0]} 的动作含「前往模拟宇宙」"
 
 
 def test_esc_only_in_allowed_rows():
     flow = _ui_flow()
-    allowed = {"in_run", "world", "du_home", "fenxiang", "guide", "menu"}
+    allowed = {"in_run", "world", "du_home", "du_tab", "fenxiang", "guide", "menu"}
     for tbl_name, tbl in (("STEPS", flow.STEPS), ("EXIT", flow.EXIT)):
         for state, _keys, action, _nxt in tbl:
             if action[0] == "esc":
