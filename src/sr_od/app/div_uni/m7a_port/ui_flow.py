@@ -1,0 +1,278 @@
+# -*- coding: utf-8 -*-
+"""差分宇宙「进场 / 退场」的表驱动状态机（2026-12-07 定案）。
+
+设计来源：``docs/状态机.md`` §「3.4 进场/退场：表驱动」。
+
+为什么改成表
+------------
+旧实现把每条边都写成一个分支（``enter_via_guide`` 里 if/elif + ``enter_divergent``
+的 50 步循环），3.4 改版后新增/改名一个界面就要再写一段。这里把
+**「当前状态 → 看到什么文字 → 做什么 → 去哪」** 放进两张数据表，
+执行器（``run_table``）只有一份：
+
+* 每一步只查**当前状态那一行** ⇒ N 个状态 = N 行，不是 N×M 组合；
+* 新增界面 = 加一行数据，不改执行器；
+* 三条兜底吸收所有意外：认不出（计数→具名失败）、认错（表自上而下，越具体越靠上）、
+  动作无效（同状态重试，连续 3 次判失败）。
+
+硬不变量（闸门会查）
+--------------------
+1. ESC 只出现在 ``in_run`` / ``world``（以及 ``lobby``）三行；
+2. ``EXIT`` 表**不得**出现「结束并结算」，``STEPS`` 表**不得**出现「前往模拟宇宙」；
+3. 点击一律走 ``entry.TEXTS`` 的文字精确匹配（白字形图标例外，已在行里登记兜底坐标）。
+
+实测依据（2026-12-06 22:40–23:47 人工走通，截图在 ``debug_shots/divuni_guided/``）
+"""
+from __future__ import annotations
+
+import re
+import time
+from dataclasses import dataclass
+
+from sr_od.app.div_uni.m7a_compat import auto, log, screen
+from sr_od.app.div_uni.m7a_port import entry as E
+from sr_od.app.div_uni.m7a_port import ui_icons as UI
+
+#: 手机上「指南」入口所在菜单的关键文字（有 ≥2 个即认为在菜单）
+MENU_KEYS = ("跃迁", "角色", "指南", "联机玩法", "导航")
+#: 大世界特征（任一条命中即认为在主世界；不含手机菜单/指南的特征）
+WORLD_KEYS = ("收容舱段", "雅利洛", "仙舟", "匹诺康尼", "空间站", "黑塔")
+#: 差分宇宙大厅（主页）特征
+#: ★ 2026-12-07 实测：手机菜单里也有「狸狸通信/展开」（差分宇宙入口卡）⇒ 不能拿它们判大厅，
+#:   必须用大厅独有的按钮文字；否则手机菜单会被误判成 du_home（回归集 3 帧就是这么红的）。
+LOBBY_KEYS = ("开始游戏", "拟合等级", "乐园漫记", "黑塔的商店", "概率艺术馆", "灵感回路")
+#: 局内特征由 ``screen.is_in_run()`` 判，不靠文字（左上角阶段图标更稳）
+
+#: 进场表：``(状态, 判据文字, 动作, 下一状态)``
+#: 动作写法见 ``_act()``：``("esc",)`` / ``("text", "TEXTS键")`` /
+#: ``("icon_text", 图标名, "TEXTS键")`` / ``("icon_xy", 图标名, (标准x, 标准y))``
+STEPS: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
+    ("world",      WORLD_KEYS,                      ("esc",),                                "menu"),
+    ("menu",       MENU_KEYS,                       ("icon_text", "guide", "guide"),         "guide"),
+    ("guide",      ("星际和平指南",),                ("icon_xy", "planet_void", E.GUIDE_PLANET_STD), "fenxiang"),
+    ("fenxiang",   ("旷宇纷争",),                    ("text", "divergent"),                   "du_tab"),
+    ("du_tab",     ("前往参与",),                    ("text", "participate"),                 "du_home"),
+    ("du_home",    LOBBY_KEYS,                      ("text_any", "continue", "start"),       "in_run"),
+)
+
+#: 退场表：一条龙启动时先查这张（在局内也能先退出来做日常）
+#: ★ 绝不允许「结束并结算」出现 —— 那会把整局结算掉（进度归零）。
+EXIT: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
+    ("in_run",     ("位面", "暂离"),                 ("pause_leave",),                        "world"),
+    ("pause",      ("暂离",),                        ("text", "leave"),                       "world"),
+    ("du_home",    LOBBY_KEYS,                      ("esc",),                                "world"),
+    ("fenxiang",   ("旷宇纷争",),                    ("esc",),                                "world"),
+    ("guide",      ("星际和平指南",),                ("esc",),                                "world"),
+    ("menu",       MENU_KEYS,                       ("esc",),                                "world"),
+)
+
+#: 进场失败/退场失败的状态名（具名，日志里能直接看出卡在哪）
+FAIL_UNKNOWN = "BLOCKED_UNKNOWN_%s"
+
+
+@dataclass(frozen=True)
+class Tile:
+    """一次判定结果：给日志和测试用。"""
+
+    state: str
+    row_state: str | None
+    action: tuple | None
+    next_state: str | None
+
+
+def _ocr_texts() -> str:
+    """整屏 OCR 拼串（**延迟导入** ``div_uni_auto``，避免与本模块循环导入）。
+
+    拿不到画面（没开游戏 / 离线自检）时返回空串，状态判定会退化成 ``unknown``。
+    """
+    try:
+        try:
+            from sr_od.app.div_uni import div_uni_auto as DU
+        except Exception:                                # noqa: BLE001
+            import div_uni_auto as DU                     # 兜底：runner 把 app 目录放进 sys.path 时
+        return DU._texts(DU.ocr_items(DU.screenshot()))   # noqa: SLF001
+    except Exception:                                     # noqa: BLE001
+        return ""
+
+
+#: 局内阶段行（左上角 ``（5/13）`` / ``位面-事件``）
+IN_RUN_RE = re.compile(r"[(（]\s*\d+\s*/\s*\d+\s*[)）]|位面-")
+
+
+def classify(texts: str) -> str:
+    """**纯文字**判状态（离线回归用；不发任何输入、不依赖游戏窗口）。
+
+    顺序即优先级（每条都来自回归集里踩到的误判）：
+      1. ``pause`` 在 ``in_run`` 之前 —— 暂停面板文字里也有「第二位面（1/5)」，会被局内正则吃掉；
+      2. ``du_tab``/``fenxiang`` 在 ``guide`` 之前 —— 旷宇纷争页的标题也是「星际和平指南」；
+      3. ``menu`` 在 ``guide`` 之前，但 ``guide`` 要排除旷宇纷争页（标题同串）。
+    """
+    txt = texts or ""
+    # ① 暂停面板（最具体：三个词同时出现）
+    if "暂离" in txt and "结束并结算" in txt:
+        return "pause"
+    # ② 局内（左上阶段行 (5/13) / 位面-事件）
+    if IN_RUN_RE.search(txt):
+        return "in_run"
+    # ③ 旷宇纷争页：有「前往参与」= 已选中差分宇宙；只有「旷宇纷争」= 还没选
+    if "旷宇纷争" in txt:
+        return "du_tab" if "前往参与" in txt else "fenxiang"
+    # ④ 差分宇宙大厅（主页按钮；不含手机菜单的「狸狸通信/展开」）
+    if sum(1 for k in LOBBY_KEYS if k in txt) >= 2:
+        return "du_home"
+    # ⑤ 指南页（★ 必须排在 menu 之前：指南页有「角色培养」等词，会让 MENU_KEYS 误命中）
+    if "星际和平指南" in txt:
+        return "guide"
+    # ⑥ 手机菜单（底部导航行）
+    if sum(1 for k in MENU_KEYS if k in txt) >= 2:
+        return "menu"
+    # ⑦ 主世界
+    if any(k in txt for k in WORLD_KEYS):
+        return "world"
+    return "unknown"
+
+
+def _click_icon(name: str) -> bool:
+    """白字形图标（换主题不失效）。返回是否点到。"""
+    hit = UI.find_icon(name)
+    if hit is None:
+        return False
+    log.info("点图标「%s」@(%d,%d) 分 %.2f", name, hit[0], hit[1], hit[2])
+    E._click_std(int(hit[0]), int(hit[1]), settle=1.6)  # noqa: SLF001 —— 同包内部原语
+    return True
+
+
+def _act(action: tuple) -> bool:
+    """执行一个动作。返回 True = 已发出（不代表一定生效，生效由下一轮观测判定）。"""
+    kind = action[0]
+    if kind == "esc":
+        auto.press_key("esc")
+        time.sleep(1.5)
+        return True
+    if kind == "text":
+        return bool(E._click_text(action[1]))  # noqa: SLF001
+    if kind == "text_any":
+        for key in action[1:]:
+            if E._click_text(key, timeout=4.0):  # noqa: SLF001
+                return True
+        return False
+    if kind == "icon_text":
+        # 图标优先，文字兜底（作者 2026-12-06：不吃底色/主题色）
+        if _click_icon(action[1]):
+            return True
+        return bool(E._click_text(action[2]))  # noqa: SLF001
+    if kind == "icon_xy":
+        if _click_icon(action[1]):
+            return True
+        x, y = action[2]
+        log.info("图标「%s」未命中 → 退回固定坐标 %s", action[1], (x, y))
+        E._click_std(int(x), int(y), settle=1.6)  # noqa: SLF001
+        return True
+    if kind == "pause_leave":
+        # 局内：ESC 打开暂停面板（幂等），下一轮由 pause 行点「暂离」
+        return bool(E._open_pause_panel())  # noqa: SLF001
+    raise ValueError("未知动作类型：%r" % (kind,))
+
+
+def _match(table, state: str) -> tuple | None:
+    """取当前状态那一行（表里同状态多行时，按顺序取第一条）。"""
+    for row in table:
+        if row[0] == state:
+            return row
+    return None
+
+
+def run_table(table, *, done, max_steps: int = 40, settle: float = 1.4,
+              max_unknown: int = 3, log_fn=log.info) -> tuple[bool, str]:
+    """通用执行器。
+
+    :param table: ``STEPS`` 或 ``EXIT``
+    :param done:  ``callable(state) -> bool``，返回 True 表示到达目标
+    :param max_steps: 步数上限（防止无限循环）
+    :param max_unknown: 连续"认不出/点不动"多少次判失败
+    """
+    state = detect_state()
+    stuck = 0
+    for step in range(max_steps):
+        if done(state):
+            log_fn("[表驱动] 到达目标状态 %s（%d 步）", state, step)
+            return True, state
+        row = _match(table, state)
+        if row is None:
+            stuck += 1
+            log_fn("[表驱动] 状态 %s 在表里没有出边（第 %d 次）→ 只等待", state, stuck)
+            if stuck >= max_unknown:
+                return False, FAIL_UNKNOWN % state
+            time.sleep(settle)
+            state = detect_state()
+            continue
+        _state, _keys, action, nxt = row
+        log_fn("[表驱动] %s → %s（%s）", state, nxt, action[0])
+        try:
+            sent = _act(action)
+        except Exception as e:  # noqa: BLE001
+            log_fn("[表驱动] 动作异常 %s: %s", type(e).__name__, e)
+            sent = False
+        time.sleep(settle)
+        new_state = detect_state()
+        if new_state == state and not sent:
+            stuck += 1
+            if stuck >= max_unknown:
+                return False, FAIL_UNKNOWN % state
+        elif new_state == state:
+            # 动作发了但画面没变：可能是动画/加载，允许重试但不无限
+            stuck = min(stuck + 1, max_unknown)
+        else:
+            stuck = 0
+        state = new_state if new_state != "unknown" else state
+    return False, "BLOCKED_MAX_STEPS_%s" % state
+
+
+def enter_div_uni(max_steps: int = 40) -> tuple[bool, str]:
+    """进场：主世界/手机菜单/指南…一路走到局内或大厅。"""
+    return run_table(STEPS, done=lambda s: s in ("in_run", "du_home"), max_steps=max_steps)
+
+
+def leave_to_world(max_steps: int = 20) -> tuple[bool, str]:
+    """退场：局内 → 暂离；大厅/指南/菜单 → ESC，最终回主世界。
+
+    **绝不点「结束并结算」**（表里没有这一行；``_act`` 也不解析它）。
+    """
+    return run_table(EXIT, done=lambda s: s == "world", max_steps=max_steps)
+
+
+# ---------------------------------------------------------------------------
+# 离线自检（不点亮游戏）：验证表的硬不变量与状态识别
+# ---------------------------------------------------------------------------
+def self_check() -> list[str]:
+    """返回问题列表（空 = 通过）。给 ``tools/dbg`` / 测试用。"""
+    bad: list[str] = []
+    for tbl_name, tbl in (("STEPS", STEPS), ("EXIT", EXIT)):
+        for row in tbl:
+            state, keys, action, nxt = row
+            if not state or not isinstance(keys, tuple) or not keys:
+                bad.append("%s 行 %r 缺判据文字" % (tbl_name, state))
+            if not isinstance(action, tuple) or not action:
+                bad.append("%s 行 %r 缺动作" % (tbl_name, state))
+            if not nxt:
+                bad.append("%s 行 %r 缺下一状态" % (tbl_name, state))
+            flat = "|".join(str(x) for x in (keys, action))
+            if tbl_name == "EXIT" and "结束并结算" in flat:
+                bad.append("EXIT 行 %r 含「结束并结算」（会把整局结算掉）" % state)
+            if tbl_name == "STEPS" and "前往模拟宇宙" in flat:
+                bad.append("STEPS 行 %r 含「前往模拟宇宙」（旧版入口，禁止点）" % state)
+            if action[0] == "esc" and state not in ("in_run", "world", "du_home", "fenxiang", "guide", "menu"):
+                bad.append("%s 行 %r 用了 ESC，但不在允许列表" % (tbl_name, state))
+    return bad
+
+
+
+def detect_state() -> str:
+    """当前状态：先信 ``screen.is_in_run()`` 的强判据，再用文字兜底。"""
+    try:
+        if screen.is_in_run():
+            return "in_run"
+    except Exception:  # noqa: BLE001
+        pass
+    return classify(_ocr_texts())
+

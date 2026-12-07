@@ -7129,98 +7129,23 @@ def in_div_uni_area(items=None):
 GUIDE_PLANET_XY = (1200, 420)      # 指南顶部第三个图标（星球/土星形，带红点）
 
 def enter_via_guide():
-    """走「指南→星球图标→差分宇宙」进场。返回 True = 已经进局/进了大厅。"""
-    log('      · 走「指南」路径进场（ESC → 指南 → 星球 → 差分宇宙）')
+    """走「指南→星球图标→差分宇宙」进场（**已改为表驱动**，2026-12-07）。
 
-    def _click(kw, timeout_tries=4):
-        # ★ 2026-11-15 修正：ocr_find 返回 **物理坐标 (x, y)**，不是 (文字,x,y) ✗
-        p = ocr_find(kw, tries=timeout_tries, interval=0.9)
-        if not p:
-            return False
-        cx, cy = int(p[0]), int(p[1])
-        log('        点「%s」(%d,%d)' % (kw, cx, cy))
-        click_phys(cx, cy, settle=1.8)
-        try:
-            beat('guide-click')
-        except Exception:
-            pass
-        return True
+    实现搬到了 ``m7a_port/ui_flow.py`` 的 ``STEPS`` 表 + ``run_table`` 执行器：
+      主世界 → 手机菜单 → 指南 → 旷宇纷争 → 差分宇宙 → 前往参与 → 大厅 → 局内
+    这样新增/改名一个界面只加一行数据，不再往这个函数里塞 if/elif。
 
-    # ① 打开手机菜单（ESC 连按，最多 3 次；已经在菜单里就不按）
-    st = detect_state(verbose=False)[0]
-    for _ in range(3):
-        if st == 'phone_menu':
-            break
-        press('esc', 1.0)
-        time.sleep(1.4)
-        st = detect_state(verbose=False)[0]
-    if st != 'phone_menu':
-        # 兜底：F1 直接开指南
-        log('        ESC 没到手机菜单 → 试 F1')
-        press('f1', 1.2)
-        time.sleep(1.6)
+    返回 True = 已经进局或进到大厅。
+    """
+    # 延迟导入：ui_flow 会反过来用本模块的 screenshot/ocr_items（避免循环导入）
+    from sr_od.app.div_uni.m7a_port import ui_flow as _ui_flow
 
-    # ② 指南（字形 + 文字双判据；作者 2026-12-06：不吃底色/主题色）
-    from sr_od.app.div_uni.m7a_port import ui_icons as UI
-    _guide_icon = UI.find_icon('guide')
-    if _guide_icon is not None:
-        log('        点「指南」字形 (%d,%d) 分 %.2f' % (_guide_icon[0], _guide_icon[1], _guide_icon[2]))
-        click_phys(_guide_icon[0], _guide_icon[1], settle=1.8)
-        time.sleep(1.8)
-    elif _click('指南'):
-        time.sleep(1.8)
+    ok, state = _ui_flow.enter_div_uni()
+    if ok:
+        log('      ✓ 表驱动进场完成（到达 %s）' % state)
     else:
-        log('        ✗ 手机菜单里既没命中「指南」字形、也没 OCR 到文字')
-        return False
-    if '星际和平指南' not in '|'.join(_texts(ocr_items())):
-        log('        ✗ 点了指南但没进指南页')
-        return False
-
-    # ③ 顶部星球图标（旷宇纷争）：字形优先，固定坐标兜底
-    if ocr_find('旷宇纷争', tries=2, interval=0.9) is None:
-        _planet = UI.find_icon('planet_void')
-        if _planet is not None:
-            log('        点星球图标（字形）(%d,%d) 分 %.2f' % (_planet[0], _planet[1], _planet[2]))
-            click_phys(_planet[0], _planet[1], settle=1.8)
-        else:
-            log('        星球图标字形未命中 → 退回固定坐标 %s' % (GUIDE_PLANET_XY,))
-            click_phys(GUIDE_PLANET_XY[0], GUIDE_PLANET_XY[1], settle=1.8)
-        time.sleep(1.8)
-        if ocr_find('旷宇纷争', tries=3, interval=0.9) is None:
-            log('        ✗ 点了星球图标仍未到「旷宇纷争」页（当前含：%s）'
-                % '|'.join(_texts(ocr_items()))[:60])
-            return False
-
-    # ④ 差分宇宙 → 前往参与（严禁「前往模拟宇宙」，那是旧版模拟宇宙）
-    _page_txt = '|'.join(_texts(ocr_items()))
-    if '前往模拟宇宙' in _page_txt and '前往参与' in _page_txt:
-        log('        屏幕同时有「前往模拟宇宙」与「前往参与」→ 只用后者 ✓')
-    if not _click('差分宇宙'):
-        log('        ✗ 旷宇纷争里没有「差分宇宙」')
-        return False
-    time.sleep(1.6)
-    if not _click('前往参与'):
-        log('        ✗ 没找到「前往参与」（可能在别的标签页）')
-        return False
-    time.sleep(3.0)
-
-    # ④ 差分宇宙主界面：继续进度 / 开始游戏 → 周期演算
-    if ocr_find('继续进度', tries=3, interval=0.9):
-        _click('继续进度')
-    else:
-        if _click('开始游戏'):
-            time.sleep(2.5)
-        if ocr_find('周期演算', tries=3, interval=0.9):
-            _click('周期演算')
-            time.sleep(1.6)
-            if ocr_find('继续进度', tries=2, interval=0.9):
-                _click('继续进度')
-            else:
-                _click('开始挑战')
-    time.sleep(3.0)
-    st = detect_state(verbose=False)[0]
-    log('        进场后 state=%r 进度=%s' % (st, hud_progress()))
-    return st in ('in_area', 'pick_station', 'pick_mask', 'event_dialog', 'roulette')
+        log('      ✗ 表驱动进场失败：%s' % state)
+    return bool(ok)
 
 
 def enter_divergent(h=None):
