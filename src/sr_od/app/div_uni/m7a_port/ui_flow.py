@@ -90,7 +90,7 @@ def _ocr_texts() -> str:
     """
     try:
         try:
-            from sr_od.app.div_uni import div_uni_auto as DU
+            DU = _du_module()
         except Exception:                                # noqa: BLE001
             import div_uni_auto as DU                     # 兜底：runner 把 app 目录放进 sys.path 时
         # 与 div_uni_auto 内部同款调用：ocr_items() 自己会截图，别再传 img（传错会 TypeError）
@@ -144,6 +144,17 @@ def classify(texts: str) -> str:
 _BOTTOM_MIN_Y = 0.45
 
 
+def _du_module():
+    """拿到 ``div_uni_auto``（延迟导入）。
+
+    单独抽成函数是为了**可测**：测试可以把它替换成假模块，
+    验证「无裁剪区的键不会退回全屏点击」这类不变量（见 tests/test_ui_flow_click_guard.py）。
+    """
+    from sr_od.app.div_uni import div_uni_auto as DU
+
+    return DU
+
+
 def _find_text_bottom(names, min_y: float = _BOTTOM_MIN_Y):
     """在**下半屏**找按钮文字，返回物理坐标或 None。
 
@@ -151,7 +162,7 @@ def _find_text_bottom(names, min_y: float = _BOTTOM_MIN_Y):
     全屏找「确定」会命中正文，点下去没反应却报成功（2026-12-08 实机复现，作者说以前踩过）。
     """
     try:
-        from sr_od.app.div_uni import div_uni_auto as DU
+        DU = _du_module()
 
         img = DU.screenshot()
         if img is None:
@@ -181,7 +192,7 @@ def _click_text_phys(key: str, timeout: float = 4.0) -> bool:
     if pos:
         log.info("点「%s」@物理(%d,%d)（下半屏按钮）", key, pos[0], pos[1])
         try:
-            from sr_od.app.div_uni import div_uni_auto as DU
+            DU = _du_module()
 
             DU.click_phys(pos[0], pos[1], settle=1.6)
             return True
@@ -227,7 +238,7 @@ def _click_icon(name: str) -> bool:
     x, y = int(hit[0]), int(hit[1])
     log.info("点图标「%s」@4K(%d,%d) 分 %.2f", name, x, y, hit[2])
     try:
-        from sr_od.app.div_uni import div_uni_auto as DU
+        DU = _du_module()
 
         DU.click_phys(x, y, settle=1.6)
     except Exception as e:  # noqa: BLE001
@@ -245,7 +256,7 @@ def _click_std_phys(x: int, y: int, settle: float = 1.6) -> bool:
       这里统一走 ``div_uni_auto.click_phys``（物理坐标，唯一实现），两种场景都成立。
     """
     try:
-        from sr_od.app.div_uni import div_uni_auto as DU
+        DU = _du_module()
 
         img = DU.screenshot()
         ph, pw = img.shape[:2]
