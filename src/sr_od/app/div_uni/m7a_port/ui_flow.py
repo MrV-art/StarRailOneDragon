@@ -140,27 +140,77 @@ def classify(texts: str) -> str:
     return "unknown"
 
 
-def _click_text_phys(key: str, timeout: float = 4.0) -> bool:
-    """按 ``entry.TEXTS[key]`` 点文字；``entry._click_text`` 崩了就自己 OCR 再物理点。"""
-    try:
-        if E._click_text(key, timeout=timeout):  # noqa: SLF001
-            return True
-        log.warning("entry._click_text(%s) 没找到（不抛异常）→ 自己 OCR 再点", key)
-    except Exception as e:  # noqa: BLE001
-        log.warning("entry._click_text(%s) 失败（%s）→ 自己 OCR 再点", key, type(e).__name__)
+#: 按钮文字只在下半屏找（避开正文里的同名文字，2026-11-28 既有实现的口径）
+_BOTTOM_MIN_Y = 0.45
+
+
+def _find_text_bottom(names, min_y: float = _BOTTOM_MIN_Y):
+    """在**下半屏**找按钮文字，返回物理坐标或 None。
+
+    为什么不用全屏：顶部提示框正文是「…，**确定**继续进度吗？」，按钮是「取消 / 确认」——
+    全屏找「确定」会命中正文，点下去没反应却报成功（2026-12-08 实机复现，作者说以前踩过）。
+    """
     try:
         from sr_od.app.div_uni import div_uni_auto as DU
 
-        texts, crop = E.TEXTS[key]
+        img = DU.screenshot()
+        if img is None:
+            return None
+        h = img.shape[0]
+        items = DU.ocr_items(img)
+        best = None
+        for name in names:
+            for text, _score, cx, cy in items:
+                if name in (text or "") and cy >= h * min_y:
+                    # 同一词多条时取最靠下（按钮通常在正文下方）
+                    if best is None or cy > best[1]:
+                        best = (int(cx), int(cy))
+            if best:
+                return best
+    except Exception as e:                               # noqa: BLE001
+        log.warning("下半屏找文字失败（%s）", type(e).__name__)
+    return None
+
+
+def _click_text_phys(key: str, timeout: float = 4.0) -> bool:
+    """按 ``entry.TEXTS[key]`` 点文字：**优先下半屏按钮**，绝不点正文里的同名文字。"""
+    texts, crop = E.TEXTS[key]
+
+    # ① 下半屏找按钮（standalone 与 app 内都成立）
+    pos = _find_text_bottom(texts)
+    if pos:
+        log.info("点「%s」@物理(%d,%d)（下半屏按钮）", key, pos[0], pos[1])
+        try:
+            from sr_od.app.div_uni import div_uni_auto as DU
+
+            DU.click_phys(pos[0], pos[1], settle=1.6)
+            return True
+        except Exception as e:                           # noqa: BLE001
+            log.warning("物理点击失败（%s）", type(e).__name__)
+
+    # ② app 内的既有效率实现（同样只在下半屏找）
+    try:
+        from sr_od.app.div_uni.m7a_port import runner as _runner
+
         for name in texts:
-            hit = DU.ocr_find(name, tries=3, interval=0.6)
-            if hit:
-                log.info("自己点「%s」@物理 (%d,%d)", name, int(hit[0]), int(hit[1]))
-                DU.click_phys(int(hit[0]), int(hit[1]), settle=1.6)
+            p2 = _runner._find_text_pos(name)
+            if p2 and _click_std_phys(int(p2[0]), int(p2[1])):
+                log.info("点「%s」@标准(%d,%d)（runner 下半屏）", name, int(p2[0]), int(p2[1]))
                 return True
-    except Exception as e:  # noqa: BLE001
-        log.warning("自己 OCR 点击也失败：%s", type(e).__name__)
+    except Exception as e:                               # noqa: BLE001
+        log.warning("runner._find_text_pos 失败（%s）", type(e).__name__)
+
+    # ③ 只有**带裁剪区**的键才允许走 entry 的全屏实现（裁剪区已排除正文）
+    if crop is not None:
+        try:
+            if E._click_text(key, timeout=timeout):      # noqa: SLF001
+                return True
+        except Exception as e:                           # noqa: BLE001
+            log.warning("entry._click_text(%s) 异常（%s）", key, type(e).__name__)
+    else:
+        log.warning("「%s」只在下半屏没找到按钮，且该键无裁剪区 → 不点（避免点正文）", key)
     return False
+
 
 
 def _click_icon(name: str) -> bool:
