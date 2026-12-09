@@ -24,6 +24,12 @@ from pathlib import Path
 # ★ 2026-12-01 实机补两种措辞（作者裁定 A）：
 #   过门后的奇迹选择页标题是「**选择你的奇迹**」（多一个"你的"，旧表没匹配上 ⇒ 判 unknown）；
 #   同页左上还有「**愿力满盈**」，也一并认。
+# ★ 2026-12-09 实机：4.7 的「惊世奇迹」黄标是**深色圆 + 黄书**，黄色面积比 M7A 的
+#   米黄小块小得多 —— 实测 hack 占比只有 0.047 / 0.063 / 0.019，**够不到 MARK_MIN_RATIO=0.08**，
+#   于是 pick_card 会退化成"取最左"（凑巧对，因为左卡恰好有标）。
+#   因此 mark 判定改为两级：① 圆形黄书模板匹配（badges.badge_score_in_rect）② HSV 占比兜底。
+#   两级的实现都在本文件 mark_tier()，badges.py 只是底层模板匹配原语（登记表允许名单）。
+
 CHOICE_TITLES = ("请选择奇物", "请选择祝福", "请选择方程", "请选择奇迹",
                  "选择奇物", "选择祝福", "选择方程", "选择奇迹",
                  "选择你的奇迹", "选择惊世奇迹", "愿力满盈")
@@ -198,23 +204,98 @@ def star_score(bgr, rect) -> int:
     return n
 
 
+BADGE_TEMPLATE_MIN = 0.90      # 圆形黄书模板分阈值（实机正样本 1.00 / 负样本不命中）
+MARK_TIER_TEMPLATE = 2         # 等级 2：圆形黄书标（4.7 惊世奇迹/图鉴标）
+MARK_TIER_HSV = 1              # 等级 1：HSV 米黄占比标（M7A 那种小块）
+
+
+_BADGE_CACHE: dict = {}
+
+
+def _badge_score_in_rect(bgr, rect) -> float:
+    """这张卡右上角的圆形黄书标得分（0 = 没有）。
+
+    对 4K 整帧做一次模板扫描（``badges.find_badges``），把命中圆心归到卡片 ROI 上。
+    同一帧（按数组指针识别）只扫一次 —— pick_card 要问三张卡，别重复扫三遍。
+    """
+    try:
+        from sr_od.app.div_uni.m7a_port import badges as _badges
+    except Exception:  # noqa: BLE001
+        return 0.0
+    try:
+        key = (bgr.__array_interface__["data"][0], bgr.shape)
+    except Exception:  # noqa: BLE001
+        key = None
+    hits = _BADGE_CACHE.get(key) if key else None
+    if hits is None:
+        try:
+            hits = _badges.find_badges(bgr)
+        except Exception:  # noqa: BLE001
+            hits = []
+        if key:
+            _BADGE_CACHE.clear()          # 只留当前帧，避免无限增长
+            _BADGE_CACHE[key] = hits
+
+    # 卡片右上角 ROI（与 MARK_ROI 同口径）
+    x1, y1, x2, y2 = rect
+    w, h = x2 - x1, y2 - y1
+    rx1 = x1 + int(w * MARK_ROI[0])
+    ry1 = y1 + int(h * MARK_ROI[1])
+    rx2 = x1 + int(w * (MARK_ROI[0] + MARK_ROI[2]))
+    ry2 = y1 + int(h * (MARK_ROI[1] + MARK_ROI[3]))
+    best = 0.0
+    for cx, cy, s in hits:
+        if rx1 <= cx <= rx2 and ry1 <= cy <= ry2:
+            best = max(best, s)
+    return best
+
+
+def mark_tier(bgr, rect) -> tuple[int, float, str]:
+    """判这张卡右上角有没有「图鉴未收集」标 —— **唯一实现**（2026-12-09）。
+
+    返回 ``(等级, 分数, 依据)``：
+
+    * ``2`` 圆形黄书模板命中（分数 = 模板匹配分，≥ ``BADGE_TEMPLATE_MIN``）
+    * ``1`` HSV 米黄占比命中（分数 = 占比，≥ ``MARK_MIN_RATIO``）
+    * ``0`` 无标（分数 = 占比，仅作参考）
+
+    为什么两级：4.7 的圆标黄像素太少（实测 0.047~0.063），单靠占比会被判成"无标"；
+    而老版米黄小块在模板里匹配不上。两者取"先模板后占比"，兼容新旧两种标记。
+    """
+    score = _badge_score_in_rect(bgr, rect)
+    if score >= BADGE_TEMPLATE_MIN:
+        return MARK_TIER_TEMPLATE, score, "circle_template"
+    ratio = mark_ratio(bgr, rect)
+    if ratio >= MARK_MIN_RATIO:
+        return MARK_TIER_HSV, ratio, "hsv_ratio"
+    return 0, max(ratio, score), "none"
+
+
 def pick_card(bgr):
     """按作者定的优先级挑卡，返回 ``(index, info)``。
 
-    优先级：黄标 > （绿标：暂无素材，占位） > 无标
-            并列时：星级高优先；星级相同取最左。
+    优先级：黄标 > （绿标：暂无素材，占位） > 无标   ← **分层，不是加权**
+            黄标的并列：取最左（作者 2026-12-09 裁定；图鉴目标与星级无关）
+            绿标的并列：星级高优先，再取最左
     """
     rects = card_rects(bgr)
     info = []
     for i, r in enumerate(rects):
+        tier, mscore, how = mark_tier(bgr, r)
         info.append({"idx": i,
-                     "mark": round(mark_ratio(bgr, r), 4),
+                     "mark": round(mscore, 4),
+                     "mark_tier": tier,
+                     "mark_how": how,
                      "green": round(green_ratio(bgr, r), 4),
                      "star": star_score(bgr, r)})
-    # ① 黄标（图鉴未收集）：多个时星级高优先，再取最左
-    marked = [it for it in info if it["mark"] >= MARK_MIN_RATIO]
+    # ① 黄标（图鉴未收集）：等级高的先；同级里**取最左**（★ 2026-12-09 作者裁定）
+    #   为什么同级不看星级：作者的目标是「开图鉴」，星级与"见没见过"无关；
+    #   且 star_score 在「选择惊世奇迹」屏实测不准（两张都是 4 个方块，却读成 2 / 3）——
+    #   实机帧 full_20261209-073813.png 上因此选错成中间卡。
+    #   注意：这里**不是加权**，是分层取 —— 只要有一张带标，就绝不会选到无标的卡。
+    marked = [it for it in info if it["mark_tier"] > 0]
     if marked:
-        marked.sort(key=lambda it: (-it["star"], it["idx"]))
+        marked.sort(key=lambda it: (-it["mark_tier"], it["idx"]))
         return marked[0]["idx"], {"rule": "yellow_mark", "detail": info}
     # ② 绿标（作者 2026-11-29 指出：最左卡右上角那个绿圆标）
     greens = [it for it in info if it["green"] >= GREEN_MIN_RATIO]

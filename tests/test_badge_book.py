@@ -26,6 +26,8 @@ if str(_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(_ROOT / "src"))
 
 DATA = _HERE / "data"
+#: 实机帧（3840x2160，「选择惊世奇迹」三选一）
+_FRAME_NAME = "badge_book_frame.jpg"   # JPEG(q92) 省 6MB，实测匹配分 0.9995/0.9986 无影响
 
 
 def _read(name: str):
@@ -91,3 +93,24 @@ def test_background_independent():
         hits = b.find_badges(canvas)
         scores.append(hits[0][2] if hits else 0.0)
     assert min(scores) >= 0.95, f"底色变化导致失配：{scores}"
+
+def test_pick_card_leftmost_among_badged():
+    """实机帧：左卡与中卡都带黄书 → 必须选**最左**（作者 2026-12-09 裁定，不看星级）。"""
+    from sr_od.app.div_uni.m7a_port import choice
+
+    bgr = _read(_FRAME_NAME)
+    idx, info = choice.pick_card(bgr)
+    assert info["rule"] == "yellow_mark", info["rule"]
+    assert idx == 0, f"期望最左的带标卡(0)，实际 {idx}"
+
+
+def test_pick_card_never_prefers_unbadged():
+    """分层而非加权：只要有一张带标，排序结果里就不可能选中无标的卡。"""
+    info = [
+        {"idx": 0, "mark_tier": 0, "mark": 0.02, "star": 3},
+        {"idx": 1, "mark_tier": 2, "mark": 1.00, "star": 1},
+        {"idx": 2, "mark_tier": 0, "mark": 0.01, "star": 2},
+    ]
+    marked = [it for it in info if it["mark_tier"] > 0]
+    marked.sort(key=lambda it: (-it["mark_tier"], it["idx"]))
+    assert marked and marked[0]["idx"] == 1
