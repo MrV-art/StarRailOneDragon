@@ -151,11 +151,16 @@ def test_choice_page_path():
     """
     flow = _flow()
     edges = {(row[0], row[3]) for row in flow.EXIT}
-    assert ("choice", "in_run") in edges, "EXIT 缺 choice → in_run（选卡回区域）"
-    # 选择页**不许用 ESC**：ESC 只关弹窗，会卡在"白选"
+    # ★ 2026-12-10 实机修正：不是 choice→in_run 一步，而是三段
+    #   choice →(选卡+确认) station →(按 station_policy 选站点+确定) upgrade →(点空白) in_run
+    assert ("choice", "station") in edges, "EXIT 缺 choice → station（选卡+确认后进站点卡页）"
+    assert ("station", "upgrade") in edges, "EXIT 缺 station → upgrade（站点卡确定后可能弹升级）"
+    assert ("upgrade", "in_run") in edges, "EXIT 缺 upgrade → in_run（关闭升级提示后回区域）"
+    # 选择页/站点页**不许用 ESC**：ESC 只关弹窗，会卡在"白选"
+    want_act = {"choice": "pick_choice", "station": "pick_station", "upgrade": "click_blank"}
     for state, _keys, action, _nxt in flow.EXIT:
-        if state == "choice":
-            assert action[0] == "pick_choice", f"choice 行动作应为 pick_choice，实际 {action[0]}"
+        if state in want_act:
+            assert action[0] == want_act[state], f"{state} 行动作应为 {want_act[state]}，实际 {action[0]}"
 
 
 def test_choice_state_recognized_from_titles():
@@ -166,3 +171,12 @@ def test_choice_state_recognized_from_titles():
     for title in CH.CHOICE_TITLES:
         got = flow.classify(f"UID:100004014|{title}|确认")
         assert got == "choice", f"标题「{title}」被判成 {got}"
+
+
+def test_station_and_upgrade_classified():
+    """站点卡页与升级提示必须各自认得出（否则退场链断在中间）。"""
+    flow = _flow()
+    station = "差分宇宙|选择下一站|选择一张站点卡|等级 1|等级 4|战斗|异常|铸造|重抽5|确定"
+    upgrade = "站点卡升级|等级 1 » 2|战斗|点击空白处关闭"
+    assert flow.classify(station) == "station"
+    assert flow.classify(upgrade) == "upgrade"

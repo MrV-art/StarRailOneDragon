@@ -74,7 +74,12 @@ STEPS: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
 #: ★ 绝不允许「结束并结算」出现 —— 那会把整局结算掉（进度归零）。
 EXIT: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
     # 选择页 → 选一张卡并确认 → 回到区域（作者 2026-12-09 要求登记的路径）
-    ("choice",     (CHOICE_ROW_KEY,),                ("pick_choice",),                        "in_run"),
+    # ⚠️ 目标状态 in_run 目前是**假设**：作者指出「选择页回区域没那么简单」，
+    #    正在用 tools/dbg/path_recorder.py 逐步录制真实路径；录完按实际改这一行。
+    ("choice",     (CHOICE_ROW_KEY,),                ("pick_choice",),                        "station"),
+    ("station",    ("选择一张站点卡",),               ("pick_station",),                       "upgrade"),
+    # 升级提示是**可选**的：没出现时下一轮直接判成 in_run，不会卡住
+    ("upgrade",    ("站点卡升级",),                  ("click_blank",),                        "in_run"),
     ("in_run",     ("位面",),                       ("pause_leave",),                        "world"),
     ("pause",      ("暂离",),                        ("text", "leave"),                       "world"),
     ("du_tab",     ("前往参与",),                    ("esc",),                                "world"),
@@ -131,6 +136,12 @@ def classify(texts: str) -> str:
     # ① 暂停面板（最具体：三个词同时出现）
     if "暂离" in txt and "结束并结算" in txt:
         return "pause"
+    # ①.5 站点卡升级提示（**有概率**出现；底部写「点击空白处关闭」）
+    if "站点卡升级" in txt or "点击空白处关闭" in txt:
+        return "upgrade"
+    # ①.6 选择下一站 / 站点卡（**每进一个区域前必经**）
+    if "选择下一站" in txt or "选择一张站点卡" in txt:
+        return "station"
     # ② 选择页（奇物/祝福/方程/惊世奇迹）：弹在区域上面，必须先认出来
     #    作者 2026-12-09：从这里一路点下去就能回到区域 ⇒ 它属于「回区域」路径的起点
     if any(kw in txt for kw in choice_titles()):
@@ -293,6 +304,29 @@ def _click_std_phys(x: int, y: int, settle: float = 1.6) -> bool:
             return False
 
 
+#: 站点卡三列的 4K 物理 x（实机 2026-12-09 标定：点第 1 张后确认亮起）
+STATION_CARD_X: tuple[int, ...] = (1405, 1940, 2475)
+#: 站点卡行 y
+STATION_CARD_Y = 1270
+#: 「点击空白处关闭」的落点（左下角空地，离所有按钮都远）
+BLANK_XY: tuple[int, int] = (400, 1700)
+
+
+def _click_button_text(names: tuple[str, ...], min_y_ratio: float = 0.75) -> bool:
+    """按**按钮文字**点底部按钮（确认/确定）。只在画面最下方找，绝不点正文。"""
+    from sr_od.app.div_uni import div_uni_auto as DU
+
+    for name in names:
+        for _ in range(3):
+            hit = DU.ocr_find(name, tries=2, interval=0.5)
+            if hit and hit[1] > 1080 * min_y_ratio * 2:
+                log.info("点按钮「%s」@物理(%d,%d)", name, int(hit[0]), int(hit[1]))
+                DU.click_phys(int(hit[0]), int(hit[1]), settle=1.8)
+                return True
+            time.sleep(0.4)
+    return False
+
+
 def _act(action: tuple) -> bool:
     """执行一个动作。返回 True = 已发出（不代表一定生效，生效由下一轮观测判定）。"""
     kind = action[0]
@@ -330,9 +364,43 @@ def _act(action: tuple) -> bool:
         cx, cy = CH.card_point(frame, idx)
         DU.click_phys(int(cx), int(cy), settle=1.2)
         time.sleep(0.4)
+        # ★ 2026-12-09 实机：`choice.confirm_point()` 给的 (3398,1940) 是错的（点空，屏幕毫无反应），
+        #   真实「确认」在 (2296,1939)。改为**按按钮文字 OCR 定位**（这两屏底部都有「确认/确定」）。
+        if _click_button_text(("确认", "确定")):
+            return True
         qx, qy = CH.confirm_point(frame)
-        log.info("[选择页] 点「确认」@4K(%d,%d)", int(qx), int(qy))
+        log.warning("[选择页] 文字定位失败 → 退回 choice.confirm_point (%d,%d)", int(qx), int(qy))
         DU.click_phys(int(qx), int(qy), settle=2.0)
+        return True
+    if kind == "pick_station":
+        # 站点卡（区域）选择：优先级表在 station_policy（唯一实现，作者 2026-12-01 定稿）
+        from sr_od.app.div_uni import div_uni_auto as DU
+        from sr_od.app.div_uni.m7a_port import station_policy as SP
+
+        frame = DU.screenshot()
+        texts = _ocr_texts()
+        cands = [n for n in SP.ALL_STATIONS if n in texts]
+        best = SP.best_of(cands)
+        # 卡片位置固定三张（实机 20261209：1405/1940/2475, y≈1270）
+        slot = 0
+        for i, name in enumerate(cands):
+            if name == best:
+                slot = min(i, 2)
+                break
+        log.info("[站点页] 候选=%s → 选「%s」(rank=%s) 第 %d 张",
+                 cands, best, SP.rank(best) if best else None, slot + 1)
+        x = STATION_CARD_X[min(slot, len(STATION_CARD_X) - 1)]
+        DU.click_phys(int(x), int(STATION_CARD_Y), settle=1.2)
+        time.sleep(0.4)
+        if _click_button_text(("确定", "确认")):
+            return True
+        log.warning("[站点页] 没找到「确定」按钮")
+        return False
+    if kind == "click_blank":
+        # 升级提示页底部写着「点击空白处关闭」：点左下角空白，避开所有按钮
+        from sr_od.app.div_uni import div_uni_auto as DU
+
+        DU.click_phys(*BLANK_XY, settle=1.6)
         return True
     if kind == "pause_leave":
         # 局内：ESC 打开暂停面板（幂等），下一轮由 pause 行点「暂离」
