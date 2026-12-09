@@ -5805,6 +5805,14 @@ def _handle_choice_page() -> bool:
     if frame is None:
         return False
     idx, info = CH.pick_card(frame)
+    # ★ 2026-12-09：每次遇到选择页留一张整屏帧（同类每会话 1 张），
+    #   供以后标定星级/标记 —— 修星级判据时才发现仓库里没有奇物/祝福的整帧样本。
+    try:
+        _kind = {"选择祝福": "bless", "选择奇物": "curio", "选择方程": "equation",
+                 "选择惊世奇迹": "miracle"}.get(title, "choice")
+        CH.sample_choice_frame(frame, kind=_kind)
+    except Exception:                                # noqa: BLE001
+        log.debug("采样选择页帧失败（不影响选卡）")
     log.info("选择页「%s」⇒ 选卡 %d（规则 %s，黄标=%s 星=%s）", title, idx + 1, info["rule"],
              [it["mark"] for it in info["detail"]], [it["star"] for it in info["detail"]])
     _decide("choice_page", title=title, card=idx + 1, rule=info["rule"],

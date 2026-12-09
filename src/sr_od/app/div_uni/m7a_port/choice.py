@@ -177,31 +177,64 @@ def selected_index(bgr) -> int | None:
     return None
 
 
-def star_score(bgr, rect) -> int:
-    """粗判卡片星级：标题上方一排小星的数量（2★ 卡有 2 颗，1★ 有 1 颗）。
-
-    做法：在卡片中上部取一条横带，数"亮（V≥215）且低饱和"的连通块个数。
-    """
+def _count_pips_in_band(bgr, rect, frac: float) -> int:
+    """在卡片 ``frac`` 高度处取一条带，数「同行、等大、小方块」的个数。"""
     import cv2
     import numpy as np
 
     x1, y1, x2, y2 = rect
     cw, ch = x2 - x1, y2 - y1
-    band = bgr[y1 + int(0.28 * ch):y1 + int(0.38 * ch), x1 + int(0.25 * cw):x1 + int(0.75 * cw)]
+    y0 = y1 + int(frac * ch)
+    band = bgr[y0:y0 + int(0.075 * ch), x1 + int(0.18 * cw):x1 + int(0.82 * cw)]
     if band.size == 0:
         return 0
     hsv = cv2.cvtColor(band, cv2.COLOR_BGR2HSV)
-    m = cv2.inRange(hsv, (0, 0, 215), (180, 45, 255))
+    m = cv2.inRange(hsv, (0, 0, 210), (180, 60, 255))
     m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
     cnts, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    n = 0
+
+    boxes = []
     for c in cnts:
-        if cv2.contourArea(c) < 6:
-            continue
         x, y, w0, h0 = cv2.boundingRect(c)
-        if 0.4 <= w0 / max(1, h0) <= 2.5 and w0 >= 3:
-            n += 1
-    return n
+        if h0 < 5 or w0 < 5 or cv2.contourArea(c) < 10:
+            continue
+        if not (0.55 <= w0 / max(1, h0) <= 1.8):      # 近似正方，排除细长条
+            continue
+        if w0 > 0.10 * cw:                             # 太大 ⇒ 图标/文字，不是星
+            continue
+        boxes.append((x, y, w0, h0))
+    if not (1 <= len(boxes) <= 5):
+        return 0
+    hs = sorted(b[3] for b in boxes)
+    med = hs[len(hs) // 2]
+    if any(not (0.6 * med <= b[3] <= 1.6 * med) for b in boxes):
+        return 0
+    ys = [b[1] for b in boxes]
+    if max(ys) - min(ys) > 0.35 * med:                 # 必须在同一行
+        return 0
+    return len(boxes)
+
+
+#: 星级行可能出现在卡片高度的这些位置（奇物/祝福 ≈0.28~0.33；惊世奇迹 ≈0.42~0.46）
+STAR_BANDS = (0.28, 0.33, 0.38, 0.42, 0.46)
+
+
+def star_score(bgr, rect) -> int:
+    """卡片星级：**同行等大小方块**的个数（1~5）；认不出返回 0。
+
+    ★ 2026-12-09 实机修正：旧实现固定取 0.28~0.38 那条带。
+      在「选择惊世奇迹」屏，这条带落在**图标面板**上（白色面具图案），
+      于是「镜头面具·终/序」两张都是 4 个方块，却被读成 2 和 3 ⇒
+      按「星级高优先」会选错卡。
+      现在改成**多带扫描** + 只认同行、等大、近似正方的小方块；
+      第一个像星行的带即为答案，都不像则返回 0（宁可不知道，也不瞎猜）。
+    """
+    for frac in STAR_BANDS:
+        n = _count_pips_in_band(bgr, rect, frac)
+        if n:
+            return n
+    return 0
+
 
 
 BADGE_TEMPLATE_MIN = 0.90      # 圆形黄书模板分阈值（实机正样本 1.00 / 负样本不命中）
@@ -304,6 +337,37 @@ def pick_card(bgr):
         return greens[0]["idx"], {"rule": "green_mark", "detail": info}
     # ③ 无标 ⇒ 取最左（与 M7A 的兜底一致）
     return 0, {"rule": "no_mark_leftmost", "detail": info}
+
+
+#: 采样目录（每次遇到选择页存一张整屏，供以后标定星级/标记；同类每会话只存一张）
+SAMPLE_DIR = Path(__file__).resolve().parents[6] / "debug_shots" / "choice_samples"
+_SAMPLED: set[str] = set()
+
+
+def sample_choice_frame(bgr, kind: str = "choice", force: bool = False) -> Path | None:
+    """把整屏帧存到 ``debug_shots/choice_samples/<kind>_<时间>.jpg``。
+
+    目的：**收集真帧**。2026-12-09 修星级判据时发现仓库里没有奇物/祝福的整屏样本，
+    只能靠猜 —— 以后每次遇到选择页自动留一张，下次就有据可依。
+
+    :param kind: 选择页类型（bless/curio/equation/miracle…），决定文件名前缀
+    :param force: True 时忽略"本会话已存过"的去重
+    """
+    import time as _t
+
+    import cv2
+
+    key = f"{kind}"
+    if not force and key in _SAMPLED:
+        return None
+    _SAMPLED.add(key)
+    try:
+        SAMPLE_DIR.mkdir(parents=True, exist_ok=True)
+        p = SAMPLE_DIR / f"{kind}_{_t.strftime('%Y%m%d-%H%M%S')}.jpg"
+        cv2.imwrite(str(p), bgr, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
+        return p
+    except Exception:                                     # noqa: BLE001
+        return None
 
 
 def confirm_point(bgr=None):
