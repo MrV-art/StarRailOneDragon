@@ -141,3 +141,28 @@ def test_docs_table_matches_code():
         assert doc_rows == code_rows, (
             f"{marker} 与代码不一致：\n  文档={doc_rows}\n  代码={code_rows}\n"
             "（改表必须同步改 docs/状态机.md）")
+
+
+def test_choice_page_path():
+    """选择页（奇物/祝福/方程/惊世奇迹）→ 选卡+确认 → 回到区域。
+
+    作者 2026-12-09 要求：这屏一路点下去就能回区域、再回大事件，
+    所以要作为「从任意状态都能跑一条龙」的退场路径登记进 EXIT。
+    """
+    flow = _flow()
+    edges = {(row[0], row[3]) for row in flow.EXIT}
+    assert ("choice", "in_run") in edges, "EXIT 缺 choice → in_run（选卡回区域）"
+    # 选择页**不许用 ESC**：ESC 只关弹窗，会卡在"白选"
+    for state, _keys, action, _nxt in flow.EXIT:
+        if state == "choice":
+            assert action[0] == "pick_choice", f"choice 行动作应为 pick_choice，实际 {action[0]}"
+
+
+def test_choice_state_recognized_from_titles():
+    """选择页标题能被认成 choice 状态（用 choice.CHOICE_TITLES 的原文）。"""
+    flow = _flow()
+    from sr_od.app.div_uni.m7a_port import choice as CH
+
+    for title in CH.CHOICE_TITLES:
+        got = flow.classify(f"UID:100004014|{title}|确认")
+        assert got == "choice", f"标题「{title}」被判成 {got}"

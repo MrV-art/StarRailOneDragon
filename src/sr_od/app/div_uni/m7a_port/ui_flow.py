@@ -19,6 +19,7 @@
 --------------------
 1. ESC 只出现在 ``in_run`` / ``world``（以及 ``lobby``）三行；
 2. ``EXIT`` 表**不得**出现「结束并结算」，``STEPS`` 表**不得**出现「前往模拟宇宙」；
+   选择页**不许用 ESC**（ESC 只会关掉弹窗，卡在白选，必须选卡+确认）
 3. 点击一律走 ``entry.TEXTS`` 的文字精确匹配（白字形图标例外，已在行里登记兜底坐标）。
 
 实测依据（2026-12-06 22:40–23:47 人工走通，截图在 ``debug_shots/divuni_guided/``）
@@ -39,6 +40,18 @@ MENU_KEYS = ("跃迁", "角色", "指南", "联机玩法", "导航")
 #: ★ 2026-12-07 实机：别放「黑塔」「空间站」—— 差分宇宙大厅有「黑塔的商店」，会被判成世界，
 #:   于是「点前往参与 → 当成回世界 → ESC」来回弹（实测在 du_tab/世界 之间打了 5 个来回）。
 WORLD_KEYS = ("收容舱段", "开拓之尾号", "雅利洛", "仙舟", "匹诺康尼")
+#: 选择页（奇物/祝福/方程/惊世奇迹）的标题词 —— **唯一来源** ``choice.CHOICE_TITLES``，
+#: 这里只做延迟取用，不复制一份（复制就是第二份实现）。
+CHOICE_ROW_KEY = "愿力满盈"     #: 选择页行在表里的判据锚点（左上角常有「愿力满盈」）
+
+
+def choice_titles() -> tuple[str, ...]:
+    """选择页标题词（延迟导入，避免模块加载就拉 cv2）。"""
+    from sr_od.app.div_uni.m7a_port import choice as CH
+
+    return tuple(CH.CHOICE_TITLES)
+
+
 #: 差分宇宙大厅（主页）特征
 #: ★ 2026-12-07 实测：手机菜单里也有「狸狸通信/展开」（差分宇宙入口卡）⇒ 不能拿它们判大厅，
 #:   必须用大厅独有的按钮文字；否则手机菜单会被误判成 du_home（回归集 3 帧就是这么红的）。
@@ -60,6 +73,8 @@ STEPS: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
 #: 退场表：一条龙启动时先查这张（在局内也能先退出来做日常）
 #: ★ 绝不允许「结束并结算」出现 —— 那会把整局结算掉（进度归零）。
 EXIT: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
+    # 选择页 → 选一张卡并确认 → 回到区域（作者 2026-12-09 要求登记的路径）
+    ("choice",     (CHOICE_ROW_KEY,),                ("pick_choice",),                        "in_run"),
     ("in_run",     ("位面",),                       ("pause_leave",),                        "world"),
     ("pause",      ("暂离",),                        ("text", "leave"),                       "world"),
     ("du_tab",     ("前往参与",),                    ("esc",),                                "world"),
@@ -116,7 +131,11 @@ def classify(texts: str) -> str:
     # ① 暂停面板（最具体：三个词同时出现）
     if "暂离" in txt and "结束并结算" in txt:
         return "pause"
-    # ② 局内（左上阶段行 (5/13) / 位面-事件）
+    # ② 选择页（奇物/祝福/方程/惊世奇迹）：弹在区域上面，必须先认出来
+    #    作者 2026-12-09：从这里一路点下去就能回到区域 ⇒ 它属于「回区域」路径的起点
+    if any(kw in txt for kw in choice_titles()):
+        return "choice"
+    # ③ 局内（左上阶段行 (5/13) / 位面-事件）
     if IN_RUN_RE.search(txt):
         return "in_run"
     # ③ 旷宇纷争页：**已选**差分宇宙才点「前往参与」，没选要先点左侧「差分宇宙」
@@ -299,6 +318,22 @@ def _act(action: tuple) -> bool:
         x, y = action[2]
         log.info("图标「%s」未命中 → 退回固定坐标 %s", action[1], (x, y))
         return _click_std_phys(int(x), int(y))
+    if kind == "pick_choice":
+        # 复用 choice 的唯一实现：挑卡（黄标>绿标>最左，带标同层比星级）
+        # 卡片点与确认点都是 choice 的 4K 参考坐标，直接物理点击。
+        from sr_od.app.div_uni import div_uni_auto as DU
+        from sr_od.app.div_uni.m7a_port import choice as CH
+
+        frame = DU.screenshot()
+        idx, info = CH.pick_card(frame)
+        log.info("[选择页] 选第 %d 张（rule=%s）", idx + 1, info.get("rule"))
+        cx, cy = CH.card_point(frame, idx)
+        DU.click_phys(int(cx), int(cy), settle=1.2)
+        time.sleep(0.4)
+        qx, qy = CH.confirm_point(frame)
+        log.info("[选择页] 点「确认」@4K(%d,%d)", int(qx), int(qy))
+        DU.click_phys(int(qx), int(qy), settle=2.0)
+        return True
     if kind == "pause_leave":
         # 局内：ESC 打开暂停面板（幂等），下一轮由 pause 行点「暂离」
         return bool(E._open_pause_panel())  # noqa: SLF001
