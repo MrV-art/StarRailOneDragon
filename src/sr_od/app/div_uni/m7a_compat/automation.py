@@ -323,6 +323,32 @@ class _OcrEngine:
             return f"OCR 模型缺失：{', '.join(missing)}（期望目录 {self._MODEL_DIR}）"
         return None
 
+    #: 送进 OCR 的图，**短边/行高**小于这个值就先放大。
+    #: ★ 2026-12-10 根因：截图管线把所有帧归一化到 1920×1080（screenshot.py:306），
+    #:   阶段行条带只有 614×**59** px ⇒ ppocrv5 掉字（「（6/13）第二位面-战斗」读成
+    #:   「6/13)第一位面战汇」）⇒ `_parse_stage` 全 None ⇒ 战斗区判不出来、过区判定失效。
+    #:   所以在**引擎入口**统一兜底：小图先放大，不依赖每个调用点记得。
+    MIN_TEXT_PX = 80
+    MAX_UPSCALE = 3.0
+
+    def _maybe_upscale(self, image_bgr):
+        """按最小字高保护放大输入（返回原图或放大后的图；不做其他预处理）。"""
+        try:
+            import cv2
+
+            h, w = image_bgr.shape[:2]
+            if h <= 0 or w <= 0:
+                return image_bgr
+            factor = 1.0
+            if h < self.MIN_TEXT_PX:
+                factor = min(self.MAX_UPSCALE, self.MIN_TEXT_PX / float(h))
+            if factor <= 1.05:
+                return image_bgr
+            log.debug("OCR 输入过小 %dx%d → 放大 %.2fx", w, h, factor)
+            return cv2.resize(image_bgr, None, fx=factor, fy=factor, interpolation=cv2.INTER_CUBIC)
+        except Exception:                       # noqa: BLE001
+            return image_bgr
+
     def recognize(self, image_bgr) -> list:
         """返回 M7A 格式的 OCR 结果：``[[box4points, (text, score)], ...]``。"""
         if self._engine is None:
@@ -332,7 +358,7 @@ class _OcrEngine:
                 log.error("OCR 不可用：%s", self.last_error)
                 self._logged = True
             return []
-        result = self._engine.ocr(image_bgr, cls=False)
+        result = self._engine.ocr(self._maybe_upscale(image_bgr), cls=False)
         if not result:
             return []
         # onnxocr 返回 [[[box, (text, score)], ...]]，摊平成 M7A 的 [[box, (text, score)], ...]

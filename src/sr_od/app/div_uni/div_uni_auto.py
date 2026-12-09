@@ -7320,19 +7320,23 @@ def enter_divergent(h=None):
             continue
 
         # ---------- 大厅 / 模式选择 / 详情页 ----------
+        # ★ 2026-12-10 单步验证：模式选择页(已过期卡)有「继续进度」时，
+        #   点它比"重新开一局"短得多（继续进度 → 跨周确认框 → 确认 → 直接进区域）。
+        if '继续进度' in joined:
+            click_txt('继续进度')
+            continue
         if '模式选择' in joined:
             click_txt('周期演算')
             continue
         if '开始游戏' in joined:
             click_txt('开始游戏')
             continue
-        if '已过期' in joined and '结束并结算' in joined:
-            log('      · 存档已过期 → 结束并结算（重置后开新局）')
-            click_txt('结束并结算')
-            continue
-        if '继续进度' in joined:
-            click_txt('继续进度')
-            continue
+        # ★★ 2026-12-10 作者命令：**任何自动路径都不许点「结束并结算」** ——
+        #   它会把整局进度结算掉。这里只记录并让上层失败，交给人处理。
+        #   （原分支 2fb5b1cd7 / 2026-11-09 自动结算，属危险实现，已删除）
+        if '结束并结算' in joined:
+            log('      ✗ 屏幕出现「结束并结算」→ 拒绝点击（可能存档过期，请人工确认）')
+            return False
         if '开始挑战' in joined or '开始演算' in joined:
             click_txt('开始挑战') or click_txt('开始演算')
             continue
