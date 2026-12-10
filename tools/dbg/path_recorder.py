@@ -37,6 +37,38 @@ sys.path.insert(0, os.path.join(REPO, "src"))
 os.chdir(REPO)
 
 
+#: 按状态归档的素材根目录（每次 snap 自动复制一份）
+STATE_ROOT = r"D:\_GAME_miHoYoAutomation\debug_shots\state_samples"
+
+
+def _archive_by_state(state: str, img_path: str, texts: str) -> str:
+    """把一帧按状态归档到 state_samples/<state>/，并追加 index.jsonl（同状态只留第一张）。"""
+    if not state or state in ("?", "unknown") or not img_path:
+        return ""
+    import shutil
+
+    d = os.path.join(STATE_ROOT, state)
+    os.makedirs(d, exist_ok=True)
+    dst = os.path.join(d, os.path.basename(img_path))
+    if os.path.isfile(dst):
+        return dst
+    try:
+        shutil.copy2(img_path, dst)
+    except Exception as e:  # noqa: BLE001
+        print("  归档失败：%s: %s" % (type(e).__name__, e))
+        return ""
+    rec = {
+        "ts": datetime.now().isoformat(timespec="seconds"),
+        "state": state,
+        "frame": dst,
+        "texts": (texts or "")[:400],
+    }
+    with open(os.path.join(STATE_ROOT, "index.jsonl"), "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    print("  归档 → state_samples/%s/%s" % (state, os.path.basename(dst)))
+    return dst
+
+
 def _now_tag() -> str:
     return datetime.now().strftime("%Y%m%d-%H%M%S")
 
@@ -82,6 +114,10 @@ def _snapshot(tag: str, note: str, action: str = "") -> dict:
         texts = F._ocr_texts()  # noqa: SLF001
     except Exception as e:  # noqa: BLE001
         texts = f"(OCR 失败：{type(e).__name__})"
+
+    # ★ 2026-12-10：顺手按状态归档（以后每个状态都有素材，不靠人记）
+    if img_name:
+        _archive_by_state(state, os.path.join(d, img_name), texts)
 
     rec = {
         "ts": datetime.now().isoformat(timespec="seconds"),
