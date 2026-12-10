@@ -4785,7 +4785,24 @@ def _in_battle_now() -> bool:
     #     ② 只去掉词还不够：祝福卡描述里就写着"回复1点战技点"（实测 rx=0.479 ry=0.580），
     #        照样误判。战斗里的「战技点」固定在**屏幕下沿** HUD，所以限定 ry ≥ 0.75。
     txt_bottom = "|".join(t for (t, _x, _y) in rows if (_y or 0.0) >= 0.75)
-    return "战技点" in txt_bottom
+    return _battle_now_from_texts(txt_bottom)
+
+
+def _battle_now_from_texts(bottom_text: str) -> bool:
+    """底部 HUD 文字 → 是否在战斗中（**纯函数**，便于用真机文本做回归）。
+
+    作者 2026-12-10 裁定：把「战技点」从**唯一判据**降为**充分条件**——
+      出现 ⇒ 一定在战斗；不出现**不代表**不在战斗。
+    原因：终结技过场期间普攻/战技被隐藏，「战技点」会消失（12:30 真机帧）。
+    补充条件：此时底部显示「我方行动中」（敌方回合为「敌方行动中」）。
+    实测两帧唯一能区分的就是这一条：
+      战斗中(终结技动画) 战技点=False 我方行动中=True
+      战斗区内非战斗     战技点=False 我方行动中=False
+    另两个候选会误报：左上 n/n 把阶段行「(6/13)」当波次；「等级N」区域里也有。
+    """
+    if "战技点" in bottom_text:
+        return True
+    return ("我方行动中" in bottom_text) or ("敌方行动中" in bottom_text)
 
 
 def _battle_step(max_walk: float = 3.0) -> str:

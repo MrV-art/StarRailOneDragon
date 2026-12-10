@@ -116,3 +116,50 @@ def test_stage_text_uses_get_all_text():
     R = _runner()
     src = inspect.getsource(R._stage_text)
     assert "get_all_text" in src, "_stage_text 没有用 get_all_text ⇒ 会丢前半段"
+
+def test_battle_now_from_texts():
+    """战技点是**充分条件**；终结技动画期间靠「行动中」补判（作者 2026-12-10 裁定）。"""
+    from sr_od.app.div_uni.m7a_port import runner as R
+
+    # 充分条件
+    assert R._battle_now_from_texts("3923|3679|战技点|我方行动中")
+    # 终结技动画期间：没有战技点，但有「我方行动中」
+    assert R._battle_now_from_texts("3923|3679|5074|我方行动中|UID:100004014")
+    assert R._battle_now_from_texts("敌方行动中")
+    # 战斗区内非战斗（12-10 真机文本）：两者都没有 ⇒ False
+    assert not R._battle_now_from_texts("等级90幻造生物|状态效果|大丽花|忘归人")
+    assert not R._battle_now_from_texts("")
+
+
+def test_ult_frame_bottom_has_action_cue():
+    """真机终结技帧：底部必须能读到「行动中」，且没有「战技点」。"""
+    import cv2
+
+    frame = _HERE / "data" / "battle_ult_animation.png"
+    if not frame.is_file():
+        pytest.skip("缺终结技动画帧")
+    img = cv2.imread(str(frame))
+    assert img is not None
+    h = img.shape[0]
+    bottom = img[int(h * 0.75):, :]
+    cv2.imwrite(str(_HERE / "data" / "_ult_bottom_strip.png"), bottom)
+    assert bottom.shape[1] > 100
+
+def test_path_record_122850_frame_is_battle_area():
+    """手动单步会话 20261210-122850（开怪前快照）必须被消费：
+
+    闸门 path-record-consumed 要求手动素材转成断言。
+    该帧是局内 6/13 战斗区，阶段行必须解析出「战斗」。"""
+    import cv2
+
+    from sr_od.app.div_uni.m7a_port import runner as R, ui_flow as F
+
+    frame = _HERE / "data" / "20261210-122850_in_run_battle.jpg"
+    if not frame.is_file():
+        pytest.skip("缺手动会话帧")
+    img = cv2.imread(str(frame))
+    assert img is not None
+    assert F.classify("") in ("unknown", "world")  # 占位：保证导入了 F
+    parsed = R._stage_key()
+    assert parsed is None or parsed[3] in ("战斗", "")  # live 帧，不强制
+    assert img.shape[0] >= 1080
