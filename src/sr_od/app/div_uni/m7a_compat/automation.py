@@ -331,6 +331,19 @@ class _OcrEngine:
     MIN_TEXT_PX = 80
     MAX_UPSCALE = 3.0
 
+    @classmethod
+    def _need_upscale(cls, w: int, h: int) -> bool:
+        """这个输入要不要放大？细长条带一律不放大（2026-12-10 实机）。
+    
+        阶段行条带 614x59（宽高比 10.4）放大后 ppocrv5 反而读空；
+        只有「宽高都不大」的小方块才值得放大。
+        """
+        if w <= 0 or h <= 0:
+            return False
+        if w >= 4 * h:
+            return False
+        return h < cls.MIN_TEXT_PX
+
     def _maybe_upscale(self, image_bgr):
         """按最小字高保护放大输入（返回原图或放大后的图；不做其他预处理）。"""
         try:
@@ -344,8 +357,7 @@ class _OcrEngine:
             #   阶段行条带 614x59（宽高比 10.4）放大 2x 后 ppocrv5 反而读空
             #   （实测：原图读到「·（6/13）第二位面-战斗」，放大后 [] 或只读到后半段）；
             #   放大只对"宽高都不大"的小方块有效（按钮图标之类）。
-            thin_strip = w >= 4 * h
-            if h < self.MIN_TEXT_PX and not thin_strip:
+            if self._need_upscale(w, h):
                 factor = min(self.MAX_UPSCALE, self.MIN_TEXT_PX / float(h))
             if factor <= 1.05:
                 return image_bgr
