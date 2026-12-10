@@ -31,6 +31,7 @@ import time
 from dataclasses import dataclass
 
 from sr_od.app.div_uni.m7a_compat import auto, log, screen
+from sr_od.app.div_uni.m7a_port.ocr_text import normalize
 from sr_od.app.div_uni.m7a_port import entry as E
 from sr_od.app.div_uni.m7a_port import ui_icons as UI
 
@@ -122,7 +123,7 @@ def _ocr_texts() -> str:
             import div_uni_auto as DU                     # 兜底：runner 把 app 目录放进 sys.path 时
         # 与 div_uni_auto 内部同款调用：ocr_items() 自己会截图，别再传 img（传错会 TypeError）
         # ★ _texts() 返回的是 **list**（每项一个文本），这里必须 join 成串再判状态
-        return "|".join(DU._texts(DU.ocr_items()))      # noqa: SLF001
+        return normalize("|".join(DU._texts(DU.ocr_items())))      # noqa: SLF001
     except Exception:                                     # noqa: BLE001
         return ""
 
@@ -139,7 +140,10 @@ def classify(texts: str) -> str:
       2. ``du_tab``/``fenxiang`` 在 ``guide`` 之前 —— 旷宇纷争页的标题也是「星际和平指南」；
       3. ``menu`` 在 ``guide`` 之前，但 ``guide`` 要排除旷宇纷争页（标题同串）。
     """
-    txt = texts or ""
+    # ★ 2026-12-10（作者：OCR 归一化要通用）：判状态前先做字形归一。
+    #   否则全角括号 / `=` / `|` 这类 OCR 变体会让同一屏文字各处判定不一致。
+    texts = normalize(texts or "")
+    txt = texts
     # ① 暂停面板（最具体：三个词同时出现）
     if "暂离" in txt and "结束并结算" in txt:
         return "pause"

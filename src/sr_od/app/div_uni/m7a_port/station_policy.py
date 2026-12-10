@@ -15,6 +15,7 @@
 """
 
 from __future__ import annotations
+from sr_od.app.div_uni.m7a_port.ocr_text import normalize
 
 #: 站点优先级（**从高到低**）。索引越小越优先。
 STATION_PRIORITY: tuple[str, ...] = (
@@ -49,6 +50,8 @@ def is_fixed(name: str) -> bool:
 
 def best_of(candidates) -> str | None:
     """从候选里挑最优：固定区域优先（它们"只能选"），其余按优先级。"""
+    # ★ 2026-12-10：卡名先做字形归一（OCR 会把「战」读成「战汇」之类），再按优先级比。
+    candidates = [normalize(c) for c in (candidates or [])]
     cands = [c for c in (candidates or []) if (c or "").strip()]
     if not cands:
         return None
