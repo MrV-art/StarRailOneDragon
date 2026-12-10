@@ -2143,8 +2143,13 @@ def _advance_stage_loop(self, max_seconds: float = 150.0, tag: str = "advance") 
         rounds += 1
         obs = _observe_for_advance(self)
         k = obs["stage"]
-        if k0 is not None and k != k0:
+        # ★ 2026-12-10（作者：进度只看数字）：**入口早退也必须用进度键**。
+        #   原来比原始键 ⇒ 区域名从「读不出」变成「战斗」就报过区（9 秒假成功）。
+        _pk_entry, _pk_now = _progress_key(k0), _progress_key(k)
+        if _pk_entry is not None and _pk_now is not None and _pk_now != _pk_entry:
             _decide(f"{tag}_loop", phase="passed", rounds=rounds)
+            log.info('%s 环第 %d 轮 ⇒ 进度推进（%s → %s）', tag, rounds,
+                     _stage_label(k0), _stage_label(k))
             return True
         if obs.get("door") is not None:
             no_door = 0
@@ -2196,8 +2201,8 @@ def _advance_stage_loop(self, max_seconds: float = 150.0, tag: str = "advance") 
         # ★ 2026-12-10（作者）：进度**只看数字** (cur,total)。
         #   区域名 OCR 不稳（战斗/战斗-/战/战汇），曾两次造成假过区；
         #   而本帧读不出阶段行（k2 为空）**不算推进**。
-        _pk0, _pk2 = _progress_key(k0) if k0 else None, _progress_key(k2) if k2 else None
-        changed = (_pk0 is not None and _pk2 is not None and _pk2 != _pk0)
+        _pk2 = _progress_key(k2)
+        changed = (_pk_entry is not None and _pk2 is not None and _pk2 != _pk_entry)
         _receipt({"kind": tag, "round": rounds, "stage": k,
                   "door_w": obs["door_w"], "f": obs["f"], "label": obs["label"]},
                  action, {"stage_after": k2, "moved": moved},

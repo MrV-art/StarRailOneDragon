@@ -104,3 +104,22 @@ def test_area_type_memory_keeps_battle():
     assert R._LAST_AREA_TYPE["type"] == "战斗", "同一 (cur,total) 不应被覆盖"
     R._remember_area_type(("7", "13", "?", "精英"))
     assert R._LAST_AREA_TYPE["type"] == "精英"
+
+def test_advance_loop_source_uses_progress_key_everywhere():
+    """结构闸门：推进循环里**每一处**「是否推进」都必须比较进度键（只看数字）。
+
+    2026-12-10 20:22 实测：入口早退还在比原始键 ⇒ 区域名从「读不出」变「战斗」
+    就 return True（9 秒假过区）。这里用源码断言防止再漏。
+    """
+    import re
+    from pathlib import Path
+
+    src = Path(_ROOT, "src", "sr_od", "app", "div_uni", "m7a_port", "runner.py").read_text(
+        encoding="utf-8")
+    i = src.index("def _advance_stage_loop(")
+    j = src.index("\ndef ", i + 10)
+    body = src[i:j]
+    assert not re.search(r"if\s+k0\s+is\s+not\s+None\s+and\s+k\s*!=\s*k0", body), (
+        "入口早退又用原始键比较了（会假过区）")
+    assert "_pk_entry" in body, "入口早退必须用进度键"
+    assert "_progress_key(" in body
