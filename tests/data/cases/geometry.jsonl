@@ -1,0 +1,1 @@
+{"domain": "geometry", "kind": "center_want_px", "raw": "err=-164 width=3840", "source": "2026-12-10 实机日志", "note": "门在左必须右移（曾越修越偏）", "origin": "manual", "expect": {"err": -164, "width": 3840, "sign": "+", "count_sign": "-"}}

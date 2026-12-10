@@ -1614,7 +1614,11 @@ def _wait_battle_end(self, max_seconds: float = 420.0) -> bool:
 def _norm_stage_text(txt: str) -> str:
     """阶段行文本归一化（全角括号→半角、去装饰前缀、压空白、补掉字的位面字符）。"""
     txt = (txt or "").replace("（", "(").replace("）", ")")
-    txt = txt.replace("－", "-").replace("—", "-")
+    # ★ 2026-12-10 22:3x 实机：OCR 把位面与区域名之间的「-」读成 `=`
+    #   ⇒ 正则要求 `-` ⇒ 整帧判「无阶段行」⇒ 循环误以为阶段行消失、24 轮空转。
+    #   这里把所有见过的分隔符变体统一归一成半角 `-`（归一化层收口，正则保持严格）。
+    for _sep in ("－", "—", "=", "＝", "~", "～", "〜", "﹦", "–", "―"):
+        txt = txt.replace(_sep, "-")
     txt = re.sub(r"^[^0-9(]*", "", txt)
     txt = re.sub(r"\s+", "", txt)
     # ★ 2026-12-02：OCR 会把「第一位面」读成「位面」（掉字）⇒ 补成 `?` 让 _STAGE_RE 仍能匹配

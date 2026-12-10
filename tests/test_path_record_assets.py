@@ -28,7 +28,8 @@ CASES = [
     ('20261209-111528_choice.jpg', 'choice'),
     ('20261209-111528_station.jpg', 'station'),
     ('20261209-235936_upgrade.jpg', 'popup_close'),
-    ('20261210-150926_choice_bless.jpg', 'choice'),   # 战斗后的「选择祝福」
+    ('20261210-150926_choice_bless.jpg', 'choice'),
+    ('20261210-221942_station.jpg', 'station'),   # 选择下一站（选卡前）   # 战斗后的「选择祝福」
     ('20261209-235936_pause.jpg', 'pause'),
     ('20261209-235936_inrun.jpg', 'in_run'),
     ('20261209-090401_choice2.jpg', 'choice'),

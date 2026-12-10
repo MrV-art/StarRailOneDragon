@@ -1,0 +1,1 @@
+{"domain": "vision", "kind": "found_at", "raw": "planet_void", "source": "2026-12-10 实机", "note": "星球页签（旧模板失效过）", "origin": "manual", "expect": {"name": "planet_void", "frame": "tests/data/guide_page_4k.jpg", "x": 1153, "y": 407, "tol": 25, "min_score": 0.9}}

@@ -214,3 +214,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      # ⑱ 识别素材语料库闸门（作者 2026-12-10 规约：遇到的情形必须变成断言）
+      #    与 ⑰ 的区别：⑰ 只认「帧复制 + 测试引用」，这条还认「语料库条目」，
+      #    且**通用**（OCR / 图像 / 几何同一套流程）。见 docs/识别素材规约.md。
+      - id: case-corpus-consumed
+        name: 识别素材必须进语料库（通用）
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/case_corpus_gate.py
+        language: system
+        pass_filenames: false
+        always_run: true
