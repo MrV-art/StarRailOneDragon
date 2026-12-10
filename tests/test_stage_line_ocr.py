@@ -98,3 +98,14 @@ def test_battle_area_needs_engage():
 
     assert "战斗" in R.BATTLE_AREA_TYPES
     assert SP.rank("战斗") <= SP.rank("异常")
+
+def test_garbled_stage_is_rejected():
+    """★ 2026-12-10：解析不出的残串必须被拒绝（以前会原样返回，害上层误判）。"""
+    from sr_od.app.div_uni.m7a_port import runner as runner
+    # 实测残串：缺左括号、斗→汇、两段糊在一起
+    assert runner._parse_stage("6/13)第一位面战汇") is None
+    assert runner._parse_stage("（6/13）第二位面-战") is None      # 掉「斗」
+    assert runner._parse_stage("") is None
+    # 合法帧仍然通过
+    # 注意：_parse_stage 吃的是**归一化后**的文本（_stage_text 内部先归一化）
+    assert runner._parse_stage(runner._norm_stage_text("（6/13）第二位面-战斗")) == ("6", "13", "?", "战斗")

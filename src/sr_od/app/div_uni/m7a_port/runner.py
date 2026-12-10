@@ -1651,7 +1651,14 @@ def _stage_text() -> str:
         if joined and _parse_stage(joined) is not None:
             log.info("阶段行拼接成功（单行 OCR 为空）：%r", joined)
             return joined
-    return txt
+
+    # ★ 2026-12-10（作者裁定）：**解析不出来的残串一律不返回**。
+    #   以前这里 `return txt`（哪怕是 '6/13)第一位面战汇' 这种），上层拿它去比 `!= key0`
+    #   会得出各种错判（战斗区判不出来、过区判定失效，2026-12-10 实录）。
+    #   现在返回空串 ⇒ 上层明确知道"这一帧没读到"，绝不拿错误内容继续。
+    if txt:
+        log.warning("阶段行读不出有效内容（残串 %r），本帧按「无阶段行」处理", txt)
+    return ""
 
 
 def _parse_stage(txt: str):
