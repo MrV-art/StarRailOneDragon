@@ -171,6 +171,12 @@ def border_bright_ratio(bgr, rect, thick: int = BORDER_THICK) -> float:
 
 
 def selected_index(bgr) -> int | None:
+    """挑出「看起来被选中」的那张卡（**判据未标定，禁止用于阻断**）。
+
+    ★ 2026-12-10 实测：本函数依赖的「边框亮度占比」**不可跨屏/跨分辨率复用** ——
+      未选中帧 0.75、另一屏 0.00，方向相反；2026-11-29 的标定是 1600×900 的另一屏。
+      现在只用于日志记录；判定「选中并生效」请用语义验证（界面是否离开 choice）。
+    """
     """当前被选中的卡片下标（边框够亮的那张）；都没选中返回 None。"""
     for i, r in enumerate(card_rects(bgr)):
         if border_bright_ratio(bgr, r) >= BORDER_BRIGHT_RATIO:
@@ -376,9 +382,25 @@ def confirm_point(bgr=None):
     return px_ref(CONFIRM_XY)
 
 
+#: 点击卡片时用的**框内高度比例**：0.30 = 卡片图案区（实测点这里才会选中卡片）。
+#   ★ 2026-12-10 23:16 实机：原来用全局 y=0.52（卡片描述文字区），
+#     点了卡片不变亮、`selected_index()` 仍返回 None，下一句却照样点「确认」⇒ 谎报成功。
+CARD_IMG_Y = 0.30
+
+
 def card_point(bgr, idx):
-    """第 idx 张卡中心的**参考空间(4K)** 坐标。"""
-    return px_ref((CARD_CX[idx], 0.52))
+    """第 idx 张卡的**点击点**（参考空间 4K）。
+
+    取自 `card_rects()` 的框：x=框中心，y=框内 CARD_IMG_Y 处（图案区，实测才会选中）。
+    """
+    rects = card_rects(bgr)
+    if not (0 <= idx < len(rects)):
+        return px_ref((CARD_CX[idx], CARD_IMG_Y))
+    x1, y1, x2, y2 = rects[idx]
+    h, w = bgr.shape[:2]
+    cx = (x1 + x2) / 2.0
+    cy = y1 + (y2 - y1) * CARD_IMG_Y
+    return int(round(cx * REF_W / w)), int(round(cy * REF_H / h))
 
 
 def save_reference(bgr, tag: str = "mark") -> Path | None:

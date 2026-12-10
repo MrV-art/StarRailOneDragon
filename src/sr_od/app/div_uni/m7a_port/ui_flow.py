@@ -392,25 +392,42 @@ def _act(action: tuple) -> bool:
         log.info("图标「%s」未命中 → 退回固定坐标 %s", action[1], (x, y))
         return _click_std_phys(int(x), int(y))
     if kind == "pick_choice":
-        # 复用 choice 的唯一实现：挑卡（黄标>绿标>最左，带标同层比星级）
-        # 卡片点与确认点都是 choice 的 4K 参考坐标，直接物理点击。
+        # 选卡 → 确认。**验证走语义**：点完卡 + 确认后界面离开 choice（进入 popup_close /
+        # in_run 等）才算生效；仍停在 choice ⇒ 再点一次图案区；两次都不行 ⇒ 报阻塞。
+        # ★ 2026-12-10（作者裁决 A+C）：不再用「边框亮度」判选中 —— 实测两帧方向相反
+        #   （未选中帧 0.75 / 另一屏 0.00），2026-11-29 的标定是 1600×900 的另一屏，不可复用。
+        #   `choice.selected_index()` 仅记录日志，不参与阻断，等有同屏对照帧再标定。
         from sr_od.app.div_uni import div_uni_auto as DU
         from sr_od.app.div_uni.m7a_port import choice as CH
 
         frame = DU.screenshot()
         idx, info = CH.pick_card(frame)
         log.info("[选择页] 选第 %d 张（rule=%s）", idx + 1, info.get("rule"))
-        cx, cy = CH.card_point(frame, idx)
-        DU.click_phys(int(cx), int(cy), settle=1.2)
-        time.sleep(0.4)
-        # ★ 2026-12-09 实机：`choice.confirm_point()` 给的 (3398,1940) 是错的（点空，屏幕毫无反应），
-        #   真实「确认」在 (2296,1939)。改为**按按钮文字 OCR 定位**（这两屏底部都有「确认/确定」）。
-        if _click_button_text(("确认", "确定")):
-            return True
-        qx, qy = CH.confirm_point(frame)
-        log.warning("[选择页] 文字定位失败 → 退回 choice.confirm_point (%d,%d)", int(qx), int(qy))
-        DU.click_phys(int(qx), int(qy), settle=2.0)
-        return True
+        try:
+            log.info("[选择页] selected_index（未标定，仅记录）= %s", CH.selected_index(frame))
+        except Exception as exc:            # noqa: BLE001
+            log.debug("[选择页] selected_index 失败：%s", exc)
+
+        for attempt in (1, 2):
+            cx, cy = CH.card_point(frame, idx)
+            log.info("[选择页] 点第 %d 张图案区 (%d,%d)（第 %d 次）", idx + 1, int(cx), int(cy), attempt)
+            DU.click_phys(int(cx), int(cy), settle=1.2)
+            time.sleep(0.5)
+            # 确认按钮优先按文字定位（2026-12-09 已证 confirm_point 的坐标点空）
+            if not _click_button_text(("确认", "确定")):
+                qx, qy = CH.confirm_point(frame)
+                log.warning("[选择页] 文字定位「确认」失败 → 退回 confirm_point (%d,%d)", int(qx), int(qy))
+                DU.click_phys(int(qx), int(qy), settle=1.5)
+            time.sleep(1.0)
+            st = detect_state()
+            if st != "choice":
+                log.info("[选择页] 界面已变成 %s ⇒ 选中并确认生效", st)
+                return True
+            log.warning("[选择页] 第 %d 次点卡后仍是 choice（未生效）⇒ 重点图案区", attempt)
+            frame = DU.screenshot()
+        log.error("[选择页] 连续两次点卡都没生效 ⇒ BLOCKED_NO_SELECTION（不谎报成功）")
+        return False
+
     if kind == "pick_station":
         # 站点卡（区域）选择：优先级表在 station_policy（唯一实现，作者 2026-12-01 定稿）
         from sr_od.app.div_uni import div_uni_auto as DU
