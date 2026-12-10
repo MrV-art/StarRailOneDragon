@@ -1626,8 +1626,14 @@ def _stage_text() -> str:
     """
     from sr_od.app.div_uni.m7a_compat import auto, screen
 
-    txt = _norm_stage_text(auto.get_single_line_text(crop=screen.IN_RUN_LINE_CROP,
-                                                    max_retries=1) or "")
+    # ★ 2026-12-10（根因修复）：**先读整行所有文字再拼**。
+    #   `get_single_line_text` 只返回 OCR 的第一段；阶段行被切成两段
+    #   ('(6/13）' + '位面-战斗') 时只拿到后半段 ⇒ 解析必然 None
+    #   （战斗区判不出、过区判定失效，2026-12-10 实录）。
+    txt = _norm_stage_text(auto.get_all_text(crop=screen.IN_RUN_LINE_CROP) or "")
+    if not (txt and _parse_stage(txt) is not None):
+        txt = _norm_stage_text(auto.get_single_line_text(crop=screen.IN_RUN_LINE_CROP,
+                                                          max_retries=1) or "")
     if txt and _parse_stage(txt) is not None:
         return txt
 

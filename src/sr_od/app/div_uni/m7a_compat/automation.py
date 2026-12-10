@@ -340,7 +340,12 @@ class _OcrEngine:
             if h <= 0 or w <= 0:
                 return image_bgr
             factor = 1.0
-            if h < self.MIN_TEXT_PX:
+            # ★ 2026-12-10 实机修正：**细长条带不许放大**。
+            #   阶段行条带 614x59（宽高比 10.4）放大 2x 后 ppocrv5 反而读空
+            #   （实测：原图读到「·（6/13）第二位面-战斗」，放大后 [] 或只读到后半段）；
+            #   放大只对"宽高都不大"的小方块有效（按钮图标之类）。
+            thin_strip = w >= 4 * h
+            if h < self.MIN_TEXT_PX and not thin_strip:
                 factor = min(self.MAX_UPSCALE, self.MIN_TEXT_PX / float(h))
             if factor <= 1.05:
                 return image_bgr

@@ -61,12 +61,25 @@ def _text(engine, strip) -> str:
     return "".join(b[1][0] for b in res if b[1][1] >= 0.5).strip()
 
 
-def test_min_text_px_guard_upscales_small_strip(engine):
-    """小条带必须被放大到 MIN_TEXT_PX 以上（保护本身有效）。"""
-    strip = _strip(at_1920=False)
-    small = _cv2().resize(strip, (strip.shape[1] // 2, 59), interpolation=_cv2().INTER_AREA)
-    up = engine._maybe_upscale(small)
+def test_min_text_px_guard_upscales_small_square(engine):
+    """小方块（宽高都不大）必须被放大到 MIN_TEXT_PX 以上。"""
+    c = _cv2()
+    square = c.resize(_strip(at_1920=True), (60, 30), interpolation=c.INTER_AREA)
+    up = engine._maybe_upscale(square)
     assert up.shape[0] >= engine.MIN_TEXT_PX, f"放大后仍只有 {up.shape[0]}px"
+
+
+def test_min_text_px_guard_skips_thin_strip(engine):
+    """★ 2026-12-10 实机：**细长条带不许放大**（放大后 ppocrv5 反而读空）。
+
+    阶段行条带 614x59（宽高比 10.4）；放大 2x 后引擎返回 [] 或只剩后半段，
+    而原图能完整读出「·（6/13）第二位面-战斗」。
+    """
+    c = _cv2()
+    strip = _strip(at_1920=True)
+    thin = c.resize(strip, (614, 59), interpolation=c.INTER_AREA)
+    up = engine._maybe_upscale(thin)
+    assert up.shape[:2] == thin.shape[:2], f"细长条带被放大了：{thin.shape} → {up.shape}"
 
 
 def test_stage_line_parses_at_1920(engine):
