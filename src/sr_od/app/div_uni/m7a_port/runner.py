@@ -34,6 +34,7 @@ import re
 import time
 from typing import Optional
 
+from sr_od.app.div_uni.m7a_port.cues import CueSet, StateJudge
 from sr_od.app.div_uni.m7a_compat import dbg as _dbg
 from sr_od.app.div_uni.m7a_compat import log
 from sr_od.app.div_uni.m7a_compat import one_dragon_bridge as bridge
@@ -4785,24 +4786,38 @@ def _in_battle_now() -> bool:
     #     ② 只去掉词还不够：祝福卡描述里就写着"回复1点战技点"（实测 rx=0.479 ry=0.580），
     #        照样误判。战斗里的「战技点」固定在**屏幕下沿** HUD，所以限定 ry ≥ 0.75。
     txt_bottom = "|".join(t for (t, _x, _y) in rows if (_y or 0.0) >= 0.75)
-    return _battle_now_from_texts(txt_bottom)
+    res = _BATTLE_JUDGE.decide(txt_bottom)
+    if res.changed:
+        log.info("战斗中判定 → %s（判据=%s 否决=%s）", res.value, res.cue, res.veto)
+    return res.value
+
+
+#: 战斗判据表（作者 2026-12-01 定「战技点」，2026-12-10 补「行动中」）。
+#: **加判据 = 加一行**；`veto` 是否决表（这些界面在场 ⇒ 一定不在战斗）。
+BATTLE_CUES = CueSet(
+    "battle",
+    positive=(
+        ("skill_point", ("战技点",)),                    # 充分条件（2026-12-01 裁定）
+        ("turn_action", ("我方行动中", "敌方行动中")),      # 终结技过场期间仍显示
+    ),
+    veto=(
+        ("pause_panel", ("结束并结算", "差分宇宙·周期演算")),
+        ("hub", ("开始游戏", "乐园漫记")),
+    ),
+)
+
+#: 战斗中判定器：结论翻转需连续 2 次或持续 1.0 秒（治终结技动画那种瞬时消失）
+_BATTLE_JUDGE = StateJudge(BATTLE_CUES, hold_frames=2, hold_seconds=1.0)
 
 
 def _battle_now_from_texts(bottom_text: str) -> bool:
-    """底部 HUD 文字 → 是否在战斗中（**纯函数**，便于用真机文本做回归）。
+    """底部 HUD 文字 → 是否在战斗中（**单帧语义**，不做时序滞回；测试用）。
 
     作者 2026-12-10 裁定：把「战技点」从**唯一判据**降为**充分条件**——
-      出现 ⇒ 一定在战斗；不出现**不代表**不在战斗。
-    原因：终结技过场期间普攻/战技被隐藏，「战技点」会消失（12:30 真机帧）。
-    补充条件：此时底部显示「我方行动中」（敌方回合为「敌方行动中」）。
-    实测两帧唯一能区分的就是这一条：
-      战斗中(终结技动画) 战技点=False 我方行动中=True
-      战斗区内非战斗     战技点=False 我方行动中=False
-    另两个候选会误报：左上 n/n 把阶段行「(6/13)」当波次；「等级N」区域里也有。
+      出现 ⇒ 一定在战斗；不出现**不代表**不在战斗（终结技过场期间普攻/战技被隐藏）。
+    判据本身搬进了表 `BATTLE_CUES`（见 m7a_port/cues.py），此函数只做单帧求值。
     """
-    if "战技点" in bottom_text:
-        return True
-    return ("我方行动中" in bottom_text) or ("敌方行动中" in bottom_text)
+    return _BATTLE_JUDGE.resolve(bottom_text).value
 
 
 def _battle_step(max_walk: float = 3.0) -> str:
