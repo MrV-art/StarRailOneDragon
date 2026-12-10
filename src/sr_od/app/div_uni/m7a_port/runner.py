@@ -1708,7 +1708,14 @@ def _parse_stage(txt: str):
         return None
     station = _canon_station(station)
     if station is None:
-        # 残读（「战」「战汇」）或未知区域：视为无效读，不参与"是否推进"判断
+        # ★ 2026-12-10（作者）：区域名 OCR 失败率高，**不再因此丢掉整行** ——
+        #   进度只用数字 (cur/total)；(cur,total) 不合法的行仍判无效。
+        station = ""
+    try:
+        _cur_i, _tot_i = int(cur), int(total)
+    except ValueError:          # 正则组必是 str，TypeError 若出现是代码写错，必须炸出来
+        return None
+    if not (1 <= _cur_i <= _tot_i <= 20):        # 数字合法性（阶段行不会超过 20 区）
         return None
     # ★ 2026-11-29 20:2x（r96 假过区根因）：**位面字归一化成 "?"**。
     #   `_stage_key()` 被大量 `!= key0` 用来判"是否过区"，而 OCR 会把「第二位面」
@@ -1737,11 +1744,11 @@ def _progress_key(key=None):
         `battle 环第 2 轮 approach ⇒ 阶段推进成功（('9','13','一','首领') → ('9','13','二','首领')）`
       可实际进度还是 9/13 —— 位面那一个字 OCR 在「一/二」之间抖动，被当成了"过区成功"。
       这种假成功比失败更危险：它让状态机以为已经过区。
-    """
+        ★ 2026-12-10（作者）：**只看数字** (cur,total)。区域名 OCR 不稳（同屏读成 战斗 / 战斗- / 战 / 战汇），曾两次造成"假过区"。"""
     k = key if key is not None else _stage_key()
     if not k:
         return None
-    return (k[0], k[1], k[3] if len(k) > 3 else "")
+    return (k[0], k[1])          # ★ 2026-12-10：只用数字，不看中文区域名
 
 
 def _stage_key(txt: str | None = None):
@@ -2186,8 +2193,11 @@ def _advance_stage_loop(self, max_seconds: float = 150.0, tag: str = "advance") 
         k2 = _stage_key()
         # ★ 2026-11-29 17:1x：**过区判定不能用原始阶段键** —— 位面那一个字 OCR 在
         #   「一/二」之间抖动（r83 实录 9/13 一→二 被当成过区成功）。用 _progress_key。
-        changed = (_progress_key(k0) is not None
-                   and _progress_key(k2) != _progress_key(k0))
+        # ★ 2026-12-10（作者）：进度**只看数字** (cur,total)。
+        #   区域名 OCR 不稳（战斗/战斗-/战/战汇），曾两次造成假过区；
+        #   而本帧读不出阶段行（k2 为空）**不算推进**。
+        _pk0, _pk2 = _progress_key(k0) if k0 else None, _progress_key(k2) if k2 else None
+        changed = (_pk0 is not None and _pk2 is not None and _pk2 != _pk0)
         _receipt({"kind": tag, "round": rounds, "stage": k,
                   "door_w": obs["door_w"], "f": obs["f"], "label": obs["label"]},
                  action, {"stage_after": k2, "moved": moved},
@@ -2282,13 +2292,28 @@ def _save_no_target_areas(areas: set[str]) -> None:
 _ENGAGE_NO_TARGET_AREAS: set[str] = _load_no_target_areas()
 
 
+#: 最近一次成功识别到的区域类型（区域名 OCR 失败时沿用，避免「战斗区」变成「普通区」）
+_LAST_AREA_TYPE = {"type": "", "key": None}
+
+
+def _remember_area_type(key) -> None:
+    """记下最近一次识别到的区域类型（供 station OCR 失败时沿用）。"""
+    if not key or len(key) < 4 or not key[3]:
+        return
+    if _LAST_AREA_TYPE.get("key") != (key[0], key[1]):
+        _LAST_AREA_TYPE["type"] = key[3]
+        _LAST_AREA_TYPE["key"] = (key[0], key[1])
+
+
 def _area_needs_engage_first() -> bool:
     """当前区域是不是"必须先开怪"的类型。"""
     try:
         k = _stage_key()
         if k is None:
             return False
-        return any(t in (k[3] or "") for t in BATTLE_AREA_TYPES)
+        _remember_area_type(k)
+        _t = k[3] or _LAST_AREA_TYPE.get("type") or ""
+        return any(t in _t for t in BATTLE_AREA_TYPES)
     except Exception:                        # noqa: BLE001
         return False
 
@@ -2915,6 +2940,18 @@ def _rotate_feature_to_center(getter, tol_ratio: float | None = None, max_iters:
         counts_last = counts
         _mouse_move_rel(counts)
         time.sleep(settle)
+    # ★ 2026-12-10：最后一转之后**再测一次**（否则死区 60px 时永远报超时）。
+    #   这不是「多轮收敛」——只是动作后的验证，仍按作者裁定 C 只转到此为止。
+    try:
+        _box_last = getter()
+        if _box_last:
+            _err_last = (_box_last[0][0] + _box_last[1][0]) / 2.0 - center
+            if abs(_err_last) <= tol:
+                log.info("%s 居中完成：偏差 %.0fpx ≤ %.0fpx（末轮复测）",
+                         label, _err_last, tol)
+                return True
+    except Exception as _exc:                      # noqa: BLE001
+        log.debug("%s 末轮复测失败：%s", label, _exc)
     log.warning("%s 居中超时（%d 轮）", label, max_iters)
     return False
 

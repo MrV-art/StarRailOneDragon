@@ -35,10 +35,18 @@ def test_real_progress_still_distinguished():
     assert _key("(6/13)第二位面-精英-") == ("6", "13", "?", "精英")
 
 
-def test_garbled_station_still_rejected():
-    """残读（战汇）仍必须判无效读，不许靠规范化硬认。"""
-    assert _key("(6/13)第二位面-战汇") is None
+def test_garbled_station_keeps_digits_usable():
+    """作者 2026-12-10 裁决：区域名读不出时**不丢整行**，进度只看数字。
 
+    原来这里断言「战汇 ⇒ None」，但那样会把有效数字一起丢掉，导致
+    过区判定把「读不出」当成「变了」而假过区。现在保留数字、区域名置空。
+    """
+    from sr_od.app.div_uni.m7a_port import runner as R
+
+    k = R._parse_stage(R._norm_stage_text('(6/13)第二位面-战汇'))
+    assert k is not None, '数字有效就不许丢整行'
+    assert (k[0], k[1]) == ('6', '13')
+    assert k[3] == '', '认不出的区域名要置空，不能瞎猜'
 
 def test_canon_is_stable_for_all_known_stations():
     """所有已知站点：尾部加残字后规范化结果不变。"""
