@@ -1043,6 +1043,11 @@ PORTAL_TOP_CROP = (0.0, 0.0, 1.0, 0.5)
 #: 屏幕中心 x 与允许偏差（M7A: bias=(box[0]+box[1])//2-950，|bias|<=50）
 PORTAL_CENTER_X = 950
 PORTAL_TOL = 50
+
+#: 居中死区：按 1920 归一化宽度的像素数（@1920=30px，@4K=60px）。
+#: ★ 2026-12-10（作者选 A）：旧值是 154px@4K（= 2% 屏宽×2），实测门偏 110~130px 时
+#:   每轮都判「已居中」⇒ 一次都不转视角，直走 0.5 秒⇒门越来越偏最后出画。
+CENTER_TOL_PX_1080 = 30.0
 #: 区域类型偏好（M7A 默认值 + 首领/休整最高）
 # ★ 2026-12-01（作者定稿顺序）**唯一来源** = `station_policy.STATION_PRIORITY`
 #   空白 > 商店 > 战斗 > 精英 > 奇遇 > 铸造 > 财富 > 奖励 > 事件 > 遭遇
@@ -2767,7 +2772,7 @@ def _frame_door_box(fast: bool = False):
     return _find_door_by_eyes(bgr=frame)
 
 
-def _rotate_feature_to_center(getter, tol_ratio: float = 0.02, max_iters: int = 12,
+def _rotate_feature_to_center(getter, tol_ratio: float | None = None, max_iters: int = 12,
                            iter_cap: int = 2,
                               settle: float = 0.06, label: str = "feature", box0=None,
                               adaptive: bool = False,
@@ -2800,7 +2805,9 @@ def _rotate_feature_to_center(getter, tol_ratio: float = 0.02, max_iters: int = 
         return False
     width = frame.shape[1]
     center = width / 2.0
-    tol = max(24.0, tol_ratio * width * 2.0)     # 帧宽 1920 时 ≈ 77px；4K 归一化后同比例
+    # 死区：默认按 1920 基准的 CENTER_TOL_PX_1080 换算（@4K=60px）；调用方可用 tol_ratio 显式覆盖
+    tol = max(24.0, (tol_ratio * width * 2.0) if tol_ratio is not None
+                      else CENTER_TOL_PX_1080 * width / 1920.0)
     prev_err = None
     flips = 0
     miss = 0
@@ -2894,7 +2901,9 @@ def _rotate_feature_to_center(getter, tol_ratio: float = 0.02, max_iters: int = 
         #   标定增益在 4K 像素下偏大 ⇒ 一步就把门甩出画面。
         #   **硬性单步上限**：单步最多修正 1/4 屏宽、counts ≤ 500。
         #   宁可多迭代几轮，也不允许一步把目标甩出视野。
-        want_px = max(-0.25 * width, min(0.25 * width, err * ratio))
+        # ★ 2026-12-10：这里必须是 **-err**（门要移动的方向），不是 err。
+        #   传 err 会让门在左边时继续左移：-164 → -240 → -465 → -862，从不收敛。
+        want_px = max(-0.25 * width, min(0.25 * width, -err * ratio))
         counts = int(round(gain_obj.counts_for_px(want_px)))
         counts = max(-500, min(500, counts))
         # ★ 2026-11-30（作者要求 A）：**逐轮日志** —— 第几轮 / 偏差 / 目标框 / 本次 counts
@@ -2929,7 +2938,7 @@ def _turn_to_door(box, max_steps: int = 14) -> bool:
     if not MP.turn_allowed("door_in_view_center", MP.TURN_FINE):
         log.info("转视角被策略拒绝：door_in_view_center/fine")
         return False
-    return _rotate_feature_to_center(lambda: _frame_door_box(), box0=box, tol_ratio=0.02,
+    return _rotate_feature_to_center(lambda: _frame_door_box(), box0=box,
                                      max_iters=max_steps * 3, label="门")
 
 
