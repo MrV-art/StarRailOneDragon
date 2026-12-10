@@ -82,9 +82,9 @@ EXIT: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
     ("du_mode_select", ("模式选择",),                 ("text", "continue"),                    "du_confirm"),
     ("du_confirm",     ("确定继续进度",),              ("text", "confirm"),                     "in_run"),
     ("choice",     (CHOICE_ROW_KEY,),                ("pick_choice",),                        "station"),
-    ("station",    ("选择一张站点卡",),               ("pick_station",),                       "upgrade"),
+    ("station",    ("选择一张站点卡",),               ("pick_station",),                       "popup_close"),
     # 升级提示是**可选**的：没出现时下一轮直接判成 in_run，不会卡住
-    ("upgrade",    ("站点卡升级",),                  ("click_blank",),                        "in_run"),
+    ("popup_close", ("点击空白处关闭",),              ("click_blank",),                        "in_run"),
     ("in_run",     ("位面",),                       ("pause_leave",),                        "world"),
     ("pause",      ("暂离",),                        ("text", "leave"),                       "world"),
     ("du_tab",     ("前往参与",),                    ("esc",),                                "world"),
@@ -143,9 +143,11 @@ def classify(texts: str) -> str:
     # ① 暂停面板（最具体：三个词同时出现）
     if "暂离" in txt and "结束并结算" in txt:
         return "pause"
-    # ①.5 站点卡升级提示（**有概率**出现；底部写「点击空白处关闭」）
-    if "站点卡升级" in txt or "点击空白处关闭" in txt:
-        return "upgrade"
+    # ①.5 弹窗：凡是底部写「点击空白处关闭」的都归这里（动作都一样：点空白）
+    #   覆盖：站点卡升级 / 获得物品 / 方程展开 / 其它 close-blank 弹窗
+    #   ★ 2026-12-10：原先只叫 upgrade（站点卡升级），实测把「方程展开」也吃进来了 ⇒ 泛化。
+    if "点击空白处关闭" in txt or "站点卡升级" in txt:
+        return "popup_close"
     # ①.6 选择下一站 / 站点卡（**每进一个区域前必经**）
     if "选择下一站" in txt or "选择一张站点卡" in txt:
         return "station"
@@ -430,9 +432,15 @@ def _act(action: tuple) -> bool:
         log.warning("[站点页] 没找到「确定」按钮")
         return False
     if kind == "click_blank":
-        # 升级提示页底部写着「点击空白处关闭」：点左下角空白，避开所有按钮
+        # 弹窗关闭：**先 ESC，再点空白**。
+        # ★ 2026-12-10 实测：「方程展开」弹窗点空白(400,1700) 完全无效，ESC 一下即关；
+        #   而「站点卡升级」那种点空白有效 ⇒ 两种都试，ESC 优先（成本更低、无副作用）。
         from sr_od.app.div_uni import div_uni_auto as DU
 
+        auto.press_key("esc")
+        time.sleep(1.6)
+        if detect_state() != "popup_close":
+            return True
         DU.click_phys(*BLANK_XY, settle=1.6)
         return True
     if kind == "pause_leave":

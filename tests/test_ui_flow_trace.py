@@ -154,10 +154,10 @@ def test_choice_page_path():
     # ★ 2026-12-10 实机修正：不是 choice→in_run 一步，而是三段
     #   choice →(选卡+确认) station →(按 station_policy 选站点+确定) upgrade →(点空白) in_run
     assert ("choice", "station") in edges, "EXIT 缺 choice → station（选卡+确认后进站点卡页）"
-    assert ("station", "upgrade") in edges, "EXIT 缺 station → upgrade（站点卡确定后可能弹升级）"
-    assert ("upgrade", "in_run") in edges, "EXIT 缺 upgrade → in_run（关闭升级提示后回区域）"
+    assert ("station", "popup_close") in edges, "EXIT 缺 station → upgrade（站点卡确定后可能弹升级）"
+    assert ("popup_close", "in_run") in edges, "EXIT 缺 upgrade → in_run（关闭升级提示后回区域）"
     # 选择页/站点页**不许用 ESC**：ESC 只关弹窗，会卡在"白选"
-    want_act = {"choice": "pick_choice", "station": "pick_station", "upgrade": "click_blank"}
+    want_act = {"choice": "pick_choice", "station": "pick_station", "popup_close": "click_blank"}
     for state, _keys, action, _nxt in flow.EXIT:
         if state in want_act:
             assert action[0] == want_act[state], f"{state} 行动作应为 {want_act[state]}，实际 {action[0]}"
@@ -179,4 +179,4 @@ def test_station_and_upgrade_classified():
     station = "差分宇宙|选择下一站|选择一张站点卡|等级 1|等级 4|战斗|异常|铸造|重抽5|确定"
     upgrade = "站点卡升级|等级 1 » 2|战斗|点击空白处关闭"
     assert flow.classify(station) == "station"
-    assert flow.classify(upgrade) == "upgrade"
+    assert flow.classify(upgrade) == "popup_close"
