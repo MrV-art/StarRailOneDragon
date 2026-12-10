@@ -327,6 +327,20 @@ def _click_button_text(names: tuple[str, ...], min_y_ratio: float = 0.75) -> boo
     return False
 
 
+def _in_battle() -> bool:
+    """当前是否在战斗中（**复用** ``runner._in_battle_now``，别在这里另写一份判据）。
+
+    作者 2026-12-10：战斗中游戏不放行「暂离」——实机点完 4s/7s 仍留在区域，
+    于是暂停面板被关掉、下一轮又去按 ESC，看起来像"一直按 ESC 空转"。
+    """
+    try:
+        from sr_od.app.div_uni.m7a_port import runner as _r
+
+        return bool(_r._in_battle_now())   # noqa: SLF001
+    except Exception:                      # noqa: BLE001
+        return False
+
+
 def _act(action: tuple) -> bool:
     """执行一个动作。返回 True = 已发出（不代表一定生效，生效由下一轮观测判定）。"""
     kind = action[0]
@@ -403,6 +417,10 @@ def _act(action: tuple) -> bool:
         DU.click_phys(*BLANK_XY, settle=1.6)
         return True
     if kind == "pause_leave":
+        # 战斗中不许暂离（游戏会拒绝，白按 ESC）⇒ 直接拒动，把判断留给上层
+        if _in_battle():
+            log.warning("[退场] 正在战斗，暂不暂离")
+            return False
         # 局内：ESC 打开暂停面板（幂等），下一轮由 pause 行点「暂离」
         return bool(E._open_pause_panel())  # noqa: SLF001
     raise ValueError("未知动作类型：%r" % (kind,))
@@ -472,6 +490,9 @@ def leave_to_world(max_steps: int = 20) -> tuple[bool, str]:
 
     **绝不点「结束并结算」**（表里没有这一行；``_act`` 也不解析它）。
     """
+    st = detect_state()
+    if st in ("in_run", "pause") and _in_battle():
+        return False, "IN_BATTLE"
     return run_table(EXIT, done=lambda s: s == "world", max_steps=max_steps)
 
 

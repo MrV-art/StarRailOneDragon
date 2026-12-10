@@ -89,3 +89,28 @@ def test_esc_only_in_allowed_rows():
         for state, _keys, action, _nxt in tbl:
             if action[0] == "esc":
                 assert state in allowed, f"{tbl_name} 行 {state} 不该用 ESC"
+
+def test_leave_to_world_refuses_in_battle(monkeypatch):
+    """★ 2026-12-10：战斗中暂离会被游戏拒绝（白按 ESC）⇒ 退场必须直接拒，且不发任何输入。"""
+    flow = _ui_flow()
+    sent = []
+
+    monkeypatch.setattr(flow, "detect_state", lambda: "in_run")
+    monkeypatch.setattr(flow, "_in_battle", lambda: True)
+    monkeypatch.setattr(flow, "_act", lambda action: sent.append(action) or True)
+
+    ok, why = flow.leave_to_world()
+    assert ok is False
+    assert why == "IN_BATTLE"
+    assert sent == [], f"战斗中不该发任何动作，实际发了 {sent}"
+
+
+def test_leave_to_world_allows_when_not_in_battle(monkeypatch):
+    """不在战斗中 ⇒ 照常走（这里把目标状态设成 world，直接返回成功）。"""
+    flow = _ui_flow()
+    monkeypatch.setattr(flow, "detect_state", lambda: "world")
+    monkeypatch.setattr(flow, "_in_battle", lambda: False)
+
+    ok, why = flow.leave_to_world()
+    assert ok is True
+    assert why == "world"
