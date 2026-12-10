@@ -204,3 +204,13 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      # ⑰ 手动单步素材必须转成回归（作者 2026-12-10 硬护栏）
+      #    由来：一天里三次踩同一类坑（坐标点空/模板命中上一行/阶段行只读半截），
+      #    每次都是「我手点通了但没变成断言」⇒ 第二天又错。
+      #    现在：path_record/<会话>/ 有未消费素材 ⇒ 拒绝提交。逃生阀 SKIP_PATH_GATE=1。
+      - id: path-record-consumed
+        name: 手动素材必须转回归（path_record → tests）
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/path_record_gate.py
+        language: system
+        pass_filenames: false
+        always_run: true

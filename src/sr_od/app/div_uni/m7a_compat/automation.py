@@ -867,6 +867,29 @@ class Automation:
             self.perform_ocr()
         return self.search_text_in_ocr_results(targets, include, relative)
 
+    def get_all_text(self, crop=(0, 0, 1, 1), joiner="") -> str:
+        """截图 + OCR，把同一块里的**所有文字按 x 拼成一行**（M7A 没有这个）。
+
+        ★ 2026-12-10 实机：`get_single_line_text` 只返回**第一段**文字，而阶段行会被
+          OCR 切成两段（'(6/13）' + '位面-战斗'）⇒ 只拿到后半段 ⇒ 解析必然失败。
+          这里把同一 crop 内所有文字按中心 x 排序后拼接，才是一整行。
+        """
+        self.take_screenshot(crop)
+        try:
+            results = self._ocr.recognize(self._bgr())
+        except Exception as exc:  # noqa: BLE001
+            log.error("OCR 执行失败：%s", exc)
+            return ""
+        items = []
+        for box, (text, _score) in results:
+            try:
+                xs = [float(pt[0]) for pt in box]
+                items.append((sum(xs) / len(xs), text or ""))
+            except Exception:  # noqa: BLE001
+                items.append((0.0, text or ""))
+        items.sort(key=lambda it: it[0])
+        return joiner.join(s.strip() for _x, s in items if s.strip())
+
     def get_single_line_text(self, crop=(0, 0, 1, 1), blacklist=None, max_retries=3,
                              retry_delay=0.0):
         """截图 + OCR，返回第一条文本（M7A 同名）。识别不到返回 None。"""
