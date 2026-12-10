@@ -15,6 +15,8 @@
 from __future__ import annotations
 
 import argparse
+import io
+import os
 import sys
 from pathlib import Path
 
@@ -33,7 +35,7 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true", help="只打印计划，不真正执行")
     ap.add_argument("--no-guard", action="store_true",
                     help="跳过入口静态闸（救急用；提交与 CI 仍会拦）")
-    ap.add_argument("--app", default=None, help="只跑单个应用（等价 GUI 的「单个功能」按钮），如 div_uni / trailblaze_power")
+    ap.add_argument("--app", default=None, help="只跑单个应用（等价 GUI 的「单个功能」按钮），如 sim_universe（差分宇宙）/ trailblaze_power（清体力）")
     args = ap.parse_args()
 
     # ★ 入口自检（2026-12-06 作者要求）：改完代码直接跑也必须过静态闸，
@@ -81,6 +83,28 @@ def main() -> int:
     inst = cfg.current_active_instance
     print("  === 开始执行一键长草（run_context.run_application）===", flush=True)
     if args.app:
+        # ★ 2026-12-10：`--app div_uni` 是我写错的帮助文本 —— 真实 id 是 `sim_universe`。
+        #   非法 id 会让 run_application 直接失败且提示含糊，这里先校验并给候选。
+        # ★ 目录名不可靠（application/div_uni 是**操作目录**，不是应用）⇒ 直接读每个 *_const.py 的 APP_ID
+        import glob as _glob
+        import re as _re
+
+        _app_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                'src', 'sr_od', 'application')
+        valid = []
+        for _p in _glob.glob(os.path.join(_app_dir, '*', '*_const.py')):
+            try:
+                _m = _re.search(r"^APP_ID\s*=\s*[\'\"]([^\'\"]+)[\'\"]",
+                                io.open(_p, encoding='utf-8').read(), _re.M)
+            except Exception:                           # noqa: BLE001
+                continue
+            if _m:
+                valid.append(_m.group(1))
+        valid = sorted(set(valid))
+        if valid and args.app not in valid:
+            print(f"  [错误] --app {args.app!r} 不是合法应用 id", flush=True)
+            print(f"  可选：{valid}", flush=True)
+            return 2
         print(f"  === 只执行单个应用：{args.app}（等价 GUI 单个功能按钮）===", flush=True)
         ok = ctx.run_context.run_application(
             args.app, inst.idx, application_const.DEFAULT_GROUP_ID)

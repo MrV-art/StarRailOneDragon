@@ -63,7 +63,9 @@ LOBBY_KEYS = ("开始游戏", "拟合等级", "乐园漫记", "黑塔的商店",
 #: ``("icon_text", 图标名, "TEXTS键")`` / ``("icon_xy", 图标名, (标准x, 标准y))``
 STEPS: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
     ("world",      WORLD_KEYS,                      ("esc",),                                "menu"),
-    ("menu",       MENU_KEYS,                       ("icon_text", "guide", "guide"),         "guide"),
+    # ★ 2026-12-10：菜单里「指南」改成**文字优先**。字形模板在菜单里不可靠
+    #   （菜单排版随活动变化；实测模板命中过上一行的「导航」，点空后形成 world↔menu 死循环）
+    ("menu",       MENU_KEYS,                       ("text_then_icon", "guide", "guide"),      "guide"),
     ("guide",      ("星际和平指南",),                ("icon_xy", "planet_void", E.GUIDE_PLANET_STD), "fenxiang"),
     ("fenxiang",   ("旷宇纷争",),                    ("text", "divergent"),                   "du_tab"),
     ("du_tab",     ("前往模拟宇宙",),                 ("text", "participate"),                 "du_home"),
@@ -91,6 +93,8 @@ EXIT: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
 
 #: 进场失败/退场失败的状态名（具名，日志里能直接看出卡在哪）
 FAIL_UNKNOWN = "BLOCKED_UNKNOWN_%s"
+FAIL_NO_EFFECT = "BLOCKED_NO_EFFECT_%s"      # 点了但状态没变
+FAIL_OSCILLATION = "BLOCKED_OSCILLATION_%s"    # 两状态来回震荡
 
 
 @dataclass(frozen=True)
@@ -355,6 +359,11 @@ def _act(action: tuple) -> bool:
             if _click_text_phys(key):
                 return True
         return False
+    if kind == "text_then_icon":
+        # 文字优先、字形兜底（菜单类界面用这个，模板会随排版漂移）
+        if _click_text_phys(action[1]):
+            return True
+        return _click_icon(action[2])
     if kind == "icon_text":
         # 图标优先，文字兜底（作者 2026-12-06：不吃底色/主题色）
         if _click_icon(action[1]):
@@ -435,16 +444,28 @@ def _match(table, state: str) -> tuple | None:
 
 
 def run_table(table, *, done, max_steps: int = 40, settle: float = 1.4,
-              max_unknown: int = 3, log_fn=log.info) -> tuple[bool, str]:
-    """通用执行器。
+              max_unknown: int = 3, log_fn=log.info, observe=None, act=None) -> tuple[bool, str]:
+    """通用执行器（**带动作后验**）。
 
     :param table: ``STEPS`` 或 ``EXIT``
     :param done:  ``callable(state) -> bool``，返回 True 表示到达目标
-    :param max_steps: 步数上限（防止无限循环）
-    :param max_unknown: 连续"认不出/点不动"多少次判失败
+    :param max_steps: 步数上限（防无限循环）
+    :param max_unknown: 连续"认不出/点了没反应/来回震荡"多少次判失败
+    :param observe: 观测函数（默认 ``detect_state``；测试可注入）
+    :param act: 动作函数（默认 ``_act``；测试可注入）
+
+    ★ 2026-12-10（作者要求）：**动作必须有效**。
+      以前 `_act` 只要"发出了"就返回 True，于是"点空坐标 → 界面不变 → 再点" 会一直循环
+      （实测 world↔menu 死循环，日志里反复 `world → menu（esc）`）。
+      现在两条判据：
+        ① 点了之后状态没变 ⇒ 记一次 no_effect，连续 max_unknown 次 ⇒ BLOCKED_NO_EFFECT_*
+        ② 在 a↔b 两个状态之间来回 ≥6 次（3 个来回）⇒ BLOCKED_OSCILLATION_*
     """
-    state = detect_state()
+    observe = observe or detect_state
+    act = act or _act
+    state = observe()
     stuck = 0
+    history: list[str] = [state]
     for step in range(max_steps):
         if done(state):
             log_fn("[表驱动] 到达目标状态 %s（%d 步）", state, step)
@@ -456,26 +477,36 @@ def run_table(table, *, done, max_steps: int = 40, settle: float = 1.4,
             if stuck >= max_unknown:
                 return False, FAIL_UNKNOWN % state
             time.sleep(settle)
-            state = detect_state()
+            state = observe()
+            history.append(state)
             continue
         _state, _keys, action, nxt = row
         log_fn("[表驱动] %s → %s（%s）", state, nxt, action[0])
         try:
-            sent = _act(action)
+            sent = act(action)
         except Exception as e:  # noqa: BLE001
             log_fn("[表驱动] 动作异常 %s: %s", type(e).__name__, e)
             sent = False
         time.sleep(settle)
-        new_state = detect_state()
-        if new_state == state and not sent:
+        new_state = observe()
+        history.append(new_state)
+
+        if new_state == state:
+            # 动作发了但画面没变：可能是动画/加载；连续多次就是"点了没用"
             stuck += 1
+            log_fn("[表驱动] 动作后状态没变（%s，sent=%s，第 %d 次）", state, sent, stuck)
             if stuck >= max_unknown:
-                return False, FAIL_UNKNOWN % state
-        elif new_state == state:
-            # 动作发了但画面没变：可能是动画/加载，允许重试但不无限
-            stuck = min(stuck + 1, max_unknown)
+                return False, FAIL_NO_EFFECT % state
         else:
             stuck = 0
+
+        # 来回震荡：a,b,a,b,a,b
+        if len(history) >= 6:
+            h = history[-6:]
+            if h[0] == h[2] == h[4] and h[1] == h[3] == h[5] and h[0] != h[1]:
+                log_fn("[表驱动] 检测到来回震荡：%s", " → ".join(h))
+                return False, FAIL_OSCILLATION % h[-1]
+
         state = new_state if new_state != "unknown" else state
     return False, "BLOCKED_MAX_STEPS_%s" % state
 
