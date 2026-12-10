@@ -1668,6 +1668,22 @@ def _stage_text() -> str:
     return ""
 
 
+def _canon_station(raw: str) -> str | None:
+    """区域名规范化：去尾部装饰、取**最长匹配**的已知关键词；认不出返回 None。
+
+    * 2026-12-10 实测（假过区）：战术退出重进后阶段行读到 `(6/13)第二位面-战斗-`，
+      区域名多个 `-` 就被当成新区域 ⇒ 判「阶段推进成功」，而进度 6/13 一点没变。
+      这里把 `战斗-` 规范成 `战斗`，两帧 key 相等 ⇒ 不再假过区。
+    """
+    s = (raw or "").strip()
+    for ch in "-|/\\·、，,。.:：;；(（）)[]【】 ":
+        s = s.rstrip(ch)
+    for k in sorted(STATION_KEYWORDS, key=len, reverse=True):   # 最长匹配优先
+        if s == k or s.startswith(k):
+            return k
+    return None
+
+
 def _parse_stage(txt: str):
     """阶段行文本 → (序号, 总数, 位面, 区域)；解析不出（含 OCR 残读）返回 None。
 
@@ -1685,8 +1701,9 @@ def _parse_stage(txt: str):
     station = (station or "").strip()
     if not station:
         return None
-    if not any(k in station for k in STATION_KEYWORDS):
-        # 残读（如「战」「首领」掉字）或新区域：一律视为无效读，不参与"是否推进"的判断
+    station = _canon_station(station)
+    if station is None:
+        # 残读（「战」「战汇」）或未知区域：视为无效读，不参与"是否推进"判断
         return None
     # ★ 2026-11-29 20:2x（r96 假过区根因）：**位面字归一化成 "?"**。
     #   `_stage_key()` 被大量 `!= key0` 用来判"是否过区"，而 OCR 会把「第二位面」
@@ -1694,6 +1711,18 @@ def _parse_stage(txt: str):
     #   （r96：直线走 12 秒什么都没变，却报"已过区"，然后空转到 125 秒 LOOP_ERROR）。
     #   位面本来就不参与进度判断（_progress_key 也丢弃它），界面显示仍用 _stage_text 原文。
     return (cur, total, "?", station)
+
+
+def _stage_label(key=None) -> str:
+    """阶段行的**人话标签**：`6/13·战斗`（数字来自 OCR 的阶段行）。
+
+    作者 2026-12-10：「OCR 也要识别区域数字」——区域号码是判「到第几区」的直接依据，
+    日志/证据里必须能一眼看到，不能只打原始 tuple。
+    """
+    k = key if key is not None else _stage_key()
+    if not k:
+        return "?/?"
+    return "%s/%s·%s" % (k[0], k[1], k[3] or "?")
 
 
 def _progress_key(key=None):
@@ -2159,7 +2188,8 @@ def _advance_stage_loop(self, max_seconds: float = 150.0, tag: str = "advance") 
                  action, {"stage_after": k2, "moved": moved},
                  "success" if changed else ("blocked" if moved is False else "clean_noop"))
         if changed:
-            log.info("%s 环第 %d 轮 %s ⇒ 阶段推进成功（%r → %r）", tag, rounds, action, k0, k2)
+            log.info("%s 环第 %d 轮 %s ⇒ 阶段推进（%s → %s）", tag, rounds, action,
+                 _stage_label(k0), _stage_label(k2))
             return True
 
         # 停滞升级（闭环第 5 条：升级规则）
