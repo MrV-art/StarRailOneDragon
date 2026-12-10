@@ -2111,6 +2111,34 @@ def _choose_advance_action(obs: dict, blocked: int, no_door: int = 0) -> str:
     return "walk"
 
 
+#: 按 F 交互成功后，出现这些界面就说明**已经过区**（交棒给下一阶段）
+HANDOFF_UI_STATES = (
+    "station",        # 选择下一站
+    "choice",         # 选择祝福/奇物
+    "popup_close",    # 获得物品/站点卡升级/方程展开
+    "du_home", "du_mode_select", "du_confirm",
+    "pause",          # 暂停面板（暂离重进的中途）
+)
+
+
+def _passed_by_interaction(f_ok: bool, stage_key, ui_state: str, in_battle: bool) -> bool:
+    """**过区成功判据 ②**：按 F 触发交互后，界面/阶段行已经变了就算过区。
+
+    作者 2026-12-10：日志里已经有「与门的 F 交互」，再加上界面变化，脚本就该知道自己进门了。
+    之前的问题：`_press_f_series()` 已经返回 True，但循环丢了返回值 ⇒ 继续走、空耗预算。
+
+    判据（三选一，且必须不在战斗中 —— 战斗中阶段行本来就会消失）：
+      ① 界面已切换成下一阶段该有的样子（station / choice / popup / 大厅…）
+      ② 阶段行消失（过场/加载）
+    都不满足 ⇒ 不算过区（防止「按了 F 但什么都没发生」被误报成功）。
+    """
+    if not f_ok or in_battle:
+        return False
+    if (ui_state or "") in HANDOFF_UI_STATES:
+        return True
+    return stage_key is None
+
+
 def _advance_stage_loop(self, max_seconds: float = 150.0, tag: str = "advance") -> bool:
     """**目标闭环**：不断"观测→选一个动作→验证阶段是否推进"，直到过区或预算用尽。
 
@@ -2161,7 +2189,20 @@ def _advance_stage_loop(self, max_seconds: float = 150.0, tag: str = "advance") 
             if action == "dismiss":
                 _dismiss_panel_verified(self, tag)
             elif action == "press_f":
-                _press_f_series(k0)
+                f_ok = _press_f_series(k0)
+                # ★ 2026-12-10（作者指出）：F 交互成功 + 界面变化 ⇒ 过区成功，别再空走。
+                try:
+                    from sr_od.app.div_uni.m7a_port import ui_flow as _UF
+                    _ui = _UF.detect_state()
+                except Exception:                        # noqa: BLE001
+                    _ui = ""
+                if _passed_by_interaction(f_ok, _stage_key(), _ui, _in_battle_now()):
+                    log.info("%s 按 F 交互成功且界面已变化（ui=%s）⇒ 判定过区成功", tag, _ui or "?")
+                    # 闭环第 5 条「每轮一条 receipt」：提前 return 也必须记一条（否则台账缺轮次）
+                    _receipt({"kind": tag, "round": rounds, "stage": k0, "ui": _ui},
+                             "press_f", {"stage_after": _stage_key()}, "passed_by_f")
+                    _decide(f"{tag}_loop", phase="passed_by_f", rounds=rounds, ui=_ui)
+                    return True
             elif action == "approach":
                 # 朝门中心修正朝向，然后**贴着走**（不冲刺，避免一步跨过交互点）
                 _turn_to_door(obs["door"], max_steps=1)
