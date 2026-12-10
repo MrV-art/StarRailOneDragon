@@ -78,6 +78,9 @@ EXIT: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
     # 选择页 → 选一张卡并确认 → 回到区域（作者 2026-12-09 要求登记的路径）
     # ⚠️ 目标状态 in_run 目前是**假设**：作者指出「选择页回区域没那么简单」，
     #    正在用 tools/dbg/path_recorder.py 逐步录制真实路径；录完按实际改这一行。
+    # ★ 2026-12-10：文档 du_mode_select / du_confirm 两行（此前漏实现）
+    ("du_mode_select", ("模式选择",),                 ("text", "continue"),                    "du_confirm"),
+    ("du_confirm",     ("确定继续进度",),              ("text", "confirm"),                     "in_run"),
     ("choice",     (CHOICE_ROW_KEY,),                ("pick_choice",),                        "station"),
     ("station",    ("选择一张站点卡",),               ("pick_station",),                       "upgrade"),
     # 升级提示是**可选**的：没出现时下一轮直接判成 in_run，不会卡住
@@ -157,6 +160,13 @@ def classify(texts: str) -> str:
     #    ★ 2026-12-07 作者纠正：昨天记的是「点左侧差分宇宙 → 再点前往参与」两步。
     #      「前往参与」在**没选**的时候就已经在列表行里了 ⇒ 不能拿它当"已选中"的判据 ✗
     #      已选中的唯一稳定标志是右侧面板换成「前往模拟宇宙 / 乐园漫记 / 智械帝皇」。
+    # ①.7 模式选择页（开始游戏之后的第二页；文档 du_mode_select）
+    #   ★ 2026-12-10：文档早就定了「点继续进度」，旧代码点「周期演算」是 2026-11-09 的旧路。
+    if "模式选择" in txt or ("常规演算" in txt and "周期演算" in txt):
+        return "du_mode_select"
+    # ①.8 跨周确认框（文档 du_confirm）：正文写「确定继续进度吗？」+ 取消/确认
+    if "确定继续进度" in txt or ("提示" in txt and "取消" in txt and "确认" in txt and "过期" in txt):
+        return "du_confirm"
     if "旷宇纷争" in txt:
         return "du_tab" if ("前往模拟宇宙" in txt or "乐园漫记" in txt) else "fenxiang"
     # ④ 差分宇宙大厅（主页按钮；不含手机菜单的「狸狸通信/展开」）
