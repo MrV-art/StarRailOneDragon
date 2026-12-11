@@ -1299,8 +1299,29 @@ def interact_here():
 BATTLE_WORDS = ('弱点', '回合', '自动战斗', '战斗开始', '终结技', '战技点', '行动条')
 
 
+#: B3 开关（2026-12-11 作者裁决）：默认走新判据；设 0 回旧 BATTLE_WORDS 行为
+USE_NEW_BATTLE_PREDICATE = os.environ.get('USE_NEW_BATTLE_PREDICATE', '1') not in ('0', 'false', '')
+
+
 def in_battle(items=None):
-    """是不是在战斗里（头顶弱点字/回合/自动战斗按钮）。"""
+    """是不是在战斗里。
+
+    ★ 2026-12-11（B3 收口）：**委托唯一实现** `runner._in_battle_now()`。
+      旧判据（全屏匹配 BATTLE_WORDS）在 8 帧真机对照里有 4 帧判错，且**方向相反**：
+        · 终结技过场：旧漏判（HUD 词全被隐藏）⇒ 12-10 那次把「在战斗」当成「不在战斗」；
+        · 选祝福/选卡页：旧误判（卡面描述写着「持续2回合」「回复1点战技点」）。
+      新判据：右下角锚点「我方/敌方行动中」+ 右下技能栏「战技点」+ 界面否决。
+
+      `items` 参数保留兼容：传了也**不用**（新判据要坐标，旧 items 无坐标系信息）。
+      代价是每次多一次底带 OCR（约 0.1~0.2 秒）；如遇性能问题再按需优化。
+    """
+    if USE_NEW_BATTLE_PREDICATE:
+        try:
+            from sr_od.app.div_uni.m7a_port import runner as _R
+
+            return bool(_R._in_battle_now())
+        except Exception as exc:                    # noqa: BLE001
+            log('    · 新战斗判据异常，回退旧判据: %s' % exc)
     items = items if items is not None else ocr_items()
     txt = '|'.join(_texts(items))
     return any(k in txt for k in BATTLE_WORDS)
