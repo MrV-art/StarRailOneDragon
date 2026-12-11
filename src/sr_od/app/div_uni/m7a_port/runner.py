@@ -5868,7 +5868,10 @@ def _choice_page_title() -> str:
     #   和「差分宇宙」logo 同一行），居中那两个 crop 完全读不到 ⇒ `_choice_page_title()`
     #   返回空串 ⇒ `_handle_choice_page()` 第一行就 return False（选卡一步都没做）。
     #   现在把左上角也纳入候选区域（先试左上，再试居中）。
-    for crop in ((0.02, 0.05, 0.16, 0.10),
+    # ★ 2026-12-11 实机：原先首个裁剪区起点 y=0.05，把标题「选择祝福」(y=0.073) 上半切掉
+    #   ⇒ `_choice_page_title()` 返回空 ⇒ `_handle_choice_page()` 第一行直接 return False。
+    #   放宽到上边界 0.02 / 高 0.12（标题在 0.045~0.075 之间，留足余量）。
+    for crop in ((0.01, 0.02, 0.20, 0.12),
                  (0.28, 0.05, 0.44, 0.09),
                  (0.28, 0.45, 0.44, 0.09)):
         try:
@@ -5878,6 +5881,19 @@ def _choice_page_title() -> str:
         for k in CH.CHOICE_TITLES:
             if k in txt:
                 return k
+    # ★ 2026-12-11 实机：裁剪区里读不到标题（只给「差分宇宙」），但整帧 OCR 能看到
+    #   「选择祝福」(x=0.079 y=0.073) ⇒ 加整帧兜底，避免「标题空 ⇒ 一步都不做」。
+    try:
+        rows = _ocr_frame_norm()
+        for (t, x, y) in rows:
+            if (y or 0.0) >= 0.25:
+                continue
+            for k in CH.CHOICE_TITLES:
+                if k in (t or ""):
+                    log.info("选择页标题（整帧兜底）= %r（x=%.3f y=%.3f）", k, x or 0.0, y or 0.0)
+                    return k
+    except Exception as exc:                    # noqa: BLE001
+        log.debug("选择页标题整帧兜底失败：%s", exc)
     return ""
 
 
@@ -5962,87 +5978,43 @@ def _handle_station_select() -> tuple[bool, str]:
 
 
 def _handle_choice_page() -> bool:
-    """处理**选择页**（奇物/祝福/方程/奇迹）：按作者定的优先级选卡 → 点确认 → 验消失。
+    """处理**选择页**（奇物/祝福/方程/奇迹）：交给 ui_flow 的**唯一实现**。
 
-    优先级（2026-11-28 作者定稿）：黄标（图鉴未收集）> 绿标（暂无素材，占位）> 无标（最左）。
-    闭环：点确认后必须**看不到标题**才算成功；否则记 blocked，不静默继续。
+    ★ 2026-12-11 收口（作者裁决 A）：原先这里有第二套「点卡+点确认+验证」，
+      与 `ui_flow._act(("pick_choice",))` 重复；两条路径各自漂移 ——
+      当晚实测 legacy 因标题裁剪区把标题切掉而 `return False`（一步都没做），
+      而 ui_flow 路径 00:04 已实机通过。现在：
+        · 动作（选卡/确认/验证）只在 `ui_flow.pick_choice` 里；
+        · 这里只保留 decide 收据 + 结果日志（流程可观测性）。
     """
     from sr_od.app.div_uni.m7a_port import choice as CH
+    from sr_od.app.div_uni.m7a_port import ui_flow as _UF
 
     title = _choice_page_title()
     if not title:
-        return False
-    frame = _frame_grab()
-    if frame is None:
-        return False
-    idx, info = CH.pick_card(frame)
-    # ★ 2026-12-09：每次遇到选择页留一张整屏帧（同类每会话 1 张），
-    #   供以后标定星级/标记 —— 修星级判据时才发现仓库里没有奇物/祝福的整帧样本。
-    try:
-        _kind = {"选择祝福": "bless", "选择奇物": "curio", "选择方程": "equation",
-                 "选择惊世奇迹": "miracle"}.get(title, "choice")
-        CH.sample_choice_frame(frame, kind=_kind)
-    except Exception:                                # noqa: BLE001
-        log.debug("采样选择页帧失败（不影响选卡）")
-    log.info("选择页「%s」⇒ 选卡 %d（规则 %s，黄标=%s 星=%s）", title, idx + 1, info["rule"],
-             [it["mark"] for it in info["detail"]], [it["star"] for it in info["detail"]])
-    _decide("choice_page", title=title, card=idx + 1, rule=info["rule"],
-            marks=[it["mark"] for it in info["detail"]])
-    if info["rule"] == "yellow_mark":
-        try:
-            p = CH.save_reference(_frame_grab() or frame, tag="mark")
-            if p:
-                log.info("已存带标参考帧：%s", p)
-        except Exception as exc:                    # noqa: BLE001
-            log.debug('_handle_choice_page 忽略异常', exc)
-    cx, cy = CH.card_point(frame, idx)
-    # ★ 2026-12-01（作者裁定 B）：确认点**优先用 OCR 找**「确认」文字；找不到才退回 choice 常量
-    _ocr_pt = _find_confirm_point_ref(frame)
-    if _ocr_pt is not None:
-        kx, ky = _ocr_pt
-        log.info("确认按钮（OCR）：参考坐标 (%d,%d)", kx, ky)
+        log.info("选择页标题没读到（可能是战斗后选择页的新版式）⇒ 仍尝试按 ui_flow 选卡")
     else:
-        kx, ky = CH.confirm_point(frame)
-        log.info("确认按钮（常量兜底）：参考坐标 (%d,%d)", kx, ky)
-    # ★ 2026-12-01（作者裁定：以 4K 为标准）：card_point/confirm_point 现在返回
-    #   **4K 参考空间**坐标（choice.REF_W=3840）⇒ 转原生只需 native_w / REF_W。
-    #   原来乘 `_native_scale()`（1920→原生，4K 下=2）⇒ 又放大一倍，点到画面外。
-    _k_sel = (frame.shape[1] / float(CH.REF_W)) if frame is not None else 1.0
-    _left_click_at(int(cx * _k_sel), int(cy * _k_sel))
-    # ★ 2026-11-29 14:1x 实测「选择方程/祝福」交互顺序：
-    #   ① 点卡片 → 卡片亮白边框；② 右下「确认」才从描边变实心白（才可点）；③ 点确认 → 面板关闭。
-    #   所以点完卡要**等选中生效**，别 0.45 秒就点确认（原来就是这里失败）。
-    time.sleep(0.55)
-    # 闭环：点完卡必须看到这张卡边框亮起才算选中；没选中就补点一次
+        log.info("选择页「%s」⇒ 交给 ui_flow.pick_choice", title)
+
     try:
-        _sel = CH.selected_index(frame)
-        if _sel != idx:
-            log.info("选择页：选中态不符（期望 %d，实际 %s）⇒ 补点一次", idx + 1, _sel)
-            _left_click_at(int(cx * _k_sel), int(cy * _k_sel))
-            time.sleep(0.55)
-    except Exception as exc:                 # noqa: BLE001
-        log.debug("选中态检测失败: %s", exc)
-    time.sleep(0.15)
-    _left_click_at(int(kx * _k_sel), int(ky * _k_sel))
-    time.sleep(1.2)
-    # 确认可能需要点两下（第一下只是把按钮激活，实测面板有时没关）
-    if _choice_page_title():
-        log.info("选择页：第一次确认没关 ⇒ 再点一次确认")
-        _left_click_at(int(kx * _k_sel), int(ky * _k_sel))
-        time.sleep(1.0)
-    ok = not _choice_page_title()
-    _decide("choice_page_result", title=title, card=idx + 1, gone=ok)
-    log.info("选择页%s（%s）", "已关闭" if ok else "仍存在", "success" if ok else "blocked")
-    return ok
+        frame = _frame_grab()
+        idx, info = CH.pick_card(frame)
+        log.info("选择页选卡：第 %d 张（rule=%s，标题=%r）", idx + 1, info.get("rule"), title)
+        _decide("choice", phase="choose", card=idx + 1, rule=info.get("rule"), title=title)
+    except Exception as exc:                    # noqa: BLE001
+        log.warning("选择页选卡信息读取失败：%s: %s", type(exc).__name__, exc)
 
+    ok = False
+    try:
+        ok = bool(_UF._act(("pick_choice",)))
+    except Exception as exc:                    # noqa: BLE001
+        log.error("选择页动作异常：%s: %s", type(exc).__name__, exc)
 
-#: 事件选项页的具名终态（作者 2026-12-02 评审：失败不许静默）
-BLOCKED_EVENT_OPTION_UNCONFIRMABLE = "BLOCKED_EVENT_OPTION_UNCONFIRMABLE"
-BLOCKED_EVENT_DIALOG_TIMEOUT = "BLOCKED_EVENT_DIALOG_TIMEOUT"
-
-#: 事件选项页参数（评审定稿）
-EV_OPTION_TRIES = 10          #: 与 M7A 同值：连续 10 次确认失败就报错
-EV_DIALOG_SECONDS = 120.0     #: 与 M7A 同值：整页处理硬超时
+    still = _choice_page_title()
+    log.info("选择页%s（%s）", "已关闭" if not still else "仍存在", "success" if ok and not still else "blocked")
+    _decide("choice", phase="result", outcome=("success" if ok and not still else "blocked"),
+            still_open=bool(still))
+    return bool(ok and not still)
 
 
 def _event_options_right() -> list:
@@ -6105,6 +6077,14 @@ def _reveal_event_confirm() -> bool:
     time.sleep(0.6)
     return _event_confirm_visible()
 
+
+#: 事件选项页的具名终态（作者 2026-12-02 评审：失败不许静默）
+BLOCKED_EVENT_OPTION_UNCONFIRMABLE = "BLOCKED_EVENT_OPTION_UNCONFIRMABLE"
+BLOCKED_EVENT_DIALOG_TIMEOUT = "BLOCKED_EVENT_DIALOG_TIMEOUT"
+
+#: 事件选项页参数（评审定稿）
+EV_OPTION_TRIES = 10          #: 与 M7A 同值：连续 10 次确认失败就报错
+EV_DIALOG_SECONDS = 120.0     #: 与 M7A 同值：整页处理硬超时
 
 def _event_option_pick(max_tries: int = EV_OPTION_TRIES) -> tuple:
     """随机选一个选项并**验证它真的被选中**（失败就换下一个，最多 max_tries 次）。
@@ -8891,6 +8871,14 @@ def flow_step_once() -> str:
 _SEARCH_COUNT: dict[str, int] = {}
 
 
+#: **单步调试的唯一入口**（作者 2026-12-11 硬规矩）。
+#: 单步调试只能调 `STEP_ENTRY()`：它内部走完整流程（含「战斗区优先开怪」等优先级），
+#: 每次只做一个动作后返回。
+#: ✗ 不许直接调 `_advance_stage_loop` / `_battle_step` / `ui_flow` 子步骤来代替单步 ——
+#:   2026-12-10 我这样做过一次：跳过「战斗区先开怪」直接找门，在怪没清的区里空转 100+ 秒，
+#:   作者看到的是「为什么在找门」，我讲的是「门没检出」，两边不在同一件事上。
+#: 闸门：`tools/dev/githooks/pre-commit` 的 `single-step` 会扫 tools/dbg 下的直接调用。
+
 def _flow_step_once_raw() -> str:
     """**自动化单步**：判界面 → 自己选一个动作 → 只做这一个 → 返回结论。
 
@@ -9251,3 +9239,6 @@ def _flow_step_once_raw() -> str:
     # 作者原话：「如果搜索结束后没有看到门睁眼，那就报错吧」。
     return (f"**报错 BLOCKED_NO_DOOR_AFTER_SEARCH**：本区（{_search_key}）"
             f"搜索 {_n} 步后仍无门/事件、门也未睁眼 ⇒ 需要人工介入（状态={_door_state!r}）")
+
+
+STEP_ENTRY = _flow_step_once_raw    #: 单步调试唯一入口（tools/dbg/step.py 只调它）

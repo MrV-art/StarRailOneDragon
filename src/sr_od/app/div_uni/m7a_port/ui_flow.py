@@ -392,13 +392,24 @@ def _act(action: tuple) -> bool:
         log.info("图标「%s」未命中 → 退回固定坐标 %s", action[1], (x, y))
         return _click_std_phys(int(x), int(y))
     if kind == "pick_choice":
-        # 选卡 → 确认。**验证走语义**：点完卡 + 确认后界面离开 choice（进入 popup_close /
-        # in_run 等）才算生效；仍停在 choice ⇒ 再点一次图案区；两次都不行 ⇒ 报阻塞。
-        # ★ 2026-12-10（作者裁决 A+C）：不再用「边框亮度」判选中 —— 实测两帧方向相反
-        #   （未选中帧 0.75 / 另一屏 0.00），2026-11-29 的标定是 1600×900 的另一屏，不可复用。
-        #   `choice.selected_index()` 仅记录日志，不参与阻断，等有同屏对照帧再标定。
+        # 选卡 → 确认。**动作只在 ui_flow 这一处**（唯一实现）。
+        # ★ 2026-12-11 00:50 实机（A 修复）：单次点卡是有效的（卡框变白 + 「确认」转白），
+        #   失败是**重试逻辑**造成的：确认后只等 1.0 秒就判定失败，然后第 2 次又点一次卡
+        #   ⇒ 把选中**取消**了 ⇒ 确认禁用 ⇒ 必然失败。
+        #   现在：① 确认后轮询最多 ~4 秒；② 重试先再点确认，确认两次无效才重点卡（点两次）。
         from sr_od.app.div_uni import div_uni_auto as DU
         from sr_od.app.div_uni.m7a_port import choice as CH
+
+        def _left_choice(seconds: float = 4.0) -> str:
+            """点完确认后轮询：返回离开 choice 之后的界面（仍在 choice 则返回 "choice"）。"""
+            waited = 0.0
+            while waited < seconds:
+                time.sleep(0.8)
+                waited += 0.8
+                st = detect_state()
+                if st != "choice":
+                    return st
+            return "choice"
 
         frame = DU.screenshot()
         idx, info = CH.pick_card(frame)
@@ -408,24 +419,43 @@ def _act(action: tuple) -> bool:
         except Exception as exc:            # noqa: BLE001
             log.debug("[选择页] selected_index 失败：%s", exc)
 
-        for attempt in (1, 2):
-            cx, cy = CH.card_point(frame, idx)
-            log.info("[选择页] 点第 %d 张图案区 (%d,%d)（第 %d 次）", idx + 1, int(cx), int(cy), attempt)
-            DU.click_phys(int(cx), int(cy), settle=1.2)
-            time.sleep(0.5)
-            # 确认按钮优先按文字定位（2026-12-09 已证 confirm_point 的坐标点空）
-            if not _click_button_text(("确认", "确定")):
-                qx, qy = CH.confirm_point(frame)
-                log.warning("[选择页] 文字定位「确认」失败 → 退回 confirm_point (%d,%d)", int(qx), int(qy))
-                DU.click_phys(int(qx), int(qy), settle=1.5)
-            time.sleep(1.0)
-            st = detect_state()
-            if st != "choice":
-                log.info("[选择页] 界面已变成 %s ⇒ 选中并确认生效", st)
-                return True
-            log.warning("[选择页] 第 %d 次点卡后仍是 choice（未生效）⇒ 重点图案区", attempt)
-            frame = DU.screenshot()
-        log.error("[选择页] 连续两次点卡都没生效 ⇒ BLOCKED_NO_SELECTION（不谎报成功）")
+        # 第 1 次：点卡 → 确认 → 轮询
+        cx, cy = CH.card_point(frame, idx)
+        log.info("[选择页] 点第 %d 张图案区 (%d,%d)", idx + 1, int(cx), int(cy))
+        DU.click_phys(int(cx), int(cy), settle=1.2)
+        time.sleep(0.5)
+        if not _click_button_text(("确认", "确定")):
+            qx, qy = CH.confirm_point(frame)
+            log.warning("[选择页] 文字定位「确认」失败 → 退回 confirm_point (%d,%d)", int(qx), int(qy))
+            DU.click_phys(int(qx), int(qy), settle=1.5)
+        st = _left_choice(4.0)
+        if st != "choice":
+            log.info("[选择页] 界面已变成 %s ⇒ 选中并确认生效", st)
+            return True
+
+        # 第 2 次：只**再点一次确认**（卡大概率还选中，重点卡会取消选中！）
+        log.warning("[选择页] 确认后仍在 choice ⇒ 再点一次「确认」（不重卡，避免取消选中）")
+        _click_button_text(("确认", "确定"))
+        st = _left_choice(4.0)
+        if st != "choice":
+            log.info("[选择页] 第二次确认生效 ⇒ 界面 %s", st)
+            return True
+
+        # 第 3 次：可能是卡真的没选中 ⇒ 点两次卡（第一下可能是取消，第二下选回）→ 再确认
+        log.warning("[选择页] 两次确认都无效 ⇒ 重新点卡（点两次，防取消）→ 确认")
+        frame = DU.screenshot()
+        cx, cy = CH.card_point(frame, idx)
+        DU.click_phys(int(cx), int(cy), settle=0.8)
+        time.sleep(0.4)
+        DU.click_phys(int(cx), int(cy), settle=0.8)
+        time.sleep(0.4)
+        _click_button_text(("确认", "确定"))
+        st = _left_choice(4.0)
+        if st != "choice":
+            log.info("[选择页] 重点卡后生效 ⇒ 界面 %s", st)
+            return True
+
+        log.error("[选择页] 三条路径都试过仍未离开 choice ⇒ BLOCKED_NO_SELECTION（不谎报成功）")
         return False
 
     if kind == "pick_station":

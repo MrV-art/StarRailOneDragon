@@ -223,3 +223,20 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      # ⑲ 单步调试入口唯一（作者 2026-12-11）：单步只能走 runner.STEP_ENTRY。
+      #    2026-12-10 夜间我直接调 `_advance_stage_loop` 冒充单步，跳过了
+      #    「战斗区优先开怪」的流程判据 ⇒ 在没清怪的区里空转 100+ 秒，
+      #    作者看到「为什么在找门」、我讲「门没检出」，两边不在同一件事上。
+      - id: single-step
+        name: 单步调试入口唯一（只许 runner.STEP_ENTRY）
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/single_step_gate.py
+        language: system
+        pass_filenames: false
+        always_run: true
+      # ㉓ 界面出口闸门（作者 2026-12-11 规约）：每个能停留的界面都必须能退回世界。
+      - id: ui-escape
+        name: 界面出口（每状态有出边 + 可达 world）
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/ui_escape_gate.py
+        language: system
+        pass_filenames: false
+        always_run: true
