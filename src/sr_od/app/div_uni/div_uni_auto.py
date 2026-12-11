@@ -1300,6 +1300,10 @@ BATTLE_WORDS = ('弱点', '回合', '自动战斗', '战斗开始', '终结技',
 
 
 #: B3 开关（2026-12-11 作者裁决）：默认走新判据；设 0 回旧 BATTLE_WORDS 行为
+#: 选站点卡是否走新实现（`ui_flow.pick_station`）。作者 2026-12-11 裁决 B4：默认开。
+#: 设 0 ⇒ 回退旧实现（`_pick_station_legacy`），仅用于对照排查。
+USE_NEW_STATION_PICK = os.environ.get('USE_NEW_STATION_PICK', '1') not in ('0', 'false', 'False', '')
+
 USE_NEW_BATTLE_PREDICATE = os.environ.get('USE_NEW_BATTLE_PREDICATE', '1') not in ('0', 'false', '')
 
 
@@ -7513,64 +7517,49 @@ def pick_curio(budget=25):
 
 
 def pick_station():
-    reset_technique_flag()      # 新区域：允许再放一次秘技
-    """「选择站点卡」：按**实际耗时**挑最省事的区域，再点「确定」。
+    """「选择站点卡」：委托 `ui_flow.pick_station`（**唯一实现**）。
 
-    ★ 2026-11-08 重写。上一版只认标题『选择一张站点卡』✗，实测这一屏的标题是
-      **『选择站点卡』**（少一个"一张"），于是整段选卡逻辑被跳过、只剩「确定」，
-      然后一直提示"找不到确定"卡住 ✗。
-
-    页面结构（实测 sr_station_look.png，物理坐标）：
-      一张网格，格子里是区域类型文字：战斗/事件/异常/财富/商店/冒险/奖励/铸造/精英
-      「区域说明」在右上，「确定」在 **(3254, 1872)**。
-    策略（沿用作者 2026-11-07 定的耗时顺序：零操作的优先）：
-      休整 > 空白 > 商店 > 财富 > 铸造 > 奖励 > 事件 > 冒险 > 战斗 > 精英 > 异常
-    点卡时点**文字上方 80px**（文字在卡下半部，直接点文字容易点到说明区）。
+    ★ 2026-12-11（作者裁决 B4）：优先级表**只留一份** —— `station_policy.STATION_PRIORITY`；
+      固定站点（首领/休整）由 `FIXED_STATIONS` 表示「出现时单选」，不进优先级比较。
+      作者原话：「首领和休整都是固定的 ⇒ 遇到这个区域只会有一张站点卡可选」。
+      本函数原来是一份 85 行的重复实现（自带 PREF 表 + 三套兜底点击），已退到开关后面。
     """
-    log('      · 选站点卡')
+    reset_technique_flag()      # 新区域：允许再放一次秘技（与选卡无关，保留原副作用）
+
+    if USE_NEW_STATION_PICK:
+        try:
+            from sr_od.app.div_uni.m7a_port import ui_flow as _UF
+
+            ok = bool(_UF._act(("pick_station",)))
+            log("      · 选站点卡（委托 ui_flow）→ %s" % ("成功" if ok else "失败"))
+            return ok
+        except Exception as exc:                    # noqa: BLE001
+            log("      · 新选卡异常，回退旧实现: %s: %s" % (type(exc).__name__, exc))
+
+    return _pick_station_legacy()
+
+
+def _pick_station_legacy():
+    """旧实现（开关 USE_NEW_STATION_PICK=0 时使用）。
+
+    ⚠ 这里的 `PREF` 已废弃：优先级以 `m7a_port.station_policy.STATION_PRIORITY` 为准。
+      保留只为回退与对照，**不要再往这张表里加规则**。
+    """
+    reset_technique_flag()
+    log('      · 选站点卡（legacy）')
     items = ocr_items()
     txts = [(t.strip(), int(cx), int(cy)) for t, s, cx, cy in items if s >= 0.55 and t.strip()]
-    has_title = any('站点卡' in t for t, _, _ in txts)
-    if not has_title:
-        log('      · 屏幕上没有『站点卡』标题')
-    # ★★ 2026-11-15 作者定：「**区域选战斗优先，其次精英**」
-    #   （原来按"零操作优先"，战斗排在第 9 位 ⇒ 有战斗卡也去挑休整/商店 ✗）
-    # 作者规则（2026-11-15）：**战斗优先，其次精英**；首领也是战斗类，必须排前面
-    # （原来首领排在最后 ⇒ 有首领卡却去挑「休整」✗）
-    # ★ 2026-11-15 作者第二次修订：**空白放最前面**（空白=无战斗零操作，最省时间），
-    #   其后再按 战斗 > 精英 > 首领 > ... 排
-    # ★ 2026-11-15 作者第三次修订：**商店放到首领后面**
-    # ★ 2026-11-15 作者第四次修订：**事件、奖励依次放在商店后面**
-    # ★ 2026-11-15 作者第五次修订：**财富、铸造依次放在奖励后面**
-    # ★ 2026-11-16 作者第六次修订：**商店放到空白后面**
-    PREF = ('空白', '商店', '战斗', '精英', '首领', '事件', '奖励', '财富', '铸造',
-            '异常', '冒险', '休整')
-    # ★ 2026-11-15：把**本屏实际出现的区域类型**先打出来，日志才可核对
-    _found = []
-    for want in PREF:
+    from sr_od.app.div_uni.m7a_port import station_policy as _SP
+
+    cands = [t for t, _, _ in txts if t in _SP.ALL_STATIONS]
+    want = _SP.best_of(cands)
+    if want is not None:
         for t, cx, cy in txts:
-            if t == want or t.startswith(want):
-                if want not in _found:
-                    _found.append(want)
-    log('      · 本屏候选项: %r   （优先级: 空白>商店>战斗>精英>首领>事件>奖励>其余）' % (_found,))
-    chosen = None
-    for want in PREF:
-        for t, cx, cy in txts:
-            if t == want or t.startswith(want):
-                chosen = (want, cx, cy)
+            if t == want:
+                log('      · 挑「%s」（按 station_policy 优先级）→ 点 (%d,%d)' % (want, cx, max(0, cy - 80)))
+                click_phys(cx, max(0, cy - 80), settle=1.2)
                 break
-        if chosen is not None:
-            break
-    if chosen is not None:
-        want, cx, cy = chosen
-        _rank = PREF.index(want) + 1
-        log('      · 挑「%s」（优先级第 %d 位：空白>商店>战斗>精英>首领>事件>奖励>其余）→ 点 (%d,%d)'
-            % (want, _rank, cx, max(0, cy - 80)))
-        click_phys(cx, max(0, cy - 80), settle=1.2)
     else:
-        # ★ 2026-11-08：**首领局只有一张卡**，且卡片位置不固定，
-        #   原来点死坐标 (880,700) 会落空（实测点完仍停在选卡页）。
-        #   改成：先找「等级」标签（每张卡都有），点它上方 40px。
         lv = None
         for t_, s_, cx_, cy_ in items:
             if s_ >= 0.55 and t_.strip() == '等级':
@@ -7587,14 +7576,7 @@ def pick_station():
         log('      · 没有「确定」文字 → 点实测位置 (3254,1872)')
         click_phys(3254, 1872, settle=1.2, guard_world=True)
     time.sleep(8.0)
-
-
-# ---- 局内状态集合：出现在这些界面说明**已经在副本里**（不该再走进场流程）----
-IN_RUN_STATES = ('pick_mask', 'pick_miracle', 'pick_station', 'pause_panel',
-                 'event_dialog', 'battle', 'in_area')
-
-# 差分宇宙大厅（还没进局）会出现的文字
-LOBBY_HINTS = ('周期演算', '前往参与', '开始游戏', '继续进度', '查看详情', '拟合等级')
+    return True
 
 
 def is_in_run(verbose=True):
