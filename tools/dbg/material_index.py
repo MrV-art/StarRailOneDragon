@@ -1,0 +1,162 @@
+# -*- coding: utf-8 -*-
+"""素材库索引：声明式注册表 + 自动扫描生成 `docs/素材库索引.md`。
+
+作者 2026-12-11：「这就是我们的全流程素材库，工程要不要做个索引，以后不管谁接手
+项目都知道各种路径之类的」
+
+设计原则：
+    · **注册表在代码里**（本文件 MATERIALS），文档由脚本生成 ⇒ 不会跟现实脱节；
+    · 每条登记：用途 / 谁写入 / 格式 / 保留策略 / 怎么用一条命令查；
+    · 未登记的新目录：扫描时列到「未登记」区，提醒补登记（不阻塞，先看得见）。
+
+用法：
+    python tools/dbg/material_index.py            # 控制台表格
+    python tools/dbg/material_index.py --write    # 重新生成 docs/素材库索引.md
+"""
+from __future__ import annotations
+
+import argparse
+import glob
+import os
+import sys
+import time
+
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:  # noqa: BLE001
+        pass
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+AUTO = r"D:\_GAME_miHoYoAutomation\debug_shots"
+
+# (显示名, 路径, 用途, 写入者, 格式, 保留策略, 查询方式)
+MATERIALS = [
+    ("每步动作帧", os.path.join(REPO, "debug", "frames"),
+     "连续跑/单步每执行一个动作前存一帧（按日期分目录）",
+     "`_our_loop()` / `evidence.record()`", "JPEG 4K，命名 `NNNN_HHMMSS.jpg`",
+     "按日期目录保留，可随时清旧", "`debug/frames/<YYYYMMDD>/` 直接看；日志里 `[帧 0001_094930.jpg]` 可对号"),
+    ("全流程逐帧录制", os.path.join(AUTO, "divuni_guided"),
+     "12-06/07 一次人工走通全过程的逐帧录制（3234 帧）+ `screens.jsonl`（每帧 OCR 文本）",
+     "`tools/dbg/record_guided.py`（一次性）", "PNG/JPEG + jsonl（ts/texts/frame）",
+     "**长期保留**（唯一的全流程真值）", "`Select-String screens.jsonl` 按关键词找帧"),
+    ("区域巡视帧", os.path.join(AUTO, "divuni_watch"),
+     "12-07 定点巡视 131 帧（区域/门/战斗）", "`tools/dbg/watch_divuni.py`", "PNG 1920",
+     "保留", "按文件名时间戳"),
+    ("手动单步录制", os.path.join(AUTO, "path_record"),
+     "**作者要求的单步调试**：每次 snap/click/clicktext 都存档 + `path.jsonl`",
+     "`tools/dbg/path_recorder.py`", "4K JPEG + jsonl（含 state/texts）",
+     "**必须转回归**（闸门 `path-record-consumed`）", "`path_record/<会话>/path.jsonl`"),
+    ("按状态归档", os.path.join(AUTO, "state_samples"),
+     "每遇到一个新界面状态，自动存该状态第一张 + `index.jsonl`",
+     "`path_recorder._archive_by_state()`", "JPEG + jsonl（state/texts）",
+     "长期（每种状态一张）", "`state_samples/<state>/`"),
+    ("UI 步骤截图", os.path.join(AUTO, "ui_steps"),
+     "进场/退场每个点击的截图（含中文文件名，注意编码）", "`div_uni_auto.click_text()` 等", "PNG 1920",
+     "可清", "按时间戳"),
+    ("失败取证", os.path.join(AUTO, "fail_capture"),
+     "星铁一条龙失败时自动抓的 6 帧环形缓冲 + 现象", "`tools/sr_fail_capture.py`", "JPEG + jsonl",
+     "保留最近若干次", "`fail_capture/<时间戳>/`"),
+    ("回归素材", os.path.join(REPO, "tests", "data"),
+     "**测试用的真机帧 + OCR 快照 + 语料库**（ocr_corpus.jsonl / cases/*.jsonl）",
+     "人工采集 + `tools/dbg/cases.py harvest`", "JPEG/PNG + .txt/.jsonl",
+     "**长期，禁止随意删**（删了断言就红）", "`tests/data/`；语料 `python tools/dbg/cases.py stats`"),
+    ("门/宝箱模板", os.path.join(REPO, "assets", "m7a", "images", "du_templates"),
+     "门（9 种）、宝箱、面具卡、badge_book 等模板 PNG", "人工裁 + 标定", "PNG（含透明通道的用 RGBA）",
+     "长期", "启动日志打印 `[模板] 加载 N/M`，缺哪张都可见"),
+    ("黄书圆标资产", os.path.join(REPO, "assets", "m7a", "badge_book"),
+     "「未见图鉴」圆形掩码模板（抗卡片底色）", "人工采集 + `tools/dbg/badge_capture.py`",
+     "PNG（RGBA + mask）", "长期", "`tests/test_badge_book.py`"),
+    ("UI 字形图标", os.path.join(REPO, "src", "sr_od", "app", "div_uni", "m7a_port", "ui_icons"),
+     "白字形图标模板（guide / planet_void），**与屏幕同尺度**", "人工从 4K 帧裁 + 二值化",
+     "PNG（0/255 二值）", "长期；改分辨率要重裁", "`tests/test_guide_planet_icon.py`"),
+    ("运行日志", os.path.join(REPO, ".log"),
+     "`log.txt`（旧路径）/ `continuous_*.log`（连续跑）/ `step_*.log`（单步）",
+     "各模块 `log()` / `logging`", "文本，GBK/UTF-8 混", "按天轮转",
+     "`Select-String .log\\continuous_*.log -Pattern 'flow#'` 看每步结论"),
+    ("旧事件录制", os.path.join(REPO, "debug", "sessions"),
+     "11-25 起的 `events.jsonl`（每次决策的收据）", "`evidence/recorder`", "jsonl",
+     "保留", "`python tools/dbg/decision_replay.py` 可回放"),
+    ("标记截图", os.path.join(REPO, "debug", "marks"),
+     "选卡时带标卡的截图（`save_reference` 自动存）", "`choice.save_reference()`", "PNG",
+     "可清", "按标记类型/分辨率命名"),
+]
+
+
+def _scan(path: str):
+    if not os.path.isdir(path):
+        return None
+    files = []
+    for pat in ("**/*.jpg", "**/*.jpeg", "**/*.png", "**/*.jsonl", "**/*.txt", "**/*.log", "**/*.mp4"):
+        files += glob.glob(os.path.join(path, pat), recursive=True)
+    if not files:
+        return (0, 0, "")
+    total = sum(os.path.getsize(f) for f in files)
+    newest = max(os.path.getmtime(f) for f in files)
+    return (len(files), total, time.strftime("%Y-%m-%d %H:%M", time.localtime(newest)))
+
+
+def _human(n: int) -> str:
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024:
+            return f"{n:.0f}{unit}"
+        n /= 1024
+    return f"{n:.1f}TB"
+
+
+def render() -> str:
+    rows = []
+    for name, path, purpose, writer, fmt, keep, how in MATERIALS:
+        st = _scan(path)
+        if st is None:
+            rows.append((name, path, purpose, writer, fmt, keep, how, "（目录不存在）"))
+        else:
+            cnt, size, newest = st
+            rows.append((name, path, purpose, writer, fmt, keep, how,
+                         f"{cnt} 个 / {_human(size)} / 最新 {newest}"))
+    return rows
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="素材库索引（声明式注册表 + 扫描）")
+    ap.add_argument("--write", action="store_true", help="重新生成 docs/素材库索引.md")
+    args = ap.parse_args()
+    rows = render()
+
+    if not args.write:
+        for name, path, purpose, writer, fmt, keep, how, stat in rows:
+            print(f"■ {name}")
+            print(f"   路径  {path}")
+            print(f"   内容  {purpose}")
+            print(f"   写入  {writer}｜格式 {fmt}")
+            print(f"   保留  {keep}")
+            print(f"   查询  {how}")
+            print(f"   现状  {stat}")
+        return 0
+
+    out = ["# 素材库索引", "",
+           "> 本文由 `tools/dbg/material_index.py --write` 生成，**不要手改**。",
+           "> 新增素材目录时，在脚本的 `MATERIALS` 里加一条再重新生成。", "",
+           "| 名称 | 路径 | 内容/用途 | 谁写入 | 格式 | 保留 | 怎么查 | 现状 |",
+           "|---|---|---|---|---|---|---|---|"]
+    for name, path, purpose, writer, fmt, keep, how, stat in rows:
+        out.append(f"| **{name}** | `{path}` | {purpose} | {writer} | {fmt} | {keep} | {how} | {stat} |")
+    out += ["", "## 常见找法", "",
+            "| 想找什么 | 去哪 | 怎么找 |", "|---|---|---|",
+            "| 某一步的动作帧 | `debug/frames/<日期>/` | 日志里 `[帧 NNNN_HHMMSS.jpg]` 直接对号 |",
+            "| 某界面的样例图 | `debug_shots/state_samples/<state>/` | 目录名就是状态名 |",
+            "| 门/F 提示证据 | `debug/frames` + `divuni_guided` | OCR 裁剪 `PROMPT_LABEL_CROP=(0.55,0.51,0.20,0.08)` 扫全库 |",
+            "| 某一屏的 OCR 原文 | `divuni_guided/screens.jsonl` | `Select-String` 关键词 |",
+            "| 回归用的帧 | `tests/data/` | 文件名带日期会话号；`ocr_corpus.jsonl` 是 OCR 语料 |",
+            "| 一次失败的现场 | `debug_shots/fail_capture/<时间戳>/` | 星铁失败取证自动生成 |",
+            "| 每步决策收据 | `.log/continuous_*.log` 或 `debug/sessions/*/events.jsonl` | `flow#N` 一行一条 |",
+            ""]
+    dst = os.path.join(REPO, "docs", "素材库索引.md")
+    with open(dst, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(out))
+    print("已生成", dst, f"（{len(rows)} 条）")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

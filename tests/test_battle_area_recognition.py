@@ -159,7 +159,15 @@ def test_path_record_122850_frame_is_battle_area():
         pytest.skip("缺手动会话帧")
     img = cv2.imread(str(frame))
     assert img is not None
-    assert F.classify("") in ("unknown", "world")  # 占位：保证导入了 F
-    parsed = R._stage_key()
-    assert parsed is None or parsed[3] in ("战斗", "")  # live 帧，不强制
+    # ★ 2026-12-11 修：原来断言的是**实时** `_stage_key()`（依赖当时游戏所在区域），
+    #   游戏跑到 9/13 首领后这条就红了 ⇒ 改为断言**这张帧自带**的 OCR 快照，与实时无关。
+    sidecar = frame.with_suffix(".txt")
+    assert sidecar.is_file(), f"缺 OCR 快照：{sidecar}"
+    txt = sidecar.read_text(encoding="utf-8")
+    parsed = R._parse_stage(R._norm_stage_text(txt))
+    assert parsed is not None, f"这帧的阶段行应可解析：{txt[:80]!r}"
+    assert parsed[0] == "6" and parsed[1] == "13", f"进度应为 6/13：{parsed}"
+    # 这一帧的 OCR 把「斗」掉了（残读 '(6/13)第二位面-战'）⇒ 区域名空是**正确处理**，
+    # 关键是**数字必须保住**（作者 2026-12-10 裁决：进度只看数字）。
+    assert parsed[3] in ("战斗", ""), f"区域名应为「战斗」或残读空串：{parsed}"
     assert img.shape[0] >= 1080

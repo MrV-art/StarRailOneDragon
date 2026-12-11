@@ -9044,9 +9044,15 @@ def _flow_step_once_raw() -> str:
             _engage_area = False
         if _engage_area and not _ev_boxes_ok and _door_state != "open":
             _b = _battle_step()
-            _k_bt = _stage_key()
-            _area_bt = (_k_bt[3] if _k_bt else "") or "?"
-            return f"战斗区（{_area_bt}）⇒ {_b}"
+            # ★ 2026-12-11（连续跑 09:54 实录）：`_battle_step` 可能在内部重新判门，
+            #   发现门已睁眼就返回「交给走门分支」—— 那是**交接说明，不是动作**。
+            #   原来把它直接当结论返回，连续跑会 8 步同一句 ⇒ 判卡住 ⇒ 强制重置。
+            #   现在：这类交接结论**不返回**，当轮继续落到下面的门决策表真正执行。
+            if "交给走门分支" not in _b:
+                _k_bt = _stage_key()
+                _area_bt = (_k_bt[3] if _k_bt else "") or "?"
+                return f"战斗区（{_area_bt}）⇒ {_b}"
+            log.info("战斗区：门已睁眼（内部重判）⇒ 本轮不返回，直接进入走门决策")
     except Exception as _e_bt:                          # noqa: BLE001
         log.warning("战斗分支异常：%s: %s", type(_e_bt).__name__, _e_bt)
 
@@ -9058,6 +9064,23 @@ def _flow_step_once_raw() -> str:
     #   5) 没有门 + 无事件    ⇒ 小步搜索（≤4 步，见文件末尾兜底）
 
     if _door_state == "open" and _door_box:
+        # ★ 2026-12-11（A5，作者裁决）：**F 标签=「随意门」⇒ 一定已到门边，直接按**。
+        #   证据① M7A 参考实现：F 出现时门宽仅 153~262px（本文件 L6447 原注释）；
+        #        而我们实测走到 910px 还在「走一步」⇒ 每区多耗约 40 秒。
+        #   证据② 09:47:54 实机：F 提示='随意门' ⇒ 按 F 成功过区。
+        #   证据③ 全库 OCR 核对（366 帧）：有「随意门」的 6 帧 **全部读对，0 例残字**。
+        #   只认「随意门」（_is_random_door_label）：事件/战利品/结束/退出 都有 F，但标签不同，不会误按。
+        _lab_f = ""
+        try:
+            _lab_f = _prompt_label() or _prompt_label_ours()
+        except Exception as exc:                 # noqa: BLE001
+            log.debug("走门分支读 F 标签失败：%s", exc)
+        if _lab_f and _is_random_door_label(_lab_f):
+            _w_f = int(abs(_door_box[1][0] - _door_box[0][0]))
+            log.info("F 标签『%s』⇒ 已到门边（门宽 %dpx）⇒ 直接按 F", _lab_f, _w_f)
+            if _press_f_series(None, label_hint=_lab_f):
+                return f"F 标签『{_lab_f}』⇒ 已到门边（宽={_w_f}px）⇒ 直接进门"
+            log.warning("按 F 未生效（标签『%s』）⇒ 退回居中/走一步逻辑", _lab_f)
         _dx1, _dy1 = _door_box[0]
         _dx2, _dy2 = _door_box[1]
         _cx_d = int((_dx1 + _dx2) / 2)
