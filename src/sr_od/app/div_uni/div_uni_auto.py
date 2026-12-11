@@ -925,6 +925,31 @@ _TPL_NAMES = ('board.png', 'chest.png', 'mask_card.png', 'door.png', 'door2.png'
               'badge_book.png')          # mat_01_full.png 只在注释里当标定素材，代码不加载
 
 
+
+
+def _badge_column() -> int | None:
+    """找「黄书标（图鉴未收集）」所在列的中心 x（**4K 物理坐标**）；没有返回 None。
+
+    ★ 2026-12-11 收口（作者裁决 B）：原先三处各自 `find_template('badge_book.png')`，
+      而那个 png **一直不存在**（启动日志「缺 1 张」）⇒ 全部返回 None ⇒
+      「书标优先」从未生效，永远退化成选第 1 张。
+      现在统一走 `m7a_port.badges.find_badges()`（圆形模板 + 白字形，7 色验证过）。
+      坐标：badges 内部把帧归一化到 1920 宽，返回的是**归一化坐标**，这里 ×2 换回 4K。
+    """
+    try:
+        from sr_od.app.div_uni.m7a_port import badges as _B
+
+        hits = _B.find_badges(None)
+        if not hits:
+            return None
+        cx, cy, score = hits[0]
+        log('    · 书标命中 (%d,%d) 得分 %.2f' % (cx, cy, score))
+        return int(cx) * 2          # 归一化(1920) → 4K
+    except Exception as exc:                    # noqa: BLE001
+        log('    · 书标检测失败：%s: %s' % (type(exc).__name__, exc))
+        return None
+
+
 def report_templates():
     """启动时把"模板加载 N/M"打进日志：缺模板必须**看得见**，别再静默 continue。"""
     ok = [n for n in _TPL_NAMES if os.path.exists(os.path.join(TPL_DIR, n))]
@@ -1310,16 +1335,30 @@ def wait_battle(timeout=420):
 
 
 def pick_bless_inline():
-    """战斗后顺手领一次祝福（优先带书标的卡，没有就选第 1 张）。"""
-    badge = find_template(os.path.join(TPL_DIR, 'badge_book.png'), threshold=0.65)
-    col_x = badge[0] if badge is not None else 966
-    log('      · 选祝福（x=%d）' % col_x)
+    """战斗后顺手领一次祝福 —— 交给 `ui_flow.pick_choice`（唯一实现）。
+
+    ★ 2026-12-11 收敛（作者裁决）：原先这里是第二套选卡（自己算书标列 + 点固定 x + 点确认），
+      与 `ui_flow._act(("pick_choice",))` 重复。两条路各自漂移：旧路依赖的
+      `du_templates/badge_book.png` 当时并不存在 ⇒ 书标优先一直退化成「选第 1 张」。
+      现在先走 ui_flow，失败才退回旧兜底（点第 1 张 + 点确认）。
+    """
+    from sr_od.app.div_uni.m7a_port import ui_flow as _UF
+
+    try:
+        if _UF._act(("pick_choice",)):
+            return True
+    except Exception as exc:                        # noqa: BLE001
+        log('      · 选祝福走 ui_flow 异常：%s: %s' % (type(exc).__name__, exc))
+
+    _bx = _badge_column()
+    col_x = _bx if _bx is not None else 966
+    log('      · 选祝福（兜底，x=%d）' % col_x)
     click_phys(col_x, 1300, settle=1.3)
     time.sleep(1.6)
     if not click_text('确', tries=5, interval=1.2):
         click_phys(3374, 1912, settle=1.2)
     time.sleep(7.0)
-
+    return True
 
 def frame_rotation(a, b):
     """两帧之间相机转了**多少度**（正 = 画面内容整体左移，即视角右转）。
@@ -7434,13 +7473,10 @@ def pick_curio(budget=25):
             return True
         xs = [964, 1920, 2872]
         cx = 964
-        try:
-            badge = find_template(_os.path.join(TPL_DIR, 'badge_book.png'), threshold=0.60)
-        except Exception:
-            badge = None
-        if badge is not None:
-            cx = min(xs, key=lambda v: abs(v - int(badge[0])))
-            log('    · 图鉴标记在 (%d,%d) → 选最近的卡 x=%d' % (badge[0], badge[1], cx))
+        _bx2 = _badge_column()
+        if _bx2 is not None:
+            cx = min(xs, key=lambda v: abs(v - int(_bx2)))
+            log('    · 图鉴标记 → 选最近的卡 x=%d' % cx)
         else:
             log('    · 三张都没图鉴标记 → 选最左一张（x=%d）' % cx)
         click_phys(cx, 1034, settle=1.2)
@@ -7792,10 +7828,10 @@ def run(max_areas=14, dry=False, skip_entry=False, force_entry=False):
             log('      · 这是「选择祝福」界面')
             # 三张卡横排在 y≈1016（名字），卡面在下面 y≈1300
             #   铁律：优先带**书标**的卡（图鉴没开过）✓；没有就选第 1 张
-            badge = find_template(os.path.join(TPL_DIR, 'badge_book.png'), threshold=0.65)
-            if badge is not None:
-                col_x = badge[0]
-                log('      · 书标在 (%d,%d) → 选那一列' % (col_x, badge[1]))
+            _bx = _badge_column()
+            if _bx is not None:
+                col_x = _bx
+                log('      · 书标 → 选那一列 x=%d' % col_x)
             else:
                 col_x = 966
                 log('      · 没书标 → 选第 1 张')
@@ -7809,10 +7845,10 @@ def run(max_areas=14, dry=False, skip_entry=False, force_entry=False):
             log('      · 这是「选择方程」界面')
             # 铁律 ✓：优先选**带书标**的卡（= 图鉴没开过）✓
             #   实测 sr_in_area.png：三张卡里第 3 张「天命之主」右上角有书标 ✓
-            badge = find_template(os.path.join(TPL_DIR, 'badge_book.png'), threshold=0.65)
-            if badge is not None:
-                log('      · 书标在 (%d,%d) → 选它那一列' % (badge[0], badge[1]))
-                col_x = badge[0]
+            _bx = _badge_column()
+            if _bx is not None:
+                log('      · 书标 → 选它那一列 x=%d' % _bx)
+                col_x = _bx
             else:
                 log('      · 没找到书标，选第 3 张')
                 col_x = 2860
