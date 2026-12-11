@@ -63,6 +63,16 @@ def fake(monkeypatch):
     return R, door
 
 
+@pytest.fixture(autouse=True)
+def _no_gain_probe(monkeypatch):
+    """关掉 A7 的现场增益实测：本文件用手工设定的增益验证收敛。
+
+    否则首次居中会先发一次 500 的探测位移，扰动假 getter 的门框位置。
+    """
+    from sr_od.app.div_uni.m7a_port import runner as _R
+
+    monkeypatch.setattr(_R, "USE_GAIN_PROBE", False, raising=False)
+
 def test_center_converges_for_left_door(fake):
     R, door = fake
     ok = R._rotate_feature_to_center(door.box, max_iters=6)

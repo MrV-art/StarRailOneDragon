@@ -30,6 +30,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import time
 from typing import Optional
@@ -1048,6 +1049,9 @@ PORTAL_TOL = 50
 #: ★ 2026-12-10（作者选 A）：旧值是 154px@4K（= 2% 屏宽×2），实测门偏 110~130px 时
 #:   每轮都判「已居中」⇒ 一次都不转视角，直走 0.5 秒⇒门越来越偏最后出画。
 CENTER_TOL_PX_1080 = 30.0
+
+#: A7：本进程首次居中时是否现场实测转向增益（旧路径 measure_turn_gain 的做法）
+USE_GAIN_PROBE = os.environ.get("USE_GAIN_PROBE", "1") not in ("0", "false", "False")
 #: 区域类型偏好（M7A 默认值 + 首领/休整最高）
 # ★ 2026-12-01（作者定稿顺序）**唯一来源** = `station_policy.STATION_PRIORITY`
 #   空白 > 商店 > 战斗 > 精英 > 奇遇 > 铸造 > 财富 > 奖励 > 事件 > 遭遇
@@ -2875,6 +2879,35 @@ def _rotate_feature_to_center(getter, tol_ratio: float | None = None, max_iters:
     from sr_od.app.div_uni.m7a_port.camera_calib import CameraGain
 
     gain_obj = _camera_gain()
+    # ★ A7（2026-12-11）：**本进程首次**居中时现场实测一次增益，作为 CameraGain 首样本。
+    #   由来：旧路径 measure_turn_gain（2026-11-09 作者问「为什么从门边擦过去」）——
+    #   增益写死/不一致会让"以为对准其实偏着"。新路径原来只有经验值 5.0，靠 EMA 慢慢学，
+    #   12-11 实测首次居中要 3 步（err 1103→402→80）。实测一次后第 1 步就准。
+    #   开关：USE_GAIN_PROBE=0 关闭（回到纯 EMA）。
+    if USE_GAIN_PROBE and getattr(gain_obj, "_probed", False) is False:
+        try:
+            from sr_od.app.div_uni.m7a_port.camera_probe import probe_gain
+
+            def _gx():
+                b = getter()
+                return None if not b else float((b[0][0] + b[1][0]) / 2.0)
+
+            def _mv(c):
+                _mouse_move_rel(int(c))
+
+            _g = probe_gain(_gx, _mv)
+            gain_obj._probed = True          # 每进程只测一次
+            if _g:
+                # probe 返回 px/count；CameraGain 要 counts/px ⇒ 取倒数
+                _counts_per_px = 1.0 / _g
+                gain_obj.record(500 if 500 < 900 else 500, 500.0 / _counts_per_px)
+                log.info("转向增益实测（A7）：%.3f px/count ⇒ %.3f counts/px", _g, _counts_per_px)
+            else:
+                log.info("转向增益实测失败（目标不可见/位移太小）⇒ 沿用当前增益 %.2f",
+                         gain_obj.gain.get(1, 0.0))
+        except Exception as _exc:                # noqa: BLE001
+            log.debug("转向增益实测异常：%s", _exc)
+            gain_obj._probed = True
     frame = _frame_grab()
     if frame is None:
         return False
