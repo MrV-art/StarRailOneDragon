@@ -4894,6 +4894,11 @@ def _probe_enemy_by_z() -> bool:
     return ok
 
 
+#: 战斗判定是否用「界面否决」（作者 2026-12-11 A）。置 0 可回退到只用文字判据。
+#: 注意：detect_state() 内部不调用 _in_battle_now，不存在递归。
+_BATTLE_VETO_BY_UI = True
+
+
 def _in_battle_now() -> bool:
     """**是否正在战斗中**（作者 2026-12-01 要求：单步调试要能一眼看出在不在打）。
 
@@ -4911,8 +4916,29 @@ def _in_battle_now() -> bool:
     #        （选祝福页写着"持续3回合" ⇒ 误判成战斗中）；
     #     ② 只去掉词还不够：祝福卡描述里就写着"回复1点战技点"（实测 rx=0.479 ry=0.580），
     #        照样误判。战斗里的「战技点」固定在**屏幕下沿** HUD，所以限定 ry ≥ 0.75。
-    txt_bottom = "|".join(t for (t, _x, _y) in rows if (_y or 0.0) >= 0.75)
-    res = _BATTLE_JUDGE.decide(txt_bottom)
+    def _texts_in(box) -> str:
+        x1, y1, x2, y2 = box
+        return "|".join(t for (t, x, y) in rows
+                         if x1 <= (x or 0.0) <= x2 and y1 <= (y or 0.0) <= y2)
+
+    # ★ 2026-12-11（A）：**界面否决优先** —— 选卡/暂停/弹窗/选站点在场时，
+    #   屏幕上会残留战斗字样（结算未完成），此时做「战斗中动作」是错的。
+    try:
+        from sr_od.app.div_uni.m7a_port import ui_flow as _F
+        _ui = _F.detect_state() if _BATTLE_VETO_BY_UI else ""
+    except Exception:                                  # noqa: BLE001
+        _ui = ""
+    if _ui in BATTLE_VETO_UI:
+        log.debug("战斗中判定：界面=%s ∈ 否决集合 ⇒ False", _ui)
+        return False
+
+    # ① 右下角锚点（最可靠：实测两帧 ±1px）
+    txt_anchor = _texts_in(BATTLE_HUD_ANCHOR)
+    if ("我方行动中" in txt_anchor) or ("敌方行动中" in txt_anchor):
+        return True
+    # ② 右下技能栏区：战技点（不再用整条底带，排除卡面描述）
+    txt_skill = _texts_in(BATTLE_HUD_SKILL)
+    res = _BATTLE_JUDGE.decide(txt_skill)
     if res.changed:
         log.info("战斗中判定 → %s（判据=%s 否决=%s）", res.value, res.cue, res.veto)
     return res.value
@@ -4920,6 +4946,17 @@ def _in_battle_now() -> bool:
 
 #: 战斗判据表（作者 2026-12-01 定「战技点」，2026-12-10 补「行动中」）。
 #: **加判据 = 加一行**；`veto` 是否决表（这些界面在场 ⇒ 一定不在战斗）。
+#: 战斗 HUD 的**右下角锚点区**（归一化 xyxy）。实测两帧「我方行动中」都在 (0.925,0.92)±1px：
+#:   终结技帧 x=1776 y=997；divuni_guided/041129 x=1777 y=995。
+#: 用小块而非整条底带 —— 卡面描述里的「战技点/回合」实测在 y≈0.55（屏幕中部）。
+BATTLE_HUD_ANCHOR = (0.85, 0.85, 1.0, 1.0)
+
+#: 「战技点」允许的右下区域（技能栏附近，比锚点稍宽）。
+BATTLE_HUD_SKILL = (0.55, 0.75, 1.0, 1.0)
+
+#: 这些界面在场时**一律不算战斗中**（选卡/暂停/弹窗/选站点）—— 用既有 detect_state 定。
+BATTLE_VETO_UI = ("choice", "pause", "popup_close", "station")
+
 BATTLE_CUES = CueSet(
     "battle",
     positive=(
