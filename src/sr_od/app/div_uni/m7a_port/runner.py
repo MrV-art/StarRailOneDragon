@@ -2909,9 +2909,9 @@ def _rotate_feature_to_center(getter, tol_ratio: float | None = None, max_iters:
             log.debug("转向增益实测异常：%s", _exc)
             gain_obj._probed = True
     frame = _frame_grab()
-    if frame is None:
-        return False
-    width = frame.shape[1]
+    # ★ 2026-12-12：抓不到帧时**不再直接失败** —— width 只用于换算死区与单步上限，
+    #   回落到参考宽度即可（实测：游戏窗口不在时，离线测试与部分恢复流程会走这里）。
+    width = frame.shape[1] if frame is not None else REF_W
     center = width / 2.0
     # 死区：默认按 1920 基准的 CENTER_TOL_PX_1080 换算（@4K=60px）；调用方可用 tol_ratio 显式覆盖
     tol = max(24.0, (tol_ratio * width * 2.0) if tol_ratio is not None
@@ -5006,6 +5006,24 @@ BATTLE_CUES = CueSet(
 _BATTLE_JUDGE = StateJudge(BATTLE_CUES, hold_frames=2, hold_seconds=1.0)
 
 
+def _log_battle_toggles(tag: str = "") -> str:
+    """记一行战斗右上角开关状态（**只读，不点按钮**）。
+
+    作者 2026-12-12：自动战斗/倍速默认记住开关；但**主线剧情战斗**会强制
+    「手动 + 一倍速」，打完不恢复 ⇒ 之后需要手动点开。
+    本期只确认「黄色=开」；不是黄就记 unknown，**绝不盲点**（右上角旁边是敌方名牌）。
+    """
+    try:
+        from sr_od.app.div_uni.m7a_port import battle_ui as _bui
+
+        txt = _bui.describe()
+        log.info("战斗开关%s：%s", ("（" + tag + "）") if tag else "", txt)
+        return txt
+    except Exception as exc:                    # noqa: BLE001
+        log.debug("战斗开关识别失败：%s", exc)
+        return ""
+
+
 def _battle_now_from_texts(bottom_text: str) -> bool:
     """底部 HUD 文字 → 是否在战斗中（**单帧语义**，不做时序滞回；测试用）。
 
@@ -5127,6 +5145,7 @@ def _battle_step(max_walk: float = 3.0) -> str:
     time.sleep(0.6)
     k = _stage_key()
     if key0 is not None and (k is None or k != key0):
+        _log_battle_toggles("进战")
         return f"开怪成功：阶段行变化（{key0!r} → {_stage_text()!r}）"
     # 没进战 ⇒ 朝目标再走一小步，下一轮继续
     auto.press_key_down("w")
@@ -5245,6 +5264,7 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
                 #   正确语义：**之前必须看得到阶段行**，之后『消失』或『内容变了』才算进战。
                 if key0 is not None and (k is None or k != key0):
                     log.info("开怪成功：阶段行变化（%r → %r）", key0, _stage_text())
+                    _log_battle_toggles("进战")
                     return True
                 # 没进战 ⇒ 朝目标再走**一小步**（0.4s≈1米）后重试，
                 # 而不是像以前那样先盲冲 1.5 秒（会冲过头到怪侧面/背后）。

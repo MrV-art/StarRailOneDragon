@@ -1,0 +1,209 @@
+{
+  "pairs": [
+    {
+      "capture": "ev_0001",
+      "official": "PicRogueEvent_39",
+      "score": 0.437
+    },
+    {
+      "capture": "ev_0002",
+      "official": "PicRogueEvent_Pixel",
+      "score": 0.532
+    },
+    {
+      "capture": "ev_0003",
+      "official": "PicRogueEvent_22",
+      "score": 0.392
+    },
+    {
+      "capture": "ev_0004",
+      "official": "PicRogueEvent_15",
+      "score": 0.467
+    },
+    {
+      "capture": "ev_0005",
+      "official": "PicRogueEvent_39",
+      "score": 0.614
+    },
+    {
+      "capture": "ev_0006",
+      "official": "PicRogueEvent_39",
+      "score": 0.567
+    },
+    {
+      "capture": "ev_0007",
+      "official": "PicRogueEvent_Trade",
+      "score": 0.506
+    },
+    {
+      "capture": "ev_0008",
+      "official": "PicRogueEvent_Trade",
+      "score": 0.581
+    },
+    {
+      "capture": "ev_0009",
+      "official": "PicRogueEvent_15",
+      "score": 0.37
+    },
+    {
+      "capture": "ev_0010",
+      "official": "PicRogueEvent_Pixel",
+      "score": 0.504
+    },
+    {
+      "capture": "ev_0011",
+      "official": "PicRogueEvent_Trade",
+      "score": 0.492
+    },
+    {
+      "capture": "ev_0012",
+      "official": "PicRogueEvent_39",
+      "score": 0.572
+    },
+    {
+      "capture": "ev_0013",
+      "official": "PicRogueEvent_Pixel",
+      "score": 0.507
+    },
+    {
+      "capture": "ev_0014",
+      "official": "PicRogueEvent_Pixel",
+      "score": 0.467
+    },
+    {
+      "capture": "ev_0015",
+      "official": "PicRogueEvent_30",
+      "score": 0.499
+    },
+    {
+      "capture": "ev_0016",
+      "official": "PicRogueEvent_31",
+      "score": 0.373
+    },
+    {
+      "capture": "ev_0017",
+      "official": "PicRogueEvent_Pixel",
+      "score": 0.478
+    },
+    {
+      "capture": "ev_0018",
+      "official": "PicRogueEvent_39",
+      "score": 0.557
+    },
+    {
+      "capture": "ev_0019",
+      "official": "PicRogueEvent_22",
+      "score": 0.438
+    },
+    {
+      "capture": "ev_0020",
+      "official": "PicRogueEvent_Pixel",
+      "score": 0.521
+    },
+    {
+      "capture": "ev_0021",
+      "official": "PicRogueEvent_37",
+      "score": 0.478
+    },
+    {
+      "capture": "ev_0022",
+      "official": "PicRogueEvent_37",
+      "score": 0.563
+    },
+    {
+      "capture": "ev_0023",
+      "official": "PicRogueEvent_Pixel",
+      "score": 0.548
+    },
+    {
+      "capture": "ev_0024",
+      "official": "PicRogueEvent_37",
+      "score": 0.469
+    },
+    {
+      "capture": "ev_0025",
+      "official": "PicRogueEvent_15",
+      "score": 0.533
+    },
+    {
+      "capture": "ev_0026",
+      "official": "PicRogueEvent_39",
+      "score": 0.554
+    },
+    {
+      "capture": "ev_0027",
+      "official": "PicRogueEvent_Pixel",
+      "score": 0.435
+    },
+    {
+      "capture": "ev_0028",
+      "official": "PicRogueEvent_39",
+      "score": 0.474
+    },
+    {
+      "capture": "ev_0029",
+      "official": "PicRogueEvent_39",
+      "score": 0.544
+    },
+    {
+      "capture": "ev_0030",
+      "official": "PicRogueEvent_37",
+      "score": 0.465
+    },
+    {
+      "capture": "ev_0031",
+      "official": "PicRogueEvent_Pixel",
+      "score": 0.42
+    },
+    {
+      "capture": "ev_0032",
+      "official": "PicRogueEvent_39",
+      "score": 0.528
+    },
+    {
+      "capture": "ev_0033",
+      "official": "PicRogueEvent_Pixel",
+      "score": 0.503
+    },
+    {
+      "capture": "ev_0034",
+      "official": "PicRogueEvent_15",
+      "score": 0.452
+    },
+    {
+      "capture": "ev_0035",
+      "official": "PicRogueEvent_Pixel",
+      "score": 0.444
+    },
+    {
+      "capture": "ev_0036",
+      "official": "PicRogueEvent_39",
+      "score": 0.608
+    },
+    {
+      "capture": "ev_0037",
+      "official": "PicRogueEvent_Trade",
+      "score": 0.582
+    },
+    {
+      "capture": "ev_0038",
+      "official": "PicRogueEvent_39",
+      "score": 0.501
+    },
+    {
+      "capture": "ev_0039",
+      "official": "PicRogueEvent_Pixel",
+      "score": 0.469
+    },
+    {
+      "capture": "ev_0040",
+      "official": "PicRogueEvent_37",
+      "score": 0.417
+    },
+    {
+      "capture": "ev_0041",
+      "official": "PicRogueEvent_15",
+      "score": 0.481
+    }
+  ]
+}
