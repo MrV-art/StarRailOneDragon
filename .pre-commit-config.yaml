@@ -250,6 +250,15 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      # ㉗ 单步可重入闸门（作者 2026-12-13 要求）：决策用的跨轮状态必须落盘。
+      #    一天内三次同类事故：搜索计数 / 居中振荡状态 / 盲走计数，单步都归零。
+      #    上线即抓到第 4 例 `_ENGAGE_TRIED_AREAS`（每区只开怪一次的记忆）。
+      - id: single-step-state
+        name: 单步可重入（决策状态必须落盘）
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/single_step_state_gate.py
+        language: system
+        pass_filenames: false
+        always_run: true
       # ㉖ 禁止裸 OCR 点击（作者 2026-12-13：「不允许单纯的 OCR，要加区域范围、可分辨标志、相对位置」）。
       #    机制=棘轮：tools/dev/bare_ocr_baseline.json 记存量（92 处），只许减不许增；
       #    确需在旧风格里加一处，必须 `--update` 抬基线并把 diff 一起提交（评审一眼可见）。

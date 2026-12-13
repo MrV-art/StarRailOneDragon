@@ -2092,7 +2092,25 @@ def _note_door_try(sig) -> None:
 #: 调用方/日志/回放都按它检索，避免再把"按了没反应"和"根本没按"混为一谈。
 PRESS_F_NO_EFFECT = "BLOCKED_F_NO_EFFECT"
 
-F_PRESS_WHITELIST = ("随意门", "事件", "战利品", "结束", "退出")
+F_PRESS_WHITELIST = (
+    "随意门", "事件", "战利品",
+    # ★ 2026-12-13（作者裁决）：白天实测财富区的宝箱 F 提示写的是「贵重战利品」，
+    #   而 M7A 用「战利品 / 混沌药箱」两个词判（divergent_universe.py L663/718/791/804）。
+    #   白名单是**包含匹配**，所以「贵重战利品」原本不会被「战利品」命中？——会命中，
+    #   但为可读性把实测字样与 M7A 的「混沌药箱」都显式列出。
+    "贵重战利品", "混沌药箱",
+    "结束", "退出",
+)
+
+#: ★ 2026-12-13（作者裁决）：门闭眼 + 无事件时**先盲走找 F 提示**（模仿战斗区打法）。
+#:   依据 M7A `process_battle_stage_finish`：不识别宝箱本体，靠「先走 + 查 F(战利品/混沌药箱)」。
+#:   同一区域盲走满这么多步仍无提示 ⇒ 交回 `_search_two_rounds()`（扫圈→重置→BLOCKED）。
+_BLIND_WALK_MAX = 6                 #: 普通区盲走预算（步）
+#: ★ 2026-12-13（作者口述）：**财富区宝箱多、位置不定** ⇒ 盲走久一点再交搜索。
+_BLIND_WALK_MAX_WEALTH = 12
+
+#: 盲走计数（键=区域键）
+_BLIND_WALK_COUNT: dict = {}
 
 #: ⚠️ 盲走 20 秒的"找门兜底"开关（作者 2026-11-29 12:0x：「干脆直接把兜底去掉」）。
 #: False = 战斗/首领区开怪失败后**不再盲走找门**，直接上报，由上层决定归位重试。
@@ -2384,6 +2402,78 @@ def _save_probe_budget(counts: dict[str, int]) -> None:
         log.debug("保存搜索计数失败：%s: %s", type(exc).__name__, exc)
 
 
+def _load_engage_tried() -> set[str]:
+    """读「本区已尝试开怪」集合（落盘；闸门 ㉗ 抓到的第 4 例）。
+
+    ★ 单步每步新进程：内存 `_ENGAGE_TRIED_AREAS` 会归零 ⇒ 同一区反复开怪。
+    """
+    import json
+    try:
+        p = _runtime_state_path()
+        if not p.is_file():
+            return set()
+        data = json.loads(p.read_text(encoding="utf-8", errors="replace") or "{}")
+        return {str(x) for x in (data.get("engage_tried_areas") or [])}
+    except Exception as exc:                           # noqa: BLE001
+        log.debug("读取开怪尝试集合失败：%s: %s", type(exc).__name__, exc)
+        return set()
+
+
+def _save_engage_tried(areas: set[str]) -> None:
+    """写回「本区已尝试开怪」集合。"""
+    import json
+    try:
+        p = _runtime_state_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        old = {}
+        if p.is_file():
+            try:
+                old = json.loads(p.read_text(encoding="utf-8", errors="replace") or "{}")
+            except Exception:                          # noqa: BLE001
+                old = {}
+        old["engage_tried_areas"] = sorted(areas)
+        p.write_text(json.dumps(old, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception as exc:                           # noqa: BLE001
+        log.debug("保存开怪尝试集合失败：%s: %s", type(exc).__name__, exc)
+
+
+def _load_blind_walk() -> dict[str, int]:
+    """读「盲走找 F」计数（落盘，单步跨进程有效）。
+
+    ★ 2026-12-13 第三次同类问题：`_SEARCH_COUNT`、居中过冲、`_BLIND_WALK_COUNT` 都吃过
+      「单步每步新进程 ⇒ 内存计数归零」的亏（实测 20:38 与 20:41 都报「盲走第 1/12 步」）。
+    """
+    import json
+    try:
+        p = _runtime_state_path()
+        if not p.is_file():
+            return {}
+        data = json.loads(p.read_text(encoding="utf-8", errors="replace") or "{}")
+        raw_d = data.get("blind_walk_counts") or {}
+        return {str(k): int(v) for k, v in raw_d.items()}
+    except Exception as exc:                           # noqa: BLE001
+        log.debug("读取盲走计数失败：%s: %s", type(exc).__name__, exc)
+        return {}
+
+
+def _save_blind_walk(counts: dict[str, int]) -> None:
+    """写回「盲走找 F」计数（与无敌人/搜索计数共用 runtime_state.json）。"""
+    import json
+    try:
+        p = _runtime_state_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        old = {}
+        if p.is_file():
+            try:
+                old = json.loads(p.read_text(encoding="utf-8", errors="replace") or "{}")
+            except Exception:                          # noqa: BLE001
+                old = {}
+        old["blind_walk_counts"] = {str(k): int(v) for k, v in counts.items()}
+        p.write_text(json.dumps(old, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception as exc:                           # noqa: BLE001
+        log.debug("保存盲走计数失败：%s: %s", type(exc).__name__, exc)
+
+
 def _save_no_target_areas(areas: set[str]) -> None:
     """把集合写回 disk（失败只记日志，不影响主流程）。"""
     import json
@@ -2496,7 +2586,7 @@ def _order_guard_blocks_walk() -> bool:
         return False
     if not _area_needs_engage_first():
         return False
-    if key in _ENGAGE_TRIED_AREAS:
+    if key in (_ENGAGE_TRIED_AREAS | _load_engage_tried()):
         return False
     log.error("顺序违规：区域 %r 还没尝试开怪就想走门 ⇒ 拒绝（作者规则：所有怪必打）",
               key)
@@ -5221,6 +5311,8 @@ def _battle_step(max_walk: float = 3.0) -> str:
     if _door_now == "open":
         return "门已睁眼（本区已清完）⇒ 不走位找怪，交给走门分支"
     _ENGAGE_TRIED_AREAS.add(_area_key_now)
+    _ENGAGE_TRIED_AREAS |= _load_engage_tried()
+    _save_engage_tried(_ENGAGE_TRIED_AREAS)
 
     key0 = _stage_key()
     saw = False
@@ -5306,6 +5398,8 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
     # 顺序守卫用：进入开怪即视为"本区域已尝试开怪"
     try:
         _ENGAGE_TRIED_AREAS.add(_current_area_key())
+        _ENGAGE_TRIED_AREAS |= _load_engage_tried()
+        _save_engage_tried(_ENGAGE_TRIED_AREAS)
     except Exception:                        # noqa: BLE001
         pass
     """照 M7A 开怪：直走找「Z」→ 再贴近 1.5 秒 → 左键平 A 两下。
@@ -9401,13 +9495,85 @@ def _flow_step_once_raw(dry: bool = False) -> str:
                 f"⇒ 自适应转向 dx={_dx_d:+.4f}（走向门）"
                 + (f"｜{_lab_note}" if _lab_note else ""))
 
-    if _door_state == "closed" and not _has_event_now:
-        # ★ 2026-12-01（作者裁定 A）：**不新增重置实现**。
-        #   既有 `_search_two_rounds()` / `_exit_door_strict()` 已是
-        #   「扫 2 圈 ⇒ 找不到就重置 1 次 ⇒ 仍无 ⇒ BLOCKED」的唯一实现（runner.py:4038-4048）。
-        #   单步调试下这里只**报告状态并交棒**，由正式流程去跑那条既有实现。
-        return ("**闭眼门 + 无事件** ⇒ 该做的做完了但门没开（异常态）；"
-                "交给既有 `_search_two_rounds()`（扫 2 圈→重置 1 次→仍无则 BLOCKED）；本轮不动作")
+    # ★ 2026-12-13（作者裁决 A）：`unknown`（被角色/角度遮住，rule=occluded）**也走盲走分支**。
+    #   实测 20:27 财富区：门态 unknown ⇒ 落到"小步搜索"（只转向不前进）⇒ 宝箱永远碰不到。
+    #   宝箱不需要精确门态：F 提示出现就按（M7A 同样糊：它连门态都不判，直接走+查 F）。
+    if _door_state in ("closed", "unknown") and not _has_event_now:
+        # ★★ 2026-12-13（作者裁决）：**先盲走找 F 提示**，别一上来就判异常态。
+        #   实测 20:15 财富区(11/13)：门闭眼、无事件框 ⇒ 旧逻辑本轮不动手、直接交
+        #   `_search_two_rounds()`；可宝箱就在前面，只是 `_enumerate_events()` 只认
+        #   浮空标题牌 ⇒ 看不见宝箱 ⇒ 白扫两圈。
+        #   M7A（process_battle_stage_finish L786-883）也不认宝箱本体：先走 + 查 F。
+        _lab_bw = ""
+        try:
+            _lab_bw = _prompt_label() or _prompt_label_ours() or ""
+        except Exception as exc:                 # noqa: BLE001
+            log.debug("盲走分支读 F 标签失败：%s", exc)
+        if _lab_bw and _should_press_f(_lab_bw):
+            if _press_f_series(None, label_hint=_lab_bw):
+                return f"**门态={_door_state} + 无事件** 但 F 提示={_lab_bw!r}（白名单内）⇒ 按 F 成功"
+            log.warning("盲走分支按 F 未生效（标签=%r）⇒ 本步改走一步", _lab_bw)
+        # ★★ 2026-12-13（作者口述）：**读到了 F 提示但不在白名单** ⇒ 不是我们要的东西
+        #   （可能是售货机/造物台/装饰），保持视角**向右平移**一段绕开，然后去找门。
+        if _lab_bw and not _should_press_f(_lab_bw):
+            _moved = False
+            try:
+                _moved = _strafe_checked("d", 0.8)
+            except Exception as exc:          # noqa: BLE001
+                log.debug("盲走分支右移失败：%s", exc)
+            return (f"**门态={_door_state} + 无事件**，F 提示={_lab_bw!r}（白名单外）"
+                    f" ⇒ 保持视角向右平移 0.8s（移动={_moved}）后交给找门")
+        _key_bw = _current_area_key() or ""
+        # ★ 落盘读（单步跨进程有效；内存字典只当缓存，与磁盘合并取大值）
+        _disk_bw = _load_blind_walk()
+        _n_bw = max(int(_BLIND_WALK_COUNT.get(_key_bw, 0)), int(_disk_bw.get(_key_bw, 0)))
+        try:
+            # 复用 `_stage_key()`（唯一阶段行解析）：它第 4 段就是区域类型
+            _sk_bw = _stage_key()
+            _kind_bw = (_sk_bw[3] if _sk_bw else "") or ""
+        except Exception:                      # noqa: BLE001
+            _kind_bw = ""
+        _budget_bw = _BLIND_WALK_MAX_WEALTH if "财富" in _kind_bw else _BLIND_WALK_MAX
+        if _key_bw and _n_bw < _budget_bw:
+            _BLIND_WALK_COUNT[_key_bw] = _n_bw + 1
+            _disk_bw[_key_bw] = _n_bw + 1
+            _save_blind_walk(_disk_bw)
+            _send_key_raw("w", up=False)
+            time.sleep(0.5)
+            _send_key_raw("w", up=True)
+            # ★★ 2026-12-13（作者口述设计）：走完之后**用同一帧顺手再查一次**：
+            #   ① F 提示（宝箱就在跟前时省一轮）；② **门是否已进入视野且睁眼**。
+            #   查门**不额外操作、不转视角** —— 只是看当前画面，所以不影响盲走节奏。
+            #   作者原话：「过程中也可以一直调用不额外操作、不转视角的找门（等门被动出现
+            #   在视野里），如果找到睁眼的门就去门，找不到就继续正常走盲走流程。」
+            _lab2 = ""
+            try:
+                _lab2 = _prompt_label() or _prompt_label_ours() or ""
+            except Exception as exc:             # noqa: BLE001
+                log.debug("盲走后读 F 标签失败：%s", exc)
+            if _lab2 and _should_press_f(_lab2):
+                if _press_f_series(None, label_hint=_lab2):
+                    _BLIND_WALK_COUNT[_key_bw] = 0
+                    _disk_bw[_key_bw] = 0
+                    _save_blind_walk(_disk_bw)
+                    return (f"**门态={_door_state} + 无事件** ⇒ 盲走第 {_n_bw + 1}/{_budget_bw} 步后"
+                            f" F 提示={_lab2!r}（白名单内）⇒ 立刻按 F 成功")
+            _open2, _box2 = None, None
+            try:
+                _open2, _box2 = _door_lock_state()
+            except Exception as exc:             # noqa: BLE001
+                log.debug("盲走后查门失败：%s", exc)
+            if _open2:
+                _BLIND_WALK_COUNT[_key_bw] = 0
+                _disk_bw[_key_bw] = 0
+                _save_blind_walk(_disk_bw)
+                _w2 = _door_width({"box": _box2}) if _box2 else 0
+                return (f"**门已进入视野且睁眼**（宽={_w2}px）⇒ 下一步走门"
+                        f"（盲走第 {_n_bw + 1}/{_budget_bw} 步后被动发现，未额外转向）")
+            return (f"**门态={_door_state} + 无事件** ⇒ 盲走第 {_n_bw + 1}/{_budget_bw} 步"
+                    f"（顺手查门=未出现｜F 标签={_lab_bw!r}")
+        return (f"**门态={_door_state} + 无事件** ⇒ 盲走 {_n_bw} 步仍无 F 提示（异常态）；"
+                "交给既有 `_search_two_rounds()`（扫 2 圈→重置 1 次→仍无则 BLOCKED）")
 
     # ★ 2026-12-01（作者裁定 A）：**战斗/首领/商店/休整区不会有事件**。
     #   实测：战斗区里冒出一个均值(34,34,34)的暗框被当事件，err=-1501px 把镜头猛拽过去。
