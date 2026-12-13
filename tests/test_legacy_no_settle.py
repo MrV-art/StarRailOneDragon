@@ -74,6 +74,23 @@ def test_end_and_settle_never_clicked_in_enter():
 
 
 def test_existing_guard_still_present():
-    """2026-12-10 既有护栏（遇到结束并结算就拒绝）不许被删。"""
+    """2026-12-10 既有护栏的**意图**（永不点结算）不许被删 —— 但语义已按 12-13 A 裁决放宽。"""
     text = _src()
-    assert "拒绝点击（可能存档过期" in text or "屏幕出现「结束并结算」→ 拒绝点击" in text
+    assert "任何自动路径都不许点「结束并结算」" in text, "12-10 的护栏注释被删了"
+    assert "绝不点结算" in text or "不点它" in text, "缺少「不点结算」的明确说明"
+
+def test_settle_presence_is_not_fatal():
+    """「结束并结算」出现在屏幕上**不许直接失败**（暂停面板正常带这两个字）。
+
+    2026-12-13 15:51 事故：点「继续进度 → 确认」后回到局内暂停面板，
+    面板文本是「…|暂离|结束并结算|…」⇒ 旧写法 return False ⇒ 进场 rc=4 失败。
+    正确语义：永不点击，但有「暂离」就走暂离。
+    """
+    text = _src()
+    blk = _block(text, r"if '结束并结算' in joined:", lines=10)
+    assert blk, "找不到「结束并结算」分支"
+    assert "暂离" in blk, "该分支必须识别暂停面板（有暂离）并走暂离"
+    # 该分支里不许再出现「一刀切返回失败」（12-13 之前就是它把正常进局判死）
+    assert "return False" not in blk, "该分支仍在 return False ⇒ 暂停面板会被判成危险"
+    assert "结束并结算')" not in blk.replace("if '结束并结算' in joined:", ""), \
+        "该分支里出现了点击「结束并结算」的调用"
