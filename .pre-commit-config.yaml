@@ -240,3 +240,13 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      # ㉔ 跨模块名字闸门（作者 2026-12-13 要求）：旧路径写新路径的名字必须真实存在。
+      #    2026-12-13 我在 div_uni_auto 写了 `door_state()` —— 那是新路径 `_door_state` 的
+      #    近名，旧路径里其实叫 `door_eyes_open()`；这类错误只在改动文件上跑 ruff 才可能发现。
+      #    本闸门全量把「跨模块引用的名字」对一遍（always_run，不依赖改动列表）。
+      - id: cross-names
+        name: 跨模块名字（旧路径 ↔ 新路径）
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/cross_module_names_gate.py
+        language: system
+        pass_filenames: false
+        always_run: true
