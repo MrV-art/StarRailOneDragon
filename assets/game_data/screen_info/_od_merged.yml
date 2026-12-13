@@ -3429,10 +3429,10 @@
   - area_name: 无名勋礼-点击空白处关闭
     id_mark: false
     pc_rect:
-    - 864
-    - 929
-    - 1063
-    - 962
+    - 845
+    - 755
+    - 1080
+    - 975
     text: 点击空白处关闭
     lcs_percent: 0.5
     template_sub_dir: ''
