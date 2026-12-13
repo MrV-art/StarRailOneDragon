@@ -884,7 +884,11 @@ STATE_RULES = [
     # ★ 2026-11-09：**奇物大转盘**（开门/事件后弹出的抽奖机）——
     #   实测脚本不认识它，会一直停在这个界面 ✗
     ('roulette',       ['奇物大转盘', '开始抽奖', '剩余次数']),
-    ('in_area',        ['差分宇宙', '位面']),
+    # ★★ 2026-12-13（作者裁决 A）：in_area **不许用关键词判** ——
+    #   先试 `['差分宇宙','位面']`：模式选择页有「差分宇宙」标题 + 「位面饰品提取」按钮 ⇒ 误判；
+    #   再试 `['状态效果']`：**大世界右上角也有「状态效果」** ⇒ 仍然误判（两处都被现场抓到）。
+    #   ⇒ 从关键词表里**删除**，改在 detect_state() 末尾用 `is_world()`（ui_flow.IN_RUN_RE 真进度行）判；
+    #     大世界用 ui_flow.WORLD_KEYS 判。
     ('main_menu',      ['开始游戏', '乐园漫记']),
     ('mode_select',    ['常规演算', '周期演算']),
 ]
@@ -904,6 +908,21 @@ def detect_state(verbose=True):
             if verbose:
                 log('      当前界面: %s  (识别到 %d 段文字)' % (name, len(texts)))
             return name, texts
+    # ③ 关键词都不中时的**严格兜底**（2026-12-13 作者裁决 A）：
+    #   局内只认「真进度行」（ui_flow.IN_RUN_RE），世界只认 ui_flow.WORLD_KEYS。
+    try:
+        from sr_od.app.div_uni.m7a_port import ui_flow as _UF
+    except Exception:                              # noqa: BLE001
+        _UF = None
+    if _UF is not None:
+        if any(k in joined for k in _UF.WORLD_KEYS):
+            if verbose:
+                log('      当前界面: world  (世界特征命中，非局内)')
+            return 'world', texts
+        if is_world():
+            if verbose:
+                log('      当前界面: in_area  (真进度行命中)')
+            return 'in_area', texts
     if verbose:
         log('      当前界面: ???  识别到: %s' % (texts[:12],))
     return None, texts
@@ -1099,10 +1118,24 @@ def find_prompts():
 
 
 def is_world(items=None):
-    """在区域里（不是全屏界面）：左上角有位面计数，或右上「状态效果」。"""
+    """在区域里（不是全屏界面）：有**真实进度行**，或右上「状态效果」。
+
+    ★★ 2026-12-13（作者裁决 A）：判据从「含『位面』二字」收紧为「含真实进度行」。
+       事故：模式选择页左下角有按钮「**位面**饰品提取」（实测 OCR conf 0.99），
+       旧判据因此把模式选择页判成 in_area ⇒ 跳过「模式选择」分支 ⇒ 乱点「继续进度」
+       ⇒ 弹「非本周进度」⇒ 确认→暂停面板→暂离→大世界→按 F 重进⇒ 又误判 ⇒ 死循环。
+       现在复用新路径的**唯一正则** `ui_flow.IN_RUN_RE`（`(n/m)` 或 `位面-`），不另写一份。
+    """
     items = items if items is not None else ocr_items()
     txt = '|'.join(_texts(items))
-    return ('位面' in txt) or ('状态效果' in txt)
+    try:
+        from sr_od.app.div_uni.m7a_port import ui_flow as _UF
+
+        if _UF.IN_RUN_RE.search(txt):
+            return True
+    except Exception:                          # noqa: BLE001
+        pass
+    return '状态效果' in txt
 
 
 def roulette_topleft():
@@ -1391,7 +1424,9 @@ def wait_battle(timeout=420):
         if ('选择祝福' in txt) or ('战胜' in txt) or ('点击空白处' in txt):
             log('      · 战斗结束（%.0f 秒）' % (time.time() - t0))
             return True
-        if not in_battle(items) and ('位面' in txt or '状态效果' in txt):
+        # ★ 2026-12-13：这里同样改用 `is_world()`（内部走 ui_flow.IN_RUN_RE 唯一正则），
+        #   避免「位面饰品提取」这类按钮让「已回到区域」误判成立。
+        if not in_battle(items) and is_world(items):
             log('      · 已回到区域（%.0f 秒）' % (time.time() - t0))
             return True
         time.sleep(3)

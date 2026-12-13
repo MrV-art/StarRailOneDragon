@@ -62,6 +62,17 @@ LOBBY_KEYS = ("开始游戏", "拟合等级", "乐园漫记", "黑塔的商店",
 #: 进场表：``(状态, 判据文字, 动作, 下一状态)``
 #: 动作写法见 ``_act()``：``("esc",)`` / ``("text", "TEXTS键")`` /
 #: ``("icon_text", 图标名, "TEXTS键")`` / ``("icon_xy", 图标名, (标准x, 标准y))``
+def _in_run_line_like(texts) -> bool:
+    """真·局内进度行：`(9/13)第二位面-首领` 这种形态才算（排除「位面饰品提取」）。"""
+    import re
+
+    pat = re.compile(r"[（(]?\d+\s*/\s*\d+[）)]?\s*第.{0,2}位面")
+    for t in texts or ():
+        if pat.search(str(t)):
+            return True
+    return False
+
+
 STEPS: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
     ("world",      WORLD_KEYS,                      ("esc",),                                "menu"),
     # ★ 2026-12-10：菜单里「指南」改成**文字优先**。字形模板在菜单里不可靠
@@ -86,7 +97,7 @@ EXIT: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
     ("station",    ("选择一张站点卡",),               ("pick_station",),                       "popup_close"),
     # 升级提示是**可选**的：没出现时下一轮直接判成 in_run，不会卡住
     ("popup_close", ("点击空白处关闭",),              ("click_blank",),                        "in_run"),
-    ("in_run",     ("位面",),                       ("pause_leave",),                        "world"),
+    ("in_run",     ("位面",),                           ("pause_leave",),                        "world"),
     ("pause",      ("暂离",),                        ("text", "leave"),                       "world"),
     ("du_tab",     ("前往参与",),                    ("esc",),                                "world"),
     ("du_home",    LOBBY_KEYS,                      ("esc",),                                "world"),

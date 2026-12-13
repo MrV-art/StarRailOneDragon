@@ -2321,6 +2321,43 @@ def _load_no_target_areas() -> set[str]:
         return set()
 
 
+def _load_probe_budget() -> dict[str, int]:
+    """读「小步搜索」计数（落盘，单步跨进程有效）。
+
+    ★ 2026-12-13（作者裁决 A）：原来存在内存 `_SEARCH_COUNT`，而**单步每步是新进程**
+      ⇒ 计数归零 ⇒ 永远停在第 1/4 步、永远不报 BLOCKED_NO_DOOR_AFTER_SEARCH（实测 step2/step3）。
+    """
+    import json
+    try:
+        p = _runtime_state_path()
+        if not p.is_file():
+            return {}
+        data = json.loads(p.read_text(encoding="utf-8", errors="replace") or "{}")
+        raw_d = data.get("search_counts") or {}
+        return {str(k): int(v) for k, v in raw_d.items()}
+    except Exception as exc:                           # noqa: BLE001
+        log.debug("读取搜索计数失败：%s: %s", type(exc).__name__, exc)
+        return {}
+
+
+def _save_probe_budget(counts: dict[str, int]) -> None:
+    """写回「小步搜索」计数（与无敌人记忆共用同一份 runtime_state.json）。"""
+    import json
+    try:
+        p = _runtime_state_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        old = {}
+        if p.is_file():
+            try:
+                old = json.loads(p.read_text(encoding="utf-8", errors="replace") or "{}")
+            except Exception:                          # noqa: BLE001
+                old = {}
+        old["search_counts"] = {str(k): int(v) for k, v in counts.items()}
+        p.write_text(json.dumps(old, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception as exc:                           # noqa: BLE001
+        log.debug("保存搜索计数失败：%s: %s", type(exc).__name__, exc)
+
+
 def _save_no_target_areas(areas: set[str]) -> None:
     """把集合写回 disk（失败只记日志，不影响主流程）。"""
     import json
@@ -2337,6 +2374,42 @@ def _save_no_target_areas(areas: set[str]) -> None:
         p.write_text(json.dumps(old, ensure_ascii=False, indent=2), encoding="utf-8")
     except Exception as exc:                           # noqa: BLE001
         log.debug("保存运行期状态失败：%s: %s", type(exc).__name__, exc)
+def _load_overshoot() -> dict:
+    """读居中「过冲/翻转」状态（键=区域键；单步跨进程有效）。"""
+    import json
+    try:
+        p = _runtime_state_path()
+        if not p.is_file():
+            return {}
+        data = json.loads(p.read_text(encoding="utf-8", errors="replace") or "{}")
+        raw_c = data.get("center_overshoot") or {}
+        out = {}
+        for k, v in raw_c.items():
+            if isinstance(v, dict):
+                out[str(k)] = {"prev_err": v.get("prev_err"), "scale": float(v.get("scale", 1.0))}
+        return out
+    except Exception as exc:                           # noqa: BLE001
+        log.debug("读取居中状态失败：%s: %s", type(exc).__name__, exc)
+        return {}
+
+
+def _save_overshoot(state: dict) -> None:
+    """写回居中状态（与无敌人记忆/搜索计数共用 runtime_state.json）。"""
+    import json
+    try:
+        p = _runtime_state_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        old = {}
+        if p.is_file():
+            try:
+                old = json.loads(p.read_text(encoding="utf-8", errors="replace") or "{}")
+            except Exception:                          # noqa: BLE001
+                old = {}
+        old["center_overshoot"] = {str(k): v for k, v in state.items()}
+        p.write_text(json.dumps(old, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception as exc:                           # noqa: BLE001
+        log.debug("保存居中状态失败：%s: %s", type(exc).__name__, exc)
+
 
 
 #: 2026-12-01: **本区已判定无敌人**（首次盲走一轮后仍没见到怪）。
@@ -2851,6 +2924,38 @@ def _frame_door_box(fast: bool = False):
     return _find_door_by_eyes(bgr=frame)
 
 
+#: 居中「过冲/翻转」状态落盘（作者 2026-12-13 裁决 A）
+#: 单步调试每步是新进程 ⇒ 内存里的 prev_err/flips 全丢 ⇒ 振荡保护形同虚设，
+#: 实测在 ±138px 之间来回甩（dx=0.024 期望移 138px，实际移 275px = 2 倍过冲）。
+#: 落盘后：符号翻转且幅度没明显缩小 ⇒ 步长对半砍（scale 0.5→0.25→…，下限 0.05）。
+_OVERSHOOT: dict = {}
+_OVERSHOOT_LOADED = False
+
+
+def _overshoot_state(reload: bool = False) -> dict:
+    """读居中状态（首次从 runtime_state.json 载入，之后用内存）。"""
+    global _OVERSHOOT_LOADED
+    if reload or not _OVERSHOOT_LOADED:
+        try:
+            _OVERSHOOT.clear()
+            _OVERSHOOT.update(_load_overshoot())
+        except Exception:                    # noqa: BLE001
+            pass
+        _OVERSHOOT_LOADED = True
+    return _OVERSHOOT
+
+
+def _overshoot_put(key: str, prev_err: float | None, scale: float) -> None:
+    """写一条并落盘（key = 区域键，跨进程共享）。"""
+    _cs = _overshoot_state()
+    _cs[str(key)] = {"prev_err": None if prev_err is None else float(prev_err),
+                       "scale": float(scale)}
+    try:
+        _save_overshoot(_cs)
+    except Exception as exc:                 # noqa: BLE001
+        log.debug("保存居中状态失败：%s", exc)
+
+
 def _rotate_feature_to_center(getter, tol_ratio: float | None = None, max_iters: int = 12,
                            iter_cap: int = 2,
                               settle: float = 0.06, label: str = "feature", box0=None,
@@ -2916,7 +3021,11 @@ def _rotate_feature_to_center(getter, tol_ratio: float | None = None, max_iters:
     # 死区：默认按 1920 基准的 CENTER_TOL_PX_1080 换算（@4K=60px）；调用方可用 tol_ratio 显式覆盖
     tol = max(24.0, (tol_ratio * width * 2.0) if tol_ratio is not None
                       else CENTER_TOL_PX_1080 * width / 1920.0)
-    prev_err = None
+    # ★ 2026-12-13（A）：从盘上恢复「上一轮偏差 + 步长缩放」——单步/逐进程也能收敛
+    _st_key = _current_area_key() or (_stage_text() or "unknown")
+    _cs_cur = _overshoot_state().get(_st_key) or {}
+    prev_err = _cs_cur.get("prev_err")
+    _dx_scale = float(_cs_cur.get("scale", 1.0) or 1.0)
     flips = 0
     miss = 0
     est_err = None
@@ -2994,11 +3103,20 @@ def _rotate_feature_to_center(getter, tol_ratio: float | None = None, max_iters:
         ratio = 1.00 if frac > 0.50 else 0.90 if frac > 0.20 else 0.75 if frac > 0.05 else 0.55
         if prev_err is not None and err * prev_err < 0:
             flips += 1
-            ratio *= 0.5
+            # ★ 2026-12-13（A 裁决）：**过冲**判定 = 符号翻转且幅度没明显缩小（≥60%）。
+            #   那就说明这一转跨过头了 ⇒ 步长对半砍（0.5 → 0.25 → …，下限 0.05），
+            #   并且**落盘**，让下一轮（可能是新进程）继续用砍后的步长。
+            if abs(err) >= 0.6 * abs(prev_err):
+                _dx_scale = max(0.05, _dx_scale * 0.5)
+                log.info("%s 过冲（err %+.0f→%+.0f，跨过头）⇒ 步长缩放降到 %.2f",
+                         label, prev_err, err, _dx_scale)
+            ratio *= 0.5 * _dx_scale
             log.info("%s 振荡（第 %d 次翻转）⇒ 比例降到 %.2f", label, flips, ratio)
             if flips >= 4:
                 log.info("%s 连续振荡 4 次 ⇒ 放弃", label)
+                _overshoot_put(_st_key, err, _dx_scale)
                 return False
+        ratio *= _dx_scale
         # 用**上一轮实测效果**在线校准增益（绝区零一条龙：上一轮样本校准下一轮幅度）
         if prev_err is not None and counts_last != 0:
             dpx_actual = prev_err - err
@@ -3023,6 +3141,9 @@ def _rotate_feature_to_center(getter, tol_ratio: float | None = None, max_iters:
         counts_last = counts
         _mouse_move_rel(counts)
         time.sleep(settle)
+        # ★ 2026-12-13（A）：每转一次就落盘「本轮偏差 + 当前步长缩放」，
+        #   下一次调用（可能是新进程）据此判断是否过冲。
+        _overshoot_put(_st_key, err, _dx_scale)
     # ★ 2026-12-10：最后一转之后**再测一次**（否则死区 60px 时永远报超时）。
     #   这不是「多轮收敛」——只是动作后的验证，仍按作者裁定 C 只转到此为止。
     try:
@@ -9348,9 +9469,13 @@ def _flow_step_once_raw(dry: bool = False) -> str:
     # 决策表第 5 条：没有门、也没有事件 ⇒ **小步转向搜索**（预算 4 步）
     _SEARCH_DX = 0.012
     _search_key = (_stage_text() or "unknown")
-    _n = _SEARCH_COUNT.get(_search_key, 0)
+    # ★ 2026-12-13：计数**落盘**（单步跨进程有效）；只保留当前区域键，换区自动清零。
+    _counts_all = _load_probe_budget()
+    _counts = {_search_key: _counts_all.get(_search_key, 0)}
+    _n = _counts[_search_key]
     if _n < 4:
-        _SEARCH_COUNT[_search_key] = _n + 1
+        _counts[_search_key] = _n + 1
+        _save_probe_budget(_counts)
         _turn_ctx("event_area_enter", _mv.TURN_FINE, _SEARCH_DX)
         return f"事件=0 门=0 ⇒ 小步搜索第 {_n + 1}/4 步（dx={_SEARCH_DX:+.4f}）"
     # 2026-12-01（作者要求）：搜索预算用完仍没找到门/事件 => 明确报错，不许静默等人工。

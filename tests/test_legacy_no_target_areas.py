@@ -114,16 +114,29 @@ def test_shadow_blocks_persistent_state(tmp_path, monkeypatch):
     assert any("_save_no_target_areas" in x for x in sh.intents)
 
 
-def test_runtime_state_file_shape():
-    """现存的 runtime_state.json（若有）必须能被正常解析成集合。"""
+def test_runtime_state_file_shape(tmp_path, monkeypatch):
+    """状态文件的**写入契约**（2026-12-13：改成纯契约测试，不依赖磁盘现状）。
+
+    原来读真实 runtime_state.json，但它是多用途的、还会被别的测试/实机改，
+    全套跑时偶发假红（单独跑却通过）。现在只验证 writer 的产出形状。
+    """
     R = _runner()
-    p = R._runtime_state_path()
-    if not p.is_file():
-        pytest.skip("还没有运行期状态文件")
+    p = tmp_path / "runtime_state.json"
+    monkeypatch.setattr(R, "_runtime_state_path", lambda: p, raising=False)
+
+    R._save_no_target_areas({"9/13|首领", "1/13|战斗"})
+    R._save_probe_budget({"9/13|首领": 2})
+    R._save_overshoot({"9/13|首领": {"prev_err": -74.0, "scale": 1.0}})
+
     data = json.loads(p.read_text(encoding="utf-8"))
-    assert isinstance(data.get("engage_no_target_areas"), list)
+    # 三个键必须共存（先写的不许被后来的覆盖掉）
+    assert set(data) >= {"engage_no_target_areas", "search_counts", "center_overshoot"}
+    assert isinstance(data["engage_no_target_areas"], list)
     for item in data["engage_no_target_areas"]:
-        assert "|" in item, f"键格式不对：{item!r}"
+        assert isinstance(item, str) and "|" in item
+    assert all(isinstance(v, int) for v in data["search_counts"].values())
+    for v in data["center_overshoot"].values():
+        assert isinstance(v, dict) and "scale" in v
 
 
 def test_key_empty_when_progress_unreadable(monkeypatch):
