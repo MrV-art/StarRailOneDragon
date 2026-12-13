@@ -5237,6 +5237,20 @@ def _v4_clear_by_kind(kind, budget=80):
         #     ② 然后**一直往前走**，撞到谁算谁；一进战斗就等它打完
         #     ③ 打完（或走满预算）返回，交给上层继续找门
         log('    · 区域=%r ⇒ **开秘技 + 一直往前走**（不做怪物识别）' % (kind or '未知→按战斗处理',))
+        # ★★ 2026-12-14（C2 收口）：**战斗段委派唯一实现** `runner._battle_step()`。
+        #   旧实现（下面这一大段）保留作回退：`$env:USE_NEW_BATTLE_STEP=0`。
+        #   映射：新路径返回「交给走门分支」⇒ 本区已清完/门已开 ⇒ 返回 False（让上层去找门）；
+        #        其余情况（真的动了手）⇒ 返回 True（让上层重查状态）。
+        if USE_NEW_BATTLE_STEP:
+            try:
+                from sr_od.app.div_uni.m7a_port import runner as _R
+
+                _bt_txt = _R._battle_step()
+                log('    · 战斗段委托 `runner._battle_step()` ⇒ %s', _bt_txt)
+                return "交给走门分支" not in (_bt_txt or "")
+            except Exception as _e_bt:            # noqa: BLE001
+                log('    · 战斗段委托失败（回退旧实现）：%s: %s'
+                    % (type(_e_bt).__name__, _e_bt))
         try:
             _has_card, _card = enemy_card_present()
         except Exception:
@@ -7845,6 +7859,14 @@ USE_FLOW_SHADOW = os.environ.get("USE_FLOW_SHADOW", "0") not in ("0", "", "false
 #:   动机：今天所有卡死（门眼缩图误判/秘技空转/无敌人盲走）都出自 clear_area 内部。
 USE_NEW_AREA_STEP = os.environ.get("USE_NEW_AREA_STEP", "1") not in ("0", "", "false", "False")
 
+#: ★ 2026-12-14（C2 收口）：`_v4_clear_by_kind` 的**战斗段**委派 `runner._battle_step()`。
+#:   默认 1；设 0 回退旧的「秘技 + 一路往前走撞怪」实现（保留作回退与对照）。
+#:   动机：旧实现自己维护一套「无敌人记忆 / 门眼让位 / 假战斗熔断」，
+#:   与新路径 `_battle_step()` 是**两套判据**（今天 `UnboundLocalError` 就是新路径那份死掉了
+#:   而旧路径还在跑，两边行为不一致）。统一到唯一实现后，改一处两边都生效。
+USE_NEW_BATTLE_STEP = os.environ.get("USE_NEW_BATTLE_STEP", "1") not in (
+    "0", "", "false", "False")
+
 #: ㉕ 状态机守卫开关（2026-12-13）：1 = 非局内状态不清区域。设 0 回旧兜底行为（仅排查用）。
 USE_STATE_MACHINE_GUARD = os.environ.get("USE_STATE_MACHINE_GUARD", "1") not in (
     "0", "false", "False")
@@ -7866,7 +7888,29 @@ def _in_area_now(state) -> bool:
         return False
 
 
-def run(max_areas=14, dry=False, skip_entry=False, force_entry=False):
+def set_legacy_mode(enable=True):
+    """★ 2026-12-14（C3 收口）：**一键回到旧路径**（对照/回退用）。
+
+    旧路径 = C1 之前的 `clear_area()` + 旧战斗段（秘技 + 一路撞怪）。
+    新路径默认开启（`USE_NEW_AREA_STEP` / `USE_NEW_BATTLE_STEP` 默认 1）；
+    调试或回退时 `run(legacy=True)` 或命令行 `--legacy` 即整体切回旧实现。
+
+    返回切换后的 (USE_NEW_AREA_STEP, USE_NEW_BATTLE_STEP)，便于日志核对。
+    """
+    global USE_NEW_AREA_STEP, USE_NEW_BATTLE_STEP
+
+    USE_NEW_AREA_STEP = not enable
+    USE_NEW_BATTLE_STEP = not enable
+    log('      · 路径模式：%s（区域段=%s，战斗段=%s）'
+        % ('**旧路径 legacy**' if enable else '新决策链',
+           'clear_area' if enable else '_flow_step_once_raw',
+           '旧战斗段' if enable else '_battle_step'))
+    return USE_NEW_AREA_STEP, USE_NEW_BATTLE_STEP
+
+
+def run(max_areas=14, dry=False, skip_entry=False, force_entry=False, legacy=False):
+    if legacy:
+        set_legacy_mode(True)
     report_templates()
     h = find_game()
     if not h:
