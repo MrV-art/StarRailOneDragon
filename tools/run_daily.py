@@ -24,6 +24,55 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 
+def _run_application_with_result(ctx, app_id: str, instance_idx: int) -> tuple[bool, str]:
+    """跑一个应用并返回**真正的运行结果**（`OperationResult.success`）。
+
+    为什么不用 `ctx.run_context.run_application()`：
+        它的返回值是「有没有成功启动」，docstring 原话
+        `Returns: bool: 是否成功启动运行（不关心运行结果）`。
+        2026-12-11 的「168 秒假成功」就是被它坑的：
+            指令[ 一条龙 ] 执行失败 返回状态 未识别到祝福   ← 连游戏都没进去
+            === 一键长草结束：ok=True ===                  ← 却报成功
+
+    这里复刻 `run_application()` 的上下文处理（设置 current_*、start_running/finally stop_running），
+    只多拿一样东西：`op_result.success`。任何一步失败都返回 ``(False, 原因)``，不谎报成功。
+    """
+    from one_dragon.base.operation.application import application_const
+
+    rc = ctx.run_context
+    if not ctx.ready_for_application:
+        return False, "上下文未就绪（ready_for_application=False）"
+    if not rc.is_app_registered(app_id):
+        return False, "应用 %s 未注册" % app_id
+    app = rc.get_application(app_id, instance_idx, application_const.DEFAULT_GROUP_ID)
+    if app is None:
+        return False, "get_application 返回 None"
+
+    if not rc.start_running():
+        return False, "start_running 失败（上下文不在 STOP 态）"
+    try:
+        rc.current_app_id = app_id
+        rc.current_instance_idx = instance_idx
+        rc.current_group_id = application_const.DEFAULT_GROUP_ID
+        rc.current_application = app
+        op_result = app.execute()
+    except Exception as exc:                                # noqa: BLE001
+        return False, "执行异常 %s: %s" % (type(exc).__name__, exc)
+    finally:
+        try:
+            rc.stop_running()
+        except Exception:                                   # noqa: BLE001
+            pass
+        rc.current_app_id = None
+        rc.current_instance_idx = None
+        rc.current_group_id = None
+        rc.current_application = None
+
+    success = bool(getattr(op_result, "success", False))
+    status = getattr(op_result, "status", "") or ""
+    return success, ("success" if success else "OperationResult.success=False（status=%r）" % status)
+
+
 def main() -> int:
     for st in (sys.stdout, sys.stderr):
         try:
@@ -106,12 +155,29 @@ def main() -> int:
             print(f"  可选：{valid}", flush=True)
             return 2
         print(f"  === 只执行单个应用：{args.app}（等价 GUI 单个功能按钮）===", flush=True)
-        ok = ctx.run_context.run_application(
-            args.app, inst.idx, application_const.DEFAULT_GROUP_ID)
+        _app_id = args.app
+    else:
+        _app_id = application_const.ONE_DRAGON_APP_ID
+
+    # ★★ 2026-12-14（事故复盘，默认关）：`run_application()` 的返回值是
+    #   **「有没有成功启动」**，不是「跑成功没有」——它的 docstring 原话：
+    #   `Returns: bool: 是否成功启动运行（不关心运行结果）`。
+    #
+    #   于是 2026-12-11 04:08 出现「168 秒假成功」：
+    #       [ERROR] 指令[ 进入游戏 ] 执行失败 返回状态 未识别到祝福
+    #       [ERROR] 指令[ 一条龙 ] 执行失败 返回状态 未识别到祝福
+    #       === 一键长草结束：ok=True ===        ← 一条龙连游戏都没进去，却报成功
+    #   外层只看退出码 ⇒ 那天记成 ✅（耗时 2.8 分钟）。
+    #
+    #   这里给出**真结果**的取法：自己建应用、`execute()` 拿 `OperationResult.success`。
+    #   默认仍走旧路径（`OD_VERDICT_FROM_RESULT=1` 才启用），等每日流水验一轮再切默认。
+    if os.environ.get("OD_VERDICT_FROM_RESULT", "0") == "1":
+        ok, _detail = _run_application_with_result(ctx, _app_id, inst.idx)
+        print(f"  === 一键长草（取真结果）：ok={ok} 原因={_detail} ===", flush=True)
     else:
         ok = ctx.run_context.run_application(
-            application_const.ONE_DRAGON_APP_ID, inst.idx, application_const.DEFAULT_GROUP_ID)
-    print(f"  === 一键长草结束：ok={ok} ===", flush=True)
+            _app_id, inst.idx, application_const.DEFAULT_GROUP_ID)
+        print(f"  === 一键长草结束：ok={ok} ===", flush=True)
     return 0 if ok else 1
 
 
