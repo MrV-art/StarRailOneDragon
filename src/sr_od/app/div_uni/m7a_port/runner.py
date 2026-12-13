@@ -2342,6 +2342,9 @@ _ENGAGE_TRIED_AREAS: set = set()
 #: 需要"先打怪后找门"的区域类型（作者：所有怪必打）
 BATTLE_AREA_TYPES = ("首领", "战斗", "精英")
 
+#: 每周积分奖励**每进程只尝试一次**（避免在大厅反复点）。
+_ws_claim_tried = [False]
+
 #: 2026-12-01: 最近一次成功解析到的区域是否为战斗类。
 #: 用途：阶段行短暂读空时兜底判「是不是战斗区」——实测普通「战斗」区没有 BOSS 名牌，
 #: 只靠画面特征会漏（见 flow 战斗分支里的注释）。
@@ -8409,6 +8412,12 @@ def _screen_kind(bgr=None) -> str:
         _rec_kind("event_panel", bgr, _rows)
         return "event_panel"
 
+    # ★ 2026-12-14（作者裁决 A）：**结算报告页**必须先判 —— 这一页也有「差分宇宙」，
+    #   原来被判成 world_entrance ⇒ 单步"暂不处理"，卡在结算页。
+    #   13/13 打完后进门即自动结算（不需要暂停面板那套）⇒ 正解是点「返回主界面」。
+    if ("分析报告" in _JOIN or "探索成功" in _JOIN) and ("返回主界面" in _JOIN or "探索队伍" in _JOIN):
+        _rec_kind("settle_report", bgr, _rows)
+        return "settle_report"
     if _frame_region_has((0.0, 0.30, 1.0, 0.70), ("差分宇宙",), rows=_rows):
         return "world_entrance"
     # 终端前的 F 提示（世界内）
@@ -9415,6 +9424,38 @@ def _flow_step_once_raw(dry: bool = False) -> str:
         boxes = _ET.find_event_boxes(frame, kind=kind)
     except Exception:                              # noqa: BLE001
         boxes = []
+
+    # ★ 2026-12-14（作者裁决 A）：结算报告页 ⇒ 点「返回主界面」收尾（唯一实现 ui_flow）。
+    # ★ 2026-12-14（作者裁决 A）：大厅（du_home）顺手读**本周积分**并记日志。
+    #   作者原话：「这个标志是可以点的，点了会跳到领取每周奖励」⇒ 只观测，不自动点。
+    if kind in ("du_home", "du_mode_select"):
+        try:
+            from sr_od.app.div_uni.m7a_port import weekly_score as _WS
+
+            _txt_ws = _WS.log_once()
+            # ★ 2026-12-14（作者裁决 A → 实现）：积分已满时**顺手领掉每周奖励**。
+            #   真机链路：点左下角标志 → 积分奖励页 → 一键领取 → 关弹窗 → 关面板。
+            #   作者原话：「这个标志是可以点的，点了会跳到领取每周奖励」。
+            #   开关 AUTO_CLAIM_WEEKLY=0 可关掉；每进程只试一次（避免反复点）。
+            if (_ws_claim_tried[0] is False and _WS.is_weekly_capped()
+                    and os.environ.get("AUTO_CLAIM_WEEKLY", "1") != "0"):
+                _ws_claim_tried[0] = True
+                from sr_od.app.div_uni.m7a_port import weekly_claim as _WC
+
+                _ok_ws, _why_ws = _WC.claim_weekly_rewards()
+                if _ok_ws:
+                    log.info("每周积分奖励：%s", _why_ws)
+                else:
+                    log.warning("每周积分奖励未完成：%s", _why_ws)
+                return "大厅 ⇒ %s（%s）" % (_txt_ws, _why_ws)
+        except Exception as exc:                     # noqa: BLE001
+            log.debug("大厅积分/领奖处理失败：%s", exc)
+
+    if kind == "settle_report":
+        from sr_od.app.div_uni.m7a_port import ui_flow as _UF_R
+
+        ok = _UF_R._act(("text", "return_main"))      # noqa: SLF001
+        return "界面=settle_report ⇒ 点「返回主界面」（结果=%r）" % (ok,)
 
     if kind == "pause":
         ok = _click_reset_button("暂离", (0.60, 0.78, 0.24, 0.10))

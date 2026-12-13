@@ -280,3 +280,31 @@ def test_event_ui_picks_option_branch(monkeypatch):
     monkeypatch.setattr(R, "_decide", _Stub(), raising=False)
     out = R._handle_event_ui(max_pages=2)
     assert isinstance(out, bool)
+
+def test_flow_lobby_reads_weekly_and_claims(monkeypatch):
+    """大厅分支：读本周积分 + 已满时触发领奖（2026-12-14 新增，必须有覆盖）。"""
+    R = _flow_env(monkeypatch, kind="du_home", stage="")
+
+    class _WS:
+        @staticmethod
+        def log_once(rows=None):
+            return "本周积分=18000/18000（已满）"
+
+        @staticmethod
+        def is_weekly_capped(rows=None):
+            return True
+
+    calls = []
+
+    class _WC:
+        @staticmethod
+        def claim_weekly_rewards(dry=False):
+            calls.append(dry)
+            return True, "已领取"
+
+    monkeypatch.setattr("sr_od.app.div_uni.m7a_port.weekly_score", _WS, raising=False)
+    monkeypatch.setattr("sr_od.app.div_uni.m7a_port.weekly_claim", _WC, raising=False)
+    monkeypatch.setattr(R, "_ws_claim_tried", [False], raising=False)
+    out = R._flow_step_once_raw()
+    assert "大厅" in out and "本周积分" in out
+    assert calls == [False], "已满时必须触发一次领奖"

@@ -66,3 +66,12 @@ debug/frames/
 debug/flow_frames/
 debug/shots/
 debug/steps/
+
+# 覆盖率/扫描产物（闸门 ㉚ 与第三方工具生成，不入库）
+.coverage
+.coverage.*
+cov.json
+cov2.json
+cov_gate.json
+.pytest_cache/
+logs/

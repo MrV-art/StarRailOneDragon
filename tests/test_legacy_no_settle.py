@@ -54,12 +54,15 @@ def test_settlement_confirm_is_refused():
     assert "click_txt('确认')" not in blk, "该分支仍在点「确认」⇒ 会真的结算"
 
 
-def test_report_page_is_refused():
-    """结算报告页（分析报告）出现即说明结算已发生 ⇒ 交人工。"""
+def test_report_page_clicks_back_to_world():
+    """★ 2026-12-14 作者裁决 A：13/13 打完后**进门即自动结算**（不需要暂停面板那套），
+    结算报告页的正解是点「返回主界面」；仍**绝不点「结束并结算」**。"""
     text = _src()
-    blk = _block(text, r"if '分析报告' in joined:", lines=6)
-    assert blk, "找不到「分析报告」分支"
-    assert "return False" in blk, "报告页必须报失败交人工"
+    blk = _block(text, r"if '分析报告' in joined or '探索成功' in joined:", lines=8)
+    assert blk, "找不到结算报告页分支"
+    assert "返回主界面" in blk, "报告页必须点「返回主界面」"
+    assert "结束并结算" not in blk.replace("绝不点「结束并结算」", ""), \
+        "报告页分支里不许出现点击「结束并结算」"
 
 
 def test_end_and_settle_never_clicked_in_enter():

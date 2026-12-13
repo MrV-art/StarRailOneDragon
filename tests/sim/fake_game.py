@@ -99,6 +99,9 @@ TRANSITIONS: dict[tuple[str, str], str] = {
     ("world_entrance", "key:esc"): "phone_menu",      # 世界里按 ESC 打开手机菜单
     ("du_home", "click:继续进度"): "du_confirm",      # 主界面直接能看到继续进度时
     ("reward_panel", "click:X"): "du_home",           # 积分奖励面板右上角 X
+    # ★ 2026-12-14：结算报告页（13/13 进门后系统自动结算）⇒ 点「返回主界面」回世界。
+    #   作者原话：「在进入门后就已经进入结算流程了」⇒ 不需要暂停面板那套。
+    ("settle_report", "click:返回主界面"): "world_entrance",
     ("guide", "click:差分宇宙"): "du_mode_select",     # 指南 → 差分宇宙 → 前往参与
     ("unknown", "tick"): "in_run",                    # unknown 是**过渡态**：等待后自行稳定
 }

@@ -110,6 +110,9 @@ EXIT: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
     ("popup_close", ("点击空白处关闭",),              ("click_blank",),                        "in_run"),
     ("in_run",     ("位面",),                           ("pause_leave",),                        "world"),
     ("pause",      ("暂离",),                        ("text", "leave"),                       "world"),
+    # ★ 2026-12-14（作者裁决 A）：13/13 打完后**进门即自动结算**（不需要暂停面板那套），
+    #   本页正解是点「返回主界面」收尾；不点「结束并结算」（那一步早已由系统自动完成）。
+    ("settle_report", ("分析报告",),                 ("text", "return_main"),                "world"),
     ("du_tab",     ("前往参与",),                    ("esc",),                                "world"),
     ("du_home",    LOBBY_KEYS,                      ("esc",),                                "world"),
     ("fenxiang",   ("旷宇纷争",),                    ("esc",),                                "world"),
@@ -232,6 +235,11 @@ def classify(texts: str) -> str:
     #    作者 2026-12-09：从这里一路点下去就能回到区域 ⇒ 它属于「回区域」路径的起点
     if any(kw in txt for kw in choice_titles()):
         return "choice"
+    # ②.9 结算报告页（作者 2026-12-14：「进入门后就已经进入结算流程了」）
+    #   ★ 必须判在 in_run 之前 —— 这页有「周期演算（13/13)」，会被 IN_RUN_RE 命中。
+    if ("分析报告" in txt or "探索成功" in txt) and ("返回主界面" in txt or "探索队伍" in txt):
+        return "settle_report"
+
     # ③ 局内（左上阶段行 (5/13) / 位面-事件）
     if IN_RUN_RE.search(txt):
         return "in_run"

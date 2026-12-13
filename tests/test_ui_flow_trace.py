@@ -124,7 +124,9 @@ def _parse_doc_table(section_marker: str) -> list[tuple[str, str]]:
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         if len(cells) < 5 or cells[0] in ("#", "---"):
             continue
-        if not cells[0].isdigit():
+        # ★ 2026-12-14：允许小数编号（7.5）—— 插入新行时不必给整张表重新编号，
+        #   顺序仍然照文档书写顺序逐行比对。
+        if not re.fullmatch(r"\d+(?:\.\d+)?", cells[0]):
             continue
         state = _DOC_NAME_MAP.get(cells[1].strip("` "), cells[1].strip("` "))
         nxt_state = _DOC_NAME_MAP.get(cells[4].strip("` "), cells[4].strip("` "))
