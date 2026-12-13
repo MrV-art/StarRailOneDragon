@@ -1330,7 +1330,13 @@ def _no_target_key():
         _kind, _prog = _area_key()
     except Exception:
         return ''
-    return '%s|%s' % (_prog or '?', _kind or '')
+    # ★ 2026-12-13（作者裁决 A）：读不到进度号 ⇒ **返回空串，不兜底成 '?'**。
+    #   事故：'?|' 被存进 runtime_state.json ⇒ 任何读不到进度号的地方都命中它，
+    #   把**有怪的区域**也当成「无敌人」跳过开怪（14:30 实机日志 本区(?|)已判定无敌人）。
+    #   新路径 runner._current_area_key() 就是「读不到 ⇒ 空串」。
+    if not _prog or _prog in ('?', '0'):
+        return ''
+    return '%s|%s' % (_prog, _kind or '')
 
 
 #: B3 开关（2026-12-11 作者裁决）：默认走新判据；设 0 回旧 BATTLE_WORDS 行为

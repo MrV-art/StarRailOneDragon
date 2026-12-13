@@ -54,15 +54,20 @@ def test_save_delegates_to_runner(monkeypatch):
     assert got.get("x") == ["9/13|首领"]
 
 
-def test_area_key_format_matches_runner():
-    """旧路径的区域键格式必须与 runner 一致（`9/13|首领`），否则两份记忆互不相认。"""
+def test_area_key_format_matches_runner(monkeypatch):
+    """旧路径的区域键格式必须与 runner 一致（`9/13|首领`），否则两份记忆互不相认。
+
+    ★ 2026-12-13：改成**打桩**，不再依赖实时区域 —— 游戏停在菜单里时
+      `_area_key()` 读不到进度号，键会（正确地）返回空串，旧断言会误红。
+    """
     DU = _du()
     R = _runner()
+    monkeypatch.setattr(DU, "_area_key", lambda: ("首领", "9/13"), raising=False)
     key = DU._no_target_key()
     assert "|" in key, f"键 {key!r} 没有分隔符"
     prog, _, kind = key.partition("|")
-    # 形如 9/13 或 ?
-    assert ("/" in prog) or prog == "?"
+    assert "/" in prog, f"进度号应形如 9/13，实际 {prog!r}"
+    assert kind == "首领"
     # runner 侧同格式
     assert hasattr(R, "_current_area_key")
 
@@ -119,3 +124,28 @@ def test_runtime_state_file_shape():
     assert isinstance(data.get("engage_no_target_areas"), list)
     for item in data["engage_no_target_areas"]:
         assert "|" in item, f"键格式不对：{item!r}"
+
+
+def test_key_empty_when_progress_unreadable(monkeypatch):
+    """★ 2026-12-13 事故：读不到进度号时兜底成 '?' ⇒ 毒键 '?|' 存进状态文件，
+    任何读不到进度号的地方都命中它，把**有怪的区域**也当成「无敌人」。
+    修复后：读不到 ⇒ 空串 ⇒ 守卫里 `if _nk and ...` 自然不生效。
+    """
+    DU = _du()
+    for kind, prog in (("", ""), ("首领", "?"), ("首领", ""), ("首领", "0")):
+        monkeypatch.setattr(DU, "_area_key", lambda k=kind, pr=prog: (k, pr), raising=False)
+        assert DU._no_target_key() == "", f"{kind!r},{prog!r} 应返回空串"
+
+
+def test_key_normal_unchanged(monkeypatch):
+    """正常读到进度号时格式不变（与 runner 同格式）。"""
+    DU = _du()
+    monkeypatch.setattr(DU, "_area_key", lambda: ("首领", "9/13"), raising=False)
+    assert DU._no_target_key() == "9/13|首领"
+
+
+def test_state_file_has_no_poison_key():
+    """状态文件里不许出现 '?|' 这类毒键。"""
+    DU = _du()
+    bad = [a for a in DU._load_no_target_areas() if not a or a.startswith("?") or a.startswith("|")]
+    assert bad == [], f"状态文件里有毒键：{bad}"
