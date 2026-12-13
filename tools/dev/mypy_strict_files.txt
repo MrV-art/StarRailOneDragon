@@ -1,0 +1,9 @@
+# 闸门 ㉛ 严格 mypy 清单（每行一个仓库相对路径；# 开头是注释）
+# 只放**新增模块**：存量文件（runner.py 等）有历史包袱，不在范围内。
+# 加文件很容易；删文件等于降低标准，需要理由并写进提交信息。
+src/sr_od/app/div_uni/m7a_port/ui_keys.py
+src/sr_od/app/div_uni/m7a_port/ui_locate.py
+src/sr_od/app/div_uni/m7a_port/weekly_score.py
+src/sr_od/app/div_uni/m7a_port/weekly_claim.py
+src/sr_od/app/div_uni/m7a_port/battle_ui.py
+src/sr_od/app/div_uni/m7a_port/shadow.py

@@ -270,6 +270,15 @@ repos:
       # ㉙ 决策分支不许静默降级（作者 2026-12-14）：`except Exception` 包住子决策调用时，
       #    必须 raise/return/continue，不许记个日志就继续往下跑。
       #    事故：`_battle_step()` 抛 UnboundLocalError 被 log.warning 吞掉 ⇒ 战斗分支整段失效。
+      # ㉛ 新模块 mypy 零错误（作者 2026-12-14，棘轮）：清单见
+      #    tools/dev/mypy_strict_files.txt。存量文件（runner.py 152 条）不在范围内，
+      #    但**新增模块**必须零错误 —— 防 `None` 被当对象用那类（=_door_width 宽=0）。
+      - id: mypy-strict
+        name: 新模块 mypy 零错误（㉛）
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/mypy_strict_gate.py
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: silent-fallthrough
         name: 决策分支不许静默降级（㉙）
         entry: S:/_PROGRAM_Python/python.exe tools/dbg/silent_fallthrough_gate.py
