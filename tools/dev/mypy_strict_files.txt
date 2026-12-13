@@ -7,3 +7,4 @@ src/sr_od/app/div_uni/m7a_port/weekly_score.py
 src/sr_od/app/div_uni/m7a_port/weekly_claim.py
 src/sr_od/app/div_uni/m7a_port/battle_ui.py
 src/sr_od/app/div_uni/m7a_port/shadow.py
+src/sr_od/app/div_uni/m7a_port/event_select.py

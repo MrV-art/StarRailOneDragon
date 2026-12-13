@@ -6558,6 +6558,21 @@ def _event_option_pick(max_tries: int = EV_OPTION_TRIES) -> tuple:
                  attempt, max_tries, idx + 1, txt[:18])
         _send_click_norm(rx, ry)
         time.sleep(0.6)
+        # ★ 2026-12-14（作者待办「事件选项选中态模板」）：**先看选中态**，再退回文字判据。
+        #   选中态判据（`event_select.selected_index`）：右侧面板里出现**白色药丸「确定」**
+        #   （实测 196x48、填充 0.92），且它落在被点那一项的 y 区间内。
+        #   比只看「确定」两个字更硬：某些界面本来就有「确定」二字（假阳性），
+        #   而 OCR 抖动时又会读不到（假阴性 ⇒ 反复重点）。
+        try:
+            from sr_od.app.div_uni.m7a_port import event_select as _ES
+
+            _frame_ev = _frame_grab()
+            _sel_i = _ES.selected_index(_frame_ev, opts) if _frame_ev is not None else -1
+            if _sel_i >= 0:
+                log.info("事件选项：选中态确认第 %d 项（%s）", _sel_i + 1,
+                         _ES.describe(_frame_ev, opts))
+        except Exception as _e_sel:               # noqa: BLE001
+            log.debug("事件选项：选中态判定失败（忽略）：%s", _e_sel)
         # 选中验证：结构上没有“选中态”可读，用 M7A 同一判据 —— **「确定」出现即可确认**
         if _reveal_event_confirm():
             pos = _find_confirm_point_ref()
