@@ -7833,6 +7833,10 @@ def auto_entry(h, force_entry=False):
 #: C1a 影子对照开关（作者 2026-12-13）：1 = 每轮让新决策链以影子模式算一遍并记日志。
 #: 默认关；跑对照时 `$env:USE_FLOW_SHADOW=1`。影子模式**一个输入都不发**（见 m7a_port/shadow.py）。
 USE_FLOW_SHADOW = os.environ.get("USE_FLOW_SHADOW", "0") not in ("0", "", "false", "False")
+#: ★ 2026-12-13（C1 收口）：区域段走**新决策链** `runner._flow_step_once_raw()`。
+#:   默认 1；设 0 回退到旧的 `clear_area()`（457 行黑盒，保留作回退与对照）。
+#:   动机：今天所有卡死（门眼缩图误判/秘技空转/无敌人盲走）都出自 clear_area 内部。
+USE_NEW_AREA_STEP = os.environ.get("USE_NEW_AREA_STEP", "1") not in ("0", "", "false", "False")
 
 #: ㉕ 状态机守卫开关（2026-12-13）：1 = 非局内状态不清区域。设 0 回旧兜底行为（仅排查用）。
 USE_STATE_MACHINE_GUARD = os.environ.get("USE_STATE_MACHINE_GUARD", "1") not in (
@@ -8155,7 +8159,33 @@ def run(max_areas=14, dry=False, skip_entry=False, force_entry=False):
             time.sleep(0.5)
             continue
 
-        # ★ 清场 + 过门：小步走、边走边找 `[F]` 提示；把区域里的互动全清掉门才会醒
+        # ★★★ 2026-12-13（C1 收口，作者批准）：区域段优先走**新决策链**。
+        #   新路径一轮只做一个动作、返回结论字符串，单步已实测走通：
+        #   居中 → 走一步 → F 提示『随意门』→ 按 F 成功。
+        #   出口映射（新路径是字符串，旧路径是 bool，必须显式转）：
+        #     · 以 BLOCKED 开头 ⇒ 交人工（返回码 4），不再硬转下一轮；
+        #     · 出现选卡/祝福/站点等界面 ⇒ 交给上面的状态分支（continue）；
+        #     · 其余 ⇒ 继续下一轮（和旧路径"没清出"一样）。
+        if USE_NEW_AREA_STEP:
+            try:
+                from sr_od.app.div_uni.m7a_port import runner as _R_area
+
+                _r_area = _R_area._flow_step_once_raw()
+            except Exception as _exc_area:                  # noqa: BLE001
+                log('  ⚠ 新区域段异常：%s: %s ⇒ 回退旧 clear_area'
+                    % (type(_exc_area).__name__, _exc_area))
+                _r_area = None
+            if _r_area is not None:
+                log('  flow: %s' % (_r_area,))
+                if str(_r_area).startswith('BLOCKED'):
+                    log('  ✗ 新路径报 BLOCKED ⇒ 停止自动，交人工处理')
+                    return 4
+                _st_area = detect_state(verbose=False)[0]
+                if _in_area_now(_st_area) and _st_area != 'in_area':
+                    continue                      # 界面自己接管（选卡/祝福/暂停…）
+                continue                          # 区域内继续下一轮
+
+        # ★ 清场 + 过门（旧路径，仅当 USE_NEW_AREA_STEP=0）：小步走、边走边找 `[F]`
         if clear_area(h):
             _st = detect_state(verbose=False)[0]
             try:

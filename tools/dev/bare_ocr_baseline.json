@@ -1,0 +1,22 @@
+{
+  "src/sr_od/app/div_uni/div_uni_auto.py": {
+    "click_text(": 21,
+    "click_txt(": 10,
+    "ocr_find(": 18
+  },
+  "src/sr_od/app/div_uni/m7a_port/asud/utils.py": {
+    "click_text(": 1
+  },
+  "src/sr_od/app/div_uni/m7a_port/entry.py": {
+    "click_text(": 29
+  },
+  "src/sr_od/app/div_uni/m7a_port/runner.py": {
+    "_find_text_pos(": 3,
+    "click_text(": 5
+  },
+  "src/sr_od/app/div_uni/m7a_port/ui_flow.py": {
+    "_find_text_pos(": 1,
+    "click_text(": 3,
+    "ocr_find(": 1
+  }
+}

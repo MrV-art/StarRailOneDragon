@@ -6377,6 +6377,27 @@ def _handle_event_ui(max_pages: int = 12) -> bool:
             same = 0
             last_txt = txt
         if same >= 2:
+            # ★★ 2026-12-13（作者裁决 A + 闸门 ㉖）：先走**多判据按钮定位**。
+            #   实测 18:1x 事件「猜拳游戏」：正文读完后右下按钮从「▼」变成「**选择**」，
+            #   而旧实现只认「确定」与固定坐标 ⇒ 反复点 ▼ 位置，面板不动、空转 57 秒。
+            #   定位器 `ui_locate.locate_event_action()` 要求：区域 + 细长边框形状 +
+            #   （文字「选择/确定/继续」或右箭头图标）+ **唯一性**，任一不符就拒点。
+            _loc = None
+            try:
+                from sr_od.app.div_uni.m7a_port import ui_locate as _UL
+
+                _loc = _UL.locate_event_action()
+            except Exception as exc:                     # noqa: BLE001
+                log.debug("事件按钮定位异常：%s: %s", type(exc).__name__, exc)
+            if _loc is not None and _loc.ok:
+                log.info("事件页按钮定位：%s ⇒ 点 (%d,%d)", "、".join(_loc.evidence), _loc.x, _loc.y)
+                auto.click_element_with_pos(((_loc.x - 4, _loc.y - 4), (_loc.x + 4, _loc.y + 4)))
+                time.sleep(1.4)
+                same = 0
+                last_txt = ""
+                continue
+            if _loc is not None and _loc.reject:
+                log.info("事件页按钮未定位：%s ⇒ 退回旧路径", _loc.reject)
             pos = _find_text_pos("确定")
             # ★ 2026-11-28 15:5x：闭环点击 —— 点完验证"右侧正文变化 / 阶段行恢复"，
             #   否则重试一次（实机曾连点 7 次无效，因为坐标偏了 117px）。

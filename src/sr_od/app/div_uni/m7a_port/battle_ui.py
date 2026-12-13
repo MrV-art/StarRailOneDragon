@@ -64,6 +64,12 @@ def _roi_score(frame, roi, tpl) -> float:
 
     if tpl is None or frame is None:
         return -1.0
+    # ★★ 2026-12-13：模板是 **1920 尺度**裁的，而生产帧是 **4K** —— 不归一化直接匹配，
+    #   分数会被尺度差拉低（实测 4K 帧上只有 0.3x）。统一缩到 1920 再匹配。
+    if frame.shape[1] > 2200:
+        import cv2 as _cv2
+
+        frame = _cv2.resize(frame, (1920, 1080), interpolation=_cv2.INTER_AREA)
     h_img, w_img = frame.shape[:2]
     x, y, w, h = roi
     sub = frame[int(y * h_img):int((y + h) * h_img), int(x * w_img):int((x + w) * w_img)]
