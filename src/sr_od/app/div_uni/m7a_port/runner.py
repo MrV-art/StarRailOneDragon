@@ -8969,15 +8969,20 @@ _SEARCH_COUNT: dict[str, int] = {}
 #:   作者看到的是「为什么在找门」，我讲的是「门没检出」，两边不在同一件事上。
 #: 闸门：`tools/dev/githooks/pre-commit` 的 `single-step` 会扫 tools/dbg 下的直接调用。
 
-def _flow_step_once_raw() -> str:
+def _flow_step_once_raw(dry: bool = False) -> str:
     """**自动化单步**：判界面 → 自己选一个动作 → 只做这一个 → 返回结论。
 
-    ★ 2026-11-30 作者要求：「以后就这样单步调试，每一步我都可以看到当前状态和下一步做什么，
-      不然容易泡飞。然后你重置位置开自动化脚本的单步调试」
-
-    与正式流程的区别：正式流程 while 循环连续跑；这里每个分支**只做一步**就返回，
-    方便作者在状态卡上逐步核对「甲 态 / 乙 见 / 丙 作」是否正确。
+    :param dry: True = **影子模式**（作者 2026-12-13 C1a）：照常判界面/选动作，
+        但所有输入（键盘/鼠标/点击，含 `auto` 包装层）都被吞掉并记录 ⇒
+        用来和旧主循环 `div_uni_auto.run()` 做决策对照，不碰游戏。
     """
+    if dry:
+        from sr_od.app.div_uni.m7a_port.shadow import shadow_input
+
+        with shadow_input() as _sh:
+            _out = _flow_step_once_raw(dry=False)
+            log.info("[影子] 决策=%r｜%s", _out, _sh.summary())
+            return _out
     from sr_od.app.div_uni.m7a_port import move_policy as _mv   # 局部导入，避免依赖模块别名
 
     frame = _frame_grab()

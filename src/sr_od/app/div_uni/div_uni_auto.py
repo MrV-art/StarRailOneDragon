@@ -7667,6 +7667,11 @@ def auto_entry(h, force_entry=False):
     return enter_divergent(h)
 
 
+#: C1a 影子对照开关（作者 2026-12-13）：1 = 每轮让新决策链以影子模式算一遍并记日志。
+#: 默认关；跑对照时 `$env:USE_FLOW_SHADOW=1`。影子模式**一个输入都不发**（见 m7a_port/shadow.py）。
+USE_FLOW_SHADOW = os.environ.get("USE_FLOW_SHADOW", "0") not in ("0", "", "false", "False")
+
+
 def run(max_areas=14, dry=False, skip_entry=False, force_entry=False):
     report_templates()
     h = find_game()
@@ -7722,6 +7727,16 @@ def run(max_areas=14, dry=False, skip_entry=False, force_entry=False):
         beat('主循环')        # ★ 喂狗（作者 2026-11-15：由主循环负责喂狗）
         # ---- 先看当前在哪个界面，再决定干什么 ✓（状态机）----
         state, texts = detect_state()
+
+        # ★ C1a（2026-12-13）：影子对照 —— 让新决策链算一遍「它会做什么」，只记日志。
+        if USE_FLOW_SHADOW:
+            try:
+                from sr_od.app.div_uni.m7a_port import runner as _R_sh
+
+                _shadow_out = _R_sh._flow_step_once_raw(dry=True)
+                log('  [影子对照] 旧state=%r 新决策=%r' % (state, _shadow_out))
+            except Exception as _e_sh:              # noqa: BLE001
+                log('  [影子对照] 异常: %s: %s' % (type(_e_sh).__name__, _e_sh))
 
         # ★ 2026-11-15 安全网：说在区域里却读不到进度号 ⇒ 多半有未识别的全屏面板盖着
         #   （实测被「造物调试台」坑过一次：对着面板 UI 转了 20 分钟找门）
