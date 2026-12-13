@@ -13,7 +13,6 @@
     "src/sr_od/app/div_uni/m7a_port/asud/utils.py :: unused variable 'abyss'",
     "src/sr_od/app/div_uni/m7a_port/divergent_universe.py :: unreachable code after 'return'",
     "src/sr_od/app/div_uni/m7a_port/event_templates.py :: unused variable 'min_shell_score'",
-    "src/sr_od/app/div_uni/m7a_port/runner.py :: unreachable code after 'return'",
     "src/sr_od/app/div_uni/m7a_port/runner.py :: unused variable 'fast_only'",
     "src/sr_od/app/div_uni/m7a_port/runner.py :: unused variable 'max_wait'"
   ]

@@ -357,3 +357,34 @@ def test_walk_checked_veto_only_on_high_confidence(monkeypatch):
     monkeypatch.setattr("sr_od.app.div_uni.m7a_compat.auto", _Auto, raising=False)
     monkeypatch.setattr(R.time, "sleep", lambda *a, **k: None, raising=False)
     assert R._walk_checked(0.3) is False
+
+# ────────────────────────── _retreat_to_entrance ──────────────────────────
+
+
+def test_retreat_does_not_turn_anymore():
+    """★ 作者 2026-11-29 裁决：「脱困只适用于中间有障碍物挡住一下；掉头不如直接重置」。
+
+    所以 `_retreat_to_entrance` 里**不许**再有「偏 35° 再试」的转身动作
+    （那两句原本躺在 `return False` 之后，是死代码，2026-12-14 清掉）。
+    """
+    src = (Path(__file__).resolve().parent.parent
+           / "src/sr_od/app/div_uni/m7a_port/runner.py").read_text(encoding="utf-8")
+    i = src.index("def _retreat_to_entrance")
+    j = src.index("\ndef ", i + 10)
+    body = src[i:j]
+    assert "retreat_turn" not in body, "脱困里不许再转身（死代码已按裁决删除）"
+    assert "直接重置位置" in body, "脱困必须走「直接重置位置」这条路"
+
+
+def test_see_enemy_fast_only_is_documented_deliberate():
+    """`_see_enemy(fast_only=...)` 故意忽略该参数（模板没区分度 ⇒ 必须走 OCR）。
+
+    这不许被"顺手修成"真 fast-only：2026-11-29 13:0x 删掉 `if fast_only: return False`
+    的原因写在注释里（真怪在眼前时判 False）。本条把"注释还在"钉住。
+    """
+    src = (Path(__file__).resolve().parent.parent
+           / "src/sr_od/app/div_uni/m7a_port/runner.py").read_text(encoding="utf-8")
+    i = src.index("def _see_enemy(")
+    body = src[i:i + 1800]
+    assert "删掉 `if fast_only: return False`" in body
+    assert "必须**走 OCR" in body or "必须走 OCR" in body

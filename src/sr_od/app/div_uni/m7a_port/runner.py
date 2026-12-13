@@ -6227,9 +6227,12 @@ def _retreat_to_entrance(self, attempts: int = 3, walk_seconds: float = 8.0) -> 
             log.info("脱困：重置后已回到局内")
             return True
         return False
-        # 偏 35° 再试，避免每次都撞同一面墙
-        _turn_step("retreat_turn", "fine", sign=(1.0 if i % 2 == 0 else -1.0))
-        time.sleep(0.2)
+        # ★ 2026-12-14：这里原来还有两句「偏 35° 再试」（`_turn_step` + sleep），
+        #   但它们在 `return False` 之后 ⇒ **永远不执行**（vulture/ruff 都报死代码）。
+        #   而它想做的事与作者 2026-11-29 的裁决**相反**：
+        #   「脱困只适用于中间有障碍物挡住一下这种情况；掉头这种，还不如直接重置」
+        #   ⇒ 重置后仍在局外就交上层处理，**不要**再转身乱试。
+        #   所以正确处理是删掉这两句，而不是把它们"修活"。
     log.warning("脱困 %d 次都未成功", attempts)
     return False
 
