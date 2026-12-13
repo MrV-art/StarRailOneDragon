@@ -1298,6 +1298,40 @@ def interact_here():
 # 2026-11-15: 去掉过于宽泛的 技能 关键词（选祝福界面也会出现，导致误判 2 秒打完）
 BATTLE_WORDS = ('弱点', '回合', '自动战斗', '战斗开始', '终结技', '战技点', '行动条')
 
+#: ★ 2026-12-13（作者裁决 B）：legacy「秘技 + 红环」打法**默认关闭**。
+#:   实测（2026-12-13 11:40）：秘技三次都没生效（图标变化 0.02~0.23，阈值 4.0），
+#:   红环检测又假阳性（0 个红环却报「已罩住」）⇒ 两个叠加变成原地空转 41 秒。
+#:   关掉后战斗区直接「朝前走撞怪」（作者 2026-11-15：「不用识别怪物，你就朝前面走」）。
+#:   要恢复旧行为：`$env:LEGACY_TECHNIQUE=1`。
+USE_LEGACY_TECHNIQUE = os.environ.get("LEGACY_TECHNIQUE", "0") not in ("0", "", "false", "False")
+
+#: ★ 2026-12-13：旧路径战斗区「盲走」上限（秒）。超时仍没进战 ⇒ 判定本区无敌人。
+#:   由来：首领区的怪已经打完，门还闭眼 ⇒ 旧逻辑盲走满预算(80s)并重跑 3 圈，纯空转。
+LEGACY_BLIND_WALK_SECONDS = 12.0
+
+
+def _load_no_target_areas():
+    """「本区已判定无敌人」集合 —— **复用新路径的唯一实现**（含持久化）。"""
+    from sr_od.app.div_uni.m7a_port import runner as _R
+
+    return _R._load_no_target_areas()
+
+
+def _save_no_target_areas(areas):
+    """写回 disk —— 复用新路径的唯一实现。"""
+    from sr_od.app.div_uni.m7a_port import runner as _R
+
+    return _R._save_no_target_areas(areas)
+
+
+def _no_target_key():
+    """与 `runner._current_area_key()` **同格式**的区域键（`9/13|首领`）。"""
+    try:
+        _kind, _prog = _area_key()
+    except Exception:
+        return ''
+    return '%s|%s' % (_prog or '?', _kind or '')
+
 
 #: B3 开关（2026-12-11 作者裁决）：默认走新判据；设 0 回旧 BATTLE_WORDS 行为
 #: 选站点卡是否走新实现（`ui_flow.pick_station`）。作者 2026-12-11 裁决 B4：默认开。
@@ -5168,19 +5202,54 @@ def _v4_clear_by_kind(kind, budget=80):
             log('    · 看到怪物卡片「%s」⇒ 原地开秘技(E)' % _card)
         else:
             log('    · 没看到怪卡也先开一次秘技（作者：秘技点是自动补充的）')
-        use_technique()
-        # ★ 浮空时间很短 ⇒ 立刻（0.25 秒）查红圈，不能等
-        time.sleep(0.25)
+        # ★★ 2026-12-13（作者裁决：怪已经死了当然撞不到）—— 三件事搬自新路径：
+        #   ① 本区已判定无敌人 ⇒ **直接让位给找门**（否则盲走满预算跑 3 圈）；
+        #   ② 门已睁眼 ⇒ 本区已清完，**先走门**，别去清区域；
+        #   ③ 盲走 LEGACY_BLIND_WALK_SECONDS 秒仍没进战 ⇒ 记入「无敌人」并返回。
+        _nk = _no_target_key()
         try:
-            covered, _rings = technique_covers_enemy(verbose=True)
+            _seen_nt = _load_no_target_areas()
         except Exception:
-            covered = False
-        if covered:
-            log('    · **秘技已罩住怪（看到红圈）⇒ 原地不动，等战斗触发**')
+            _seen_nt = set()
+        if _nk and _nk in _seen_nt:
+            log('    · 本区(%s)已判定**无敌人**（上次盲走没遇到）⇒ 跳过开怪，交给找门' % _nk)
+            return False
+        # ★ 2026-12-13：门已睁眼 ⇒ 本区已清完，先走门（不清区域）。
+        #   用旧路径自己的判据 `door_eyes_open(d)`（返回 (open, 眼睛数)），
+        #   **不是** runner 的 `_door_state()`（那边是模块内私有函数，跨模块调不到）。
+        try:
+            _d_now = pick_door(min_score=0.55, fast=True)
+        except Exception:
+            _d_now = None
+        if _d_now is not None:
+            try:
+                _open_now, _eyes_now = door_eyes_open(_d_now)
+            except Exception:
+                _open_now, _eyes_now = False, 0
+            # 作者 2026-11-09：视觉判据不可靠（实测闭眼门被判 open=True ✗）⇒ 要求 ≥2 只眼
+            if _open_now and int(_eyes_now or 0) >= 2:
+                log('    · 门已睁眼（眼=%d）⇒ 本区已清完，先走门（不清区域）' % int(_eyes_now))
+                return False
+
+        _tech_on = USE_LEGACY_TECHNIQUE
+        covered = False
+        if _tech_on:
+            use_technique()
+            # ★ 浮空时间很短 ⇒ 立刻（0.25 秒）查红圈，不能等
+            time.sleep(0.25)
+            try:
+                covered, _rings = technique_covers_enemy(verbose=True)
+            except Exception:
+                covered = False
+            if covered:
+                log('    · **秘技已罩住怪（看到红圈）⇒ 原地不动，等战斗触发**')
+            else:
+                log('    · 没看到红圈（没罩住）⇒ 往前走一点再判断')
         else:
-            log('    · 没看到红圈（没罩住）⇒ 往前走一点再判断')
+            log('    · 秘技打法已关闭 ⇒ **直接朝前走撞怪**（不看红圈；战斗/站点卡/预算为出口）')
         t_walk = time.time()
-        while time.time() - t0 < budget:
+        _walk_budget = min(budget, LEGACY_BLIND_WALK_SECONDS)
+        while time.time() - t0 < _walk_budget:
             check_pause('v4打怪')
             beat('v4打怪')
             try:
@@ -5209,7 +5278,7 @@ def _v4_clear_by_kind(kind, budget=80):
             except Exception:
                 pass
             try:
-                _cov, _rg = technique_covers_enemy()
+                _cov, _rg = (False, []) if not _tech_on else technique_covers_enemy()
             except Exception:
                 _cov = False
             if _cov:
@@ -5227,6 +5296,15 @@ def _v4_clear_by_kind(kind, budget=80):
                 except Exception:
                     pass
             time.sleep(0.2)
+        # ★ 盲走用尽仍没进战 ⇒ 记进「本区无敌人」（持久化，供后续轮次与新路径共用）
+        if _nk:
+            try:
+                _seen_nt.add(_nk)
+                _save_no_target_areas(_seen_nt)
+                log('    · 盲走 %.0f 秒没遇到怪 ⇒ 判定本区(%s)无敌人并记录（下次直接找门）'
+                    % (_walk_budget, _nk))
+            except Exception as _e_nt:
+                log('    · 记录「无敌人」失败（忽略）：%s' % _e_nt)
         return False
 
     # 事件类：按 F 交互（没有提示就是不交互）
@@ -7103,6 +7181,10 @@ def use_technique():
     现在统一走这里：同一区域第二次调用直接拒绝。
     返回 True = 真的按了；False = 本区域已用过，跳过。
     """
+    # ★★ 2026-12-13（作者裁决 B）：秘技打法默认关闭 —— 不按 E、不耗秘技点。
+    if not USE_LEGACY_TECHNIQUE:
+        log('      · 秘技打法已关闭（作者 2026-12-13 裁决）→ 不放 E，直接走位找怪')
+        return False
     # ★ 稳定 key（不再用 area_kind，它会抖）
     key = _AREA_SEQ[0]
     if _E_USED[0] == key:
@@ -7198,7 +7280,21 @@ def in_div_uni_area(items=None):
 #              → 差分宇宙主界面「开始游戏」→（有「继续进度」就点它）
 #     路径 B：按 **F1** 直接打开指南（与 A 的 ESC→指南 等价）
 #   两条实测都通；下面按 OCR 找文字点，找不到才退回固定坐标。
-GUIDE_PLANET_XY = (1200, 420)      # 指南顶部第三个图标（星球/土星形，带红点）
+# ★ 2026-12-13（B 治本）：星球图标坐标**不再写死** —— 单一来源是
+#   `m7a_port.entry.GUIDE_PLANET_STD`（标准 1920 坐标，2026-12-10 实机重标为 576,203）。
+#   旧值 (1200, 420) 比实测中心偏 48px ⇒ 点空，进而「一条龙进不去差分宇宙」。
+def _guide_planet_xy() -> tuple[int, int]:
+    """指南页顶部第三个图标（星球/旷宇纷争）的 4K 物理坐标（单一来源）。"""
+    try:
+        from sr_od.app.div_uni.m7a_port import entry as _E
+
+        return (int(_E.GUIDE_PLANET_STD[0] * 2), int(_E.GUIDE_PLANET_STD[1] * 2))
+    except Exception:                              # noqa: BLE001
+        return (1152, 406)                         # 实测值，仅当导入失败时用
+
+
+#: 兼容旧名（历史代码/日志还在引用；**值由 `_guide_planet_xy()` 决定**）
+GUIDE_PLANET_XY = (1152, 406)      # = entry.GUIDE_PLANET_STD ×2（2026-12-10 实机重标）
 
 def _enter_via_guide_legacy():
     """走「指南→星球图标→差分宇宙」进场。返回 True = 已经进局/进了大厅。"""
@@ -7255,8 +7351,9 @@ def _enter_via_guide_legacy():
             log('        点星球图标（字形）(%d,%d) 分 %.2f' % (_planet[0], _planet[1], _planet[2]))
             click_phys(_planet[0], _planet[1], settle=1.8)
         else:
-            log('        星球图标字形未命中 → 退回固定坐标 %s' % (GUIDE_PLANET_XY,))
-            click_phys(GUIDE_PLANET_XY[0], GUIDE_PLANET_XY[1], settle=1.8)
+            _pxy = _guide_planet_xy()
+            log('        星球图标字形未命中 → 退回实测坐标 %s（= entry.GUIDE_PLANET_STD×2）' % (_pxy,))
+            click_phys(_pxy[0], _pxy[1], settle=1.8)
         time.sleep(1.8)
         if ocr_find('旷宇纷争', tries=3, interval=0.9) is None:
             log('        ✗ 点了星球图标仍未到「旷宇纷争」页（当前含：%s）'
@@ -7330,12 +7427,12 @@ def enter_divergent(h=None):
     ★ 2026-11-09 全流程实测（作者要求"让脚本来操作"），确认的路径：
         大世界 →（站在差分宇宙终端旁）按 **F** → 大厅（开始游戏）
         → 模式选择（周期演算）→ 详情页
-        → 若「已过期」：结束并结算 → 确认 → 分析报告 → 返回主界面 → 再走一遍
+        → 若「已过期」：**点「继续进度」+「确认」接着玩**（2026-12-13 A 裁决；绝不「结束并结算」✗）
         → 继续进度 / 开始挑战 → 选面具 → 进入 (1/13) 区域
 
     ★ 三个必须处理的弹窗（都是实测撞到的）：
-        ① 「当前存档非本周演算进度…确定继续进度吗？」→ 点 **取消**（放弃过期存档）
-        ② 「…确定结算奖励并重置进度吗？」→ 点 **确认**
+        ① 「当前存档非本周演算进度…确定继续进度吗？」→ 点 **确认**（继续进度，2026-12-13 订正；旧文档写的「取消」会导致死循环）
+        ② 「…确定结算奖励并重置进度吗？」→ **拒绝点击**（作者铁律，2026-12-13 订正；旧文档写的「点确认」会真的结算）
         ③ 「分析报告」→ 点 **返回主界面**
     """
     if h is None:
@@ -7373,16 +7470,23 @@ def enter_divergent(h=None):
 
         # ---------- 弹窗（优先级最高） ----------
         if '非本周演算进度' in joined:
-            log('      · 存档非本周进度 → 取消（放弃过期存档）')
-            click_txt('取消') or click_txt('确认')
+            # ★★ 2026-12-13（作者裁决 A）：这里必须点「确认」= **继续进度**。
+            #   旧实现点「取消」（= 不继续）⇒ 回到模式选择 ⇒ 外层又点「继续进度」
+            #   ⇒ 无限循环（实测 3 分钟 5 次，一条龙永远进不去局内）。
+            #   与 2026-12-10 单步验证一致：继续进度 → 跨周确认框 → 确认 → 进局。
+            log('      · 存档非本周进度 → 点「确认」继续进度（作者 2026-12-10 裁定）')
+            if not (click_txt('确认') or click_txt('确定')):
+                log('      ✗ 没点到「确认」⇒ 报失败（**不点取消**，避免死循环）')
+                return False
             continue
         if '确定结算奖励并重置' in joined:
-            log('      · 结算确认 → 确认')
-            click_txt('确认') or click_txt('确定')
-            continue
+            # ★★ 2026-12-13（作者铁律）：这是「结束并结算」的确认框，**绝不许点**。
+            log('      ✗ 出现「确定结算奖励并重置进度」⇒ 拒绝点击（作者铁律：不许结算）')
+            return False
         if '分析报告' in joined:
-            click_txt('返回主界面') or click_txt('返回')
-            continue
+            # 结算报告页只会在「结束并结算」之后出现 ⇒ 出现即说明已发生结算，交人工。
+            log('      ✗ 出现结算报告页（说明结算已发生）⇒ 拒绝继续，请人工确认')
+            return False
         if '点击空白处关闭' in joined:
             click_phys(*P['dialog_next'], settle=0.8)
             continue
@@ -7585,6 +7689,14 @@ def _pick_station_legacy():
         click_phys(3254, 1872, settle=1.2, guard_world=True)
     time.sleep(8.0)
     return True
+
+
+# ---- 局内状态集合：出现在这些界面说明**已经在副本里**（不该再走进场流程）----
+IN_RUN_STATES = ('pick_mask', 'pick_miracle', 'pick_station', 'pause_panel',
+                 'event_dialog', 'battle', 'in_area')
+
+# 差分宇宙大厅（还没进局）会出现的文字
+LOBBY_HINTS = ('周期演算', '前往参与', '开始游戏', '继续进度', '查看详情', '拟合等级')
 
 
 def is_in_run(verbose=True):

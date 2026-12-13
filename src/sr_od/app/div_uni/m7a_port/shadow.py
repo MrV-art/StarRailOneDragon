@@ -37,6 +37,9 @@ _RUNNER_FUNCS = (
     "_send_click_norm",
     "_sendinput_click",
     "_left_click",
+    # ★ 2026-12-13：影子**不许写持久化状态** —— 否则假走的「无敌人」判定会污染
+    #   `debug/runtime_state.json`，让后续真实运行跳过开怪（今天 13:18 已出现一次）。
+    "_save_no_target_areas",
 )
 
 #: 被拦下的 auto 包装层方法（实例属性）
