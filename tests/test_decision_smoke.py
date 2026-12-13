@@ -308,3 +308,52 @@ def test_flow_lobby_reads_weekly_and_claims(monkeypatch):
     out = R._flow_step_once_raw()
     assert "大厅" in out and "本周积分" in out
     assert calls == [False], "已满时必须触发一次领奖"
+
+def test_walk_checked_large_shift_counts_as_moved(monkeypatch):
+    """★ 2026-12-14：走路验证与侧移**同口径** —— 位移大就算动了。
+
+    真机实测：夜城纹理让 resp=0.04，但画面平移 169px；旧写法要求 resp≥0.15
+    才给正向加分 ⇒ 真走了也判「被挡」。
+    """
+    R = _R()
+    monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: "frame", raising=False)
+    monkeypatch.setattr(R, "_screen_sig", lambda *a, **k: [10], raising=False)   # 指纹（列表）
+    monkeypatch.setattr(R, "_sig_diff", lambda a, b: 0.40, raising=False)        # 低价整屏差
+    monkeypatch.setattr(R, "_frame_shift", lambda a, b: (-169.0, 8.0, 0.04), raising=False)
+    monkeypatch.setattr(R, "_decide", _Stub(), raising=False)
+
+    class _Auto:
+        @staticmethod
+        def press_key_down(*a, **k):
+            return None
+
+        @staticmethod
+        def press_key_up(*a, **k):
+            return None
+
+    monkeypatch.setattr("sr_od.app.div_uni.m7a_compat.auto", _Auto, raising=False)
+    monkeypatch.setattr(R.time, "sleep", lambda *a, **k: None, raising=False)
+    assert R._walk_checked(0.3) is True
+
+
+def test_walk_checked_veto_only_on_high_confidence(monkeypatch):
+    """没位移但有高置信度 ⇒ 判被挡（原意保留）。"""
+    R = _R()
+    monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: "frame", raising=False)
+    monkeypatch.setattr(R, "_screen_sig", lambda *a, **k: [10], raising=False)
+    monkeypatch.setattr(R, "_sig_diff", lambda a, b: 0.40, raising=False)
+    monkeypatch.setattr(R, "_frame_shift", lambda a, b: (0.2, 0.1, 0.9), raising=False)
+    monkeypatch.setattr(R, "_decide", _Stub(), raising=False)
+
+    class _Auto:
+        @staticmethod
+        def press_key_down(*a, **k):
+            return None
+
+        @staticmethod
+        def press_key_up(*a, **k):
+            return None
+
+    monkeypatch.setattr("sr_od.app.div_uni.m7a_compat.auto", _Auto, raising=False)
+    monkeypatch.setattr(R.time, "sleep", lambda *a, **k: None, raising=False)
+    assert R._walk_checked(0.3) is False

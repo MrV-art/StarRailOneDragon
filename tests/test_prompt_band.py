@@ -102,4 +102,14 @@ def test_fallback_logs_when_used():
     i = src.index("def _prompt_label() -> str:")
     block = src[i:i + 1400]
     assert "_record_prompt_fallback()" in block
-    assert "退回单行兜底" in block
+    assert "单行兜底救回" in block
+
+def test_fallback_only_counts_when_label_rescued():
+    """★ 2026-12-14：兜底计数只在"真救回标签"时 +1（旧写法无提示也计数，刷到 43 次假账）。"""
+    src = (_ROOT / "src/sr_od/app/div_uni/m7a_port/runner.py").read_text(encoding="utf-8")
+    i = src.index("def _prompt_label() -> str:")
+    block = src[i:i + 1600]
+    assert "if _lab_old:" in block, "计数必须在 if _lab_old 里"
+    j = block.index("if _lab_old:")
+    k = block.index("_record_prompt_fallback()")
+    assert j < k, "_record_prompt_fallback 必须排在 if _lab_old 之后"

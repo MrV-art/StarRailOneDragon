@@ -267,6 +267,15 @@ repos:
       #    事故：`_ENGAGE_TRIED_AREAS |= ...` 的 UnboundLocalError 让战斗分支整段失效，
       #    而 `_battle_step` 覆盖率当时只有 1%（只有源码结构断言，没真正执行）。
       #    本闸门只跑 9 秒的冒烟测试 + coverage，与基线比较；基线只许升。
+      # ㉙ 决策分支不许静默降级（作者 2026-12-14）：`except Exception` 包住子决策调用时，
+      #    必须 raise/return/continue，不许记个日志就继续往下跑。
+      #    事故：`_battle_step()` 抛 UnboundLocalError 被 log.warning 吞掉 ⇒ 战斗分支整段失效。
+      - id: silent-fallthrough
+        name: 决策分支不许静默降级（㉙）
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/silent_fallthrough_gate.py
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: decision-cov
         name: 决策函数覆盖率下限（㉚）
         entry: S:/_PROGRAM_Python/python.exe tools/dbg/decision_cov_gate.py

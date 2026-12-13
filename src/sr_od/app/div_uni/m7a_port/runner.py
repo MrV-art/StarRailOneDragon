@@ -975,13 +975,16 @@ def _strafe_checked(direction: str = "d", seconds: float = 0.8, grab=None) -> bo
 
 
 def _walk_checked(seconds: float, sprint: bool = True, min_diff: float = 0.6) -> bool:
-    global _walk_prev_bgr
-    _walk_prev_bgr = _frame_grab()          # 走动前留一帧（相位相关基准）
     """走一段并**验证真的移动了**（闭环）。被挡住返回 False，调用方可换策略。
 
     ★ 之前 ``_walk`` 是开环的：按住 W 睡 N 秒就当走成了。顶栏/花坛把角色卡住时
       上层完全不知道，只会一遍遍"再走一次"。
+
+    ★ 2026-12-14：`global` 必须写在 docstring 之后（否则 docstring 不再是函数文档）；
+      并修正 `log.debug(字符串, 变量)` 缺占位符的用法。
     """
+    global _walk_prev_bgr
+    _walk_prev_bgr = _frame_grab()          # 走动前留一帧（相位相关基准）
     from sr_od.app.div_uni.m7a_compat import auto
 
     before = _screen_sig()
@@ -1006,12 +1009,16 @@ def _walk_checked(seconds: float, sprint: bool = True, min_diff: float = 0.6) ->
         if _walk_prev_bgr is not None and _fb is not None:
             _dx, _dy, _resp = _frame_shift(_walk_prev_bgr, _fb)
             _shift = (_dx * _dx + _dy * _dy) ** 0.5
-            if _shift >= SHIFT_MIN_PX and _resp >= SHIFT_MIN_RESP:
+            # ★ 2026-12-14：与 `_strafe_checked` **同口径** —— 位移大就算动了。
+            #   夜城这类重复纹理会把 resp 打到 0.02~0.04，而实际平移 169px；
+            #   旧写法要求 resp≥0.15 才给正向加分 ⇒ 真走了也被判「被挡」。
+            if (_shift >= SHIFT_MIN_PX_STRONG
+                    or (_shift >= SHIFT_MIN_PX and _resp >= SHIFT_MIN_RESP)):
                 d = max(d, 1.0)              # 正向加分：确实平移了
             elif _resp >= SHIFT_VETO_RESP:
                 d = min(d, 0.4)              # 高置信否决：确实没动
     except Exception as exc:                        # noqa: BLE001
-        log.debug('_walk_checked 忽略异常', exc)
+        log.debug("_walk_checked 忽略异常：%s", exc)
     ok = d >= min_diff
     _decide("walk", seconds=round(seconds, 2), moved=ok, diff=round(d, 2),
             dx=round(_dx, 1), dy=round(_dy, 1), resp=round(_resp, 2))
@@ -5833,11 +5840,15 @@ def _prompt_label() -> str:
     # ★ 2026-12-13（作者裁决）：保留兜底但**打日志 + 计数**。
     #   竖带（read_prompt_labels）正常时不该走到这里；若长期 0 次触发，就说明兜底可以删。
     #   计数落盘（键 prompt_fallback_count），累积到 --min 次后可考虑移除。
-    _record_prompt_fallback()
     try:
         _lab_old = (auto.get_single_line_text(crop=PROMPT_LABEL_CROP, max_retries=1) or "").strip()
-        log.info("F 标签：竖带没读到 ⇒ **退回单行兜底**（累计 %d 次）｜结果=%r",
-                 _prompt_fallback_count(), _lab_old)
+        if _lab_old:
+            # ★ 2026-12-14：**只有真救回标签才计数**。
+            #   旧写法在「屏幕上根本没有 F 提示」时也记一次（实测刷到 43 次假账），
+            #   于是无法用它判断“竖带是否覆盖不足”。
+            _record_prompt_fallback()
+            log.info("F 标签：竖带没读到 ⇒ **单行兜底救回**（累计 %d 次）｜%r",
+                     _prompt_fallback_count(), _lab_old)
         return _lab_old
     except Exception:                        # noqa: BLE001
         return ""
@@ -9603,7 +9614,13 @@ def _flow_step_once_raw(dry: bool = False) -> str:
                 return f"战斗区（{_area_bt}）⇒ {_b}"
             log.info("战斗区：门已睁眼（内部重判）⇒ 本轮不返回，直接进入走门决策")
     except Exception as _e_bt:                          # noqa: BLE001
+        # ★★ 2026-12-14（闸门 ㉙）：**不许静默降级**。
+        #   事故：`_ENGAGE_TRIED_AREAS |= ...` 让 `_battle_step()` 抛 UnboundLocalError，
+        #   这里只 log.warning 就往下走 ⇒ 战斗分支整段失效，真机表现是「首领区不开怪、只会盲走」，
+        #   而 30 道闸全绿。现在：异常必须变成**可见的具名失败**，不再落到下一个分支。
         log.warning("战斗分支异常：%s: %s", type(_e_bt).__name__, _e_bt)
+        return (f"BLOCKED_BATTLE_STEP_EXC：战斗分支异常 {type(_e_bt).__name__}: {_e_bt}"
+                " （不降级到其它分支，请查日志/补测试）")
 
     # ★★ 2026-12-01（作者裁定 A）：**区域决策表** —— 一步只做一个动作，自上而下命中即执行
     #   1) 睁眼门            ⇒ 走向门
