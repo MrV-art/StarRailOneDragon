@@ -30,7 +30,12 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-BLOCK_RULES = "F821,F811,F841"
+# ★ 2026-12-13：加 F823（local variable referenced before assignment）——
+#   实测事故：给 `_ENGAGE_TRIED_AREAS` 做落盘时写成 `X |= _load()`，
+#   增强赋值把 X 变成函数局部变量 ⇒ 首个 `X.add()` 抛 UnboundLocalError，
+#   战斗分支整段被 except 吞掉（表现成"首领区不开怪、只会盲走"），
+#   而当时的闸只有 F821/F811/F841 ⇒ 放过去了。ruff 的 F823 本来就能抓。
+BLOCK_RULES = "F821,F811,F823,F841"
 PY_SUFFIX = ".py"
 
 # 这些目录不查（构建产物 / 第三方 / 运行时数据）

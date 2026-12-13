@@ -1,0 +1,282 @@
+# -*- coding: utf-8 -*-
+"""决策函数**冒烟测试**（打桩执行，不需要真机）。
+
+为什么加（2026-12-13 事故 + 覆盖率实测）：
+    `_battle_step` 覆盖率 **1%**、`_flow_step_once_raw` **1%**、`_handle_event_ui` **5%**、
+    `_strafe_checked` **7%**、`_prompt_label` **7%** —— 之前的测试只做"源码结构断言"
+    （检查某行代码在不在），**从来没真正执行过这些函数**。
+    于是 `_ENGAGE_TRIED_AREAS |= ...` 造成的 UnboundLocalError 一直没被任何测试发现，
+    真机表现为"首领区不开怪、只会盲走"。
+
+    本文件的原则：**每个分支至少执行一次**，异常必须在这里炸，而不是在真机上。
+
+做法：monkeypatch 掉 IO/OCR/YOLO/输入，只保留决策逻辑本身。
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+_HERE = Path(__file__).resolve().parent
+_ROOT = _HERE.parent
+if str(_ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(_ROOT / "src"))
+
+
+def _R():
+    from sr_od.app.div_uni.m7a_port import runner
+
+    return runner
+
+
+class _Stub:
+    """记录调用的桩。"""
+
+    def __init__(self, ret=None):
+        self.calls = []
+        self.ret = ret
+
+    def __call__(self, *a, **k):
+        self.calls.append((a, k))
+        return self.ret
+
+
+def _patch(monkeypatch, **kw):
+    R = _R()
+    for name, ret in kw.items():
+        monkeypatch.setattr(R, name, _Stub(ret), raising=False)
+
+
+# ────────────────────────── _strafe_checked ──────────────────────────
+
+
+def test_strafe_moved_true(monkeypatch):
+    R = _R()
+    _patch(monkeypatch, _strafe_step=None)
+    monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: "frame", raising=False)
+    monkeypatch.setattr(R, "_frame_shift", lambda a, b: (40.0, 2.0, 0.6), raising=False)
+    assert R._strafe_checked("d", 0.3) is True
+
+
+def test_strafe_moved_false_but_shift_large(monkeypatch):
+    """★ 2026-12-13 真机踩到：位移 169px 但 resp=0.04 ⇒ 旧判据报"没动"。
+
+    现在：位移 ≥ STRONG 就认定移动（静置实测 0.22px，余量几十倍）。
+    """
+    R = _R()
+    _patch(monkeypatch, _strafe_step=None)
+    monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: "frame", raising=False)
+    monkeypatch.setattr(R, "_frame_shift", lambda a, b: (-168.9, 10.7, 0.04), raising=False)
+    assert R._strafe_checked("d", 0.8) is True
+
+
+def test_strafe_really_blocked(monkeypatch):
+    R = _R()
+    _patch(monkeypatch, _strafe_step=None)
+    monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: "frame", raising=False)
+    monkeypatch.setattr(R, "_frame_shift", lambda a, b: (-0.2, 0.1, 0.9), raising=False)
+    assert R._strafe_checked("d", 0.8) is False
+
+
+def test_strafe_no_frame_returns_true(monkeypatch):
+    """抓不到帧时退回开环：动作做了就算 True（不能让上层以为被挡）。"""
+    R = _R()
+    _patch(monkeypatch, _strafe_step=None)
+    monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: None, raising=False)
+    assert R._strafe_checked("d", 0.3) is True
+
+
+# ────────────────────────── _prompt_label ──────────────────────────
+
+
+def test_prompt_label_prefers_ours(monkeypatch):
+    R = _R()
+    monkeypatch.setattr(R, "_prompt_label_ours", lambda: "随意门", raising=False)
+    assert R._prompt_label() == "随意门"
+
+
+def test_prompt_label_fallback_increments_counter(monkeypatch, tmp_path):
+    """竖带读不到 ⇒ 走单行兜底，并累加计数（作者要求可观测）。"""
+    R = _R()
+    monkeypatch.setattr(R, "_prompt_label_ours", lambda: "", raising=False)
+    f = tmp_path / "runtime_state.json"
+    monkeypatch.setattr(R, "_runtime_state_path", lambda: f, raising=False)
+
+    class _Auto:
+        @staticmethod
+        def get_single_line_text(crop=None, max_retries=1):
+            return "贵重战利品"
+
+    from sr_od.app.div_uni.m7a_compat import auto as real_auto
+
+    monkeypatch.setattr(real_auto, "get_single_line_text",
+                        lambda crop=None, max_retries=1: "贵重战利品", raising=False)
+    before = R._prompt_fallback_count()
+    assert R._prompt_label() == "贵重战利品"
+    assert R._prompt_fallback_count() == before + 1
+
+
+# ────────────────────────── _battle_step ──────────────────────────
+
+
+def _battle_step_env(monkeypatch, *, in_battle=False, door=None, see=False, probe=False,
+                     move_ok=True, attack=True, area="13/13|首领", saw=None):
+    R = _R()
+    monkeypatch.setattr(R, "_in_battle_now", lambda: in_battle, raising=False)
+    monkeypatch.setattr(R, "_door_lock_state", lambda bgr=None: (door, None), raising=False)
+    monkeypatch.setattr(R, "_see_enemy", lambda *a, **k: see, raising=False)
+    monkeypatch.setattr(R, "_see_enemy_fast", lambda *a, **k: see, raising=False)
+    monkeypatch.setattr(R, "_probe_enemy_by_z", lambda *a, **k: probe, raising=False)
+    monkeypatch.setattr(R, "_current_area_key", lambda: area, raising=False)
+    monkeypatch.setattr(R, "_stage_key", lambda: ("13", "13", "", "首领"), raising=False)
+    monkeypatch.setattr(R, "_stage_text", lambda: "(13/13)第三位面-首领", raising=False)
+    monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: "frame", raising=False)
+    monkeypatch.setattr(R, "_left_click", _Stub(), raising=False)
+    monkeypatch.setattr(R, "_log_battle_toggles", _Stub(""), raising=False)
+    monkeypatch.setattr(R, "_enemy_info_open", lambda *a, **k: False, raising=False)
+    monkeypatch.setattr(R, "_close_enemy_info", _Stub(), raising=False)
+    monkeypatch.setattr(R, "_check_attack_enabled", lambda: attack, raising=False)
+    monkeypatch.setattr(R, "_load_engage_tried", lambda: set(), raising=False)
+    monkeypatch.setattr(R, "_save_engage_tried", _Stub(), raising=False)
+    monkeypatch.setattr(R, "_save_no_target_areas", _Stub(), raising=False)
+    try:
+        from sr_od.app.div_uni.m7a_port import move_policy as MP
+
+        monkeypatch.setattr(MP, "move_allowed", lambda *a, **k: move_ok, raising=False)
+    except Exception:  # noqa: BLE001
+        pass
+    # 清空"无敌人"记忆，保证首进分支可测
+    R._ENGAGE_NO_TARGET_AREAS.clear()
+    R._ENGAGE_TRIED_AREAS.clear()
+    return R
+
+
+def test_battle_step_already_in_battle(monkeypatch):
+    R = _battle_step_env(monkeypatch, in_battle=True)
+    assert "已在战斗中" in R._battle_step()
+
+
+def test_battle_step_door_open_hands_off(monkeypatch):
+    R = _battle_step_env(monkeypatch, door="open")
+    assert "交给走门分支" in R._battle_step()
+
+
+def test_battle_step_no_enemy_first_entry_marks_area(monkeypatch):
+    """首进 + 探不到敌人 ⇒ 记入「本区无敌人」并让位（这条分支今天零覆盖）。"""
+    R = _battle_step_env(monkeypatch, door="closed", see=False, probe=False)
+    out = R._battle_step()
+    assert "无敌人" in out
+    assert "13/13|首领" in R._ENGAGE_NO_TARGET_AREAS
+
+
+def test_battle_step_move_denied(monkeypatch):
+    R = _battle_step_env(monkeypatch, door="closed", move_ok=False)
+    assert "策略拒绝" in R._battle_step()
+
+
+def test_battle_step_attack_disabled(monkeypatch):
+    R = _battle_step_env(monkeypatch, door="closed", see=True, attack=False)
+    assert "ATTACK_ENABLED" in R._battle_step()
+
+
+def test_battle_step_engages_when_enemy_visible(monkeypatch):
+    """看到敌人 ⇒ 平 A（不抛异常即为通过；今天这里会 UnboundLocalError）。"""
+    R = _battle_step_env(monkeypatch, door="closed", see=True, attack=True)
+    out = R._battle_step()
+    assert isinstance(out, str) and out
+
+
+# ────────────────────────── _flow_step_once_raw ──────────────────────────
+
+
+def _flow_env(monkeypatch, *, kind="in_run", stage="(13/13)第三位面-首领",
+              events=(), door="open", prompt="", battle="确认有敌人 ⇒ 平A"):
+    R = _R()
+    monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: "frame", raising=False)
+    monkeypatch.setattr(R, "_screen_kind", lambda *a, **k: kind, raising=False)
+    monkeypatch.setattr(R, "_stage_text", lambda: stage, raising=False)
+    monkeypatch.setattr(R, "_stage_key", lambda: ("13", "13", "", "首领"), raising=False)
+    monkeypatch.setattr(R, "_enumerate_events", lambda *a, **k: list(events), raising=False)
+    monkeypatch.setattr(R, "_door_lock_state", lambda bgr=None: (door, ((1500, 500), (1900, 1400))),
+                        raising=False)
+    monkeypatch.setattr(R, "_prompt_label", lambda: prompt, raising=False)
+    monkeypatch.setattr(R, "_prompt_label_ours", lambda: prompt, raising=False)
+    monkeypatch.setattr(R, "_battle_step", lambda *a, **k: battle, raising=False)
+    monkeypatch.setattr(R, "_in_battle_now", lambda: False, raising=False)
+    monkeypatch.setattr(R, "_decide", _Stub(), raising=False)
+    monkeypatch.setattr(R, "_rotate_feature_to_center", lambda *a, **k: True, raising=False)
+    monkeypatch.setattr(R, "_mouse_move_rel", _Stub(), raising=False)
+    monkeypatch.setattr(R, "_send_key_raw", _Stub(True), raising=False)
+    monkeypatch.setattr(R, "_press_f_series", _Stub(True), raising=False)
+    monkeypatch.setattr(R, "_search_two_rounds", _Stub(False), raising=False)
+    monkeypatch.setattr(R, "_load_blind_walk", lambda: {}, raising=False)
+    monkeypatch.setattr(R, "_save_blind_walk", _Stub(), raising=False)
+    monkeypatch.setattr(R, "_load_search_counts", lambda: {}, raising=False)
+    monkeypatch.setattr(R, "_save_search_counts", _Stub(), raising=False)
+    R._SEARCH_COUNT.clear() if hasattr(R, "_SEARCH_COUNT") else None
+    R._ENGAGE_NO_TARGET_AREAS.clear()
+    return R
+
+
+def test_flow_no_frame(monkeypatch):
+    R = _R()
+    monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: None, raising=False)
+    assert "抓帧失败" in R._flow_step_once_raw()
+
+
+def test_flow_unknown_is_fail_closed(monkeypatch):
+    R = _flow_env(monkeypatch, kind="unknown")
+    out = R._flow_step_once_raw()
+    assert "不动作" in out or "unknown" in out
+
+
+def test_flow_in_battle_observes(monkeypatch):
+    R = _flow_env(monkeypatch)
+    monkeypatch.setattr(R, "_in_battle_now", lambda: True, raising=False)
+    out = R._flow_step_once_raw()
+    assert "战斗" in out
+
+
+def test_flow_door_open_walks(monkeypatch):
+    R = _flow_env(monkeypatch, door="open")
+    out = R._flow_step_once_raw()
+    assert isinstance(out, str) and out
+
+
+def test_flow_blind_walk_branch(monkeypatch):
+    """门态 closed/unknown + 无事件 ⇒ 盲走分支（今天新加的分支，必须被执行一次）。"""
+    R = _flow_env(monkeypatch, door="unknown", events=())
+    out = R._flow_step_once_raw()
+    assert isinstance(out, str) and out
+
+
+# ────────────────────────── _handle_event_ui ──────────────────────────
+
+
+def test_event_ui_done_when_stage_back(monkeypatch):
+    R = _R()
+    monkeypatch.setattr(R, "_handle_choice_page", lambda: False, raising=False)
+    monkeypatch.setattr(R, "_screen_kind", lambda *a, **k: "event_panel", raising=False)
+    monkeypatch.setattr(R, "_stage_text", lambda: "(10/13)第三位面-事件", raising=False)
+    monkeypatch.setattr(R, "_decide", _Stub(), raising=False)
+    assert R._handle_event_ui() is True
+
+
+def test_event_ui_picks_option_branch(monkeypatch):
+    """选项页：_event_options_right 有值 ⇒ 走选项（今天改动的主分支）。"""
+    R = _R()
+    monkeypatch.setattr(R, "_handle_choice_page", lambda: False, raising=False)
+    monkeypatch.setattr(R, "_screen_kind", lambda *a, **k: "event_panel", raising=False)
+    monkeypatch.setattr(R, "_stage_text", lambda: "", raising=False)
+    monkeypatch.setattr(R, "_panel_sig", lambda *a, **k: (1.0, 2.0), raising=False)
+    monkeypatch.setattr(R, "_sig_diff", lambda a, b: 0.0, raising=False)
+    monkeypatch.setattr(R, "_event_options_right",
+                        lambda: [(0.8, 0.3, "❇选项一"), (0.8, 0.6, "❇选项二")], raising=False)
+    monkeypatch.setattr(R, "_event_option_pick", lambda *a, **k: (True, "选了第 2 项"), raising=False)
+    monkeypatch.setattr(R, "_send_click_norm", _Stub(True), raising=False)
+    monkeypatch.setattr(R, "_find_text_pos", lambda *a, **k: None, raising=False)
+    monkeypatch.setattr(R, "_decide", _Stub(), raising=False)
+    out = R._handle_event_ui(max_pages=2)
+    assert isinstance(out, bool)

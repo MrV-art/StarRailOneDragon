@@ -82,3 +82,24 @@ def test_real_frame_label_readable():
     labels = [t for t, _ry in R.read_prompt_labels()] if hasattr(R, "_ocr_frame_norm") else []
     # 允许 OCR 依赖运行环境；只要不抛异常即可（真正的断言在 test_chest_whitelist 的纯函数层）
     assert isinstance(labels, list)
+
+def test_fallback_counter_exists_and_persists(tmp_path, monkeypatch):
+    """兜底必须**打日志 + 落盘计数**，方便日后判断能否删掉（作者 2026-12-13）。"""
+    R = _R()
+    assert hasattr(R, "_record_prompt_fallback")
+    assert hasattr(R, "_prompt_fallback_count")
+    f = tmp_path / "runtime_state.json"
+    monkeypatch.setattr(R, "_runtime_state_path", lambda: f)
+    assert R._prompt_fallback_count() == 0
+    R._record_prompt_fallback()
+    R._record_prompt_fallback()
+    assert R._prompt_fallback_count() == 2
+
+
+def test_fallback_logs_when_used():
+    """源码：兜底分支必须写日志（含累计次数），不许静默。"""
+    src = (_ROOT / "src/sr_od/app/div_uni/m7a_port/runner.py").read_text(encoding="utf-8")
+    i = src.index("def _prompt_label() -> str:")
+    block = src[i:i + 1400]
+    assert "_record_prompt_fallback()" in block
+    assert "退回单行兜底" in block

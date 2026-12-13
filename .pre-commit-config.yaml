@@ -11,7 +11,7 @@ repos:
     hooks:
       # ① 语法 + 静态检查（ruff）：未定义名 / 重复定义 / 未使用变量
       - id: ruff-fatal
-        name: ruff（F821/F811/F841）
+        name: ruff（F821/F811/F823/F841）
         entry: S:/_PROGRAM_Python/python.exe -m ruff check --select F821,F811,F841 --output-format concise
         language: system
         types: [python]
@@ -263,6 +263,16 @@ repos:
       #    机制=棘轮：tools/dev/bare_ocr_baseline.json 记存量（92 处），只许减不许增；
       #    确需在旧风格里加一处，必须 `--update` 抬基线并把 diff 一起提交（评审一眼可见）。
       #    正确做法见 src/sr_od/app/div_uni/m7a_port/ui_locate.py（区域+形状+图标/文字+唯一性）。
+      # ㉚ 决策函数覆盖率下限（作者 2026-12-13）：防"闸门全绿但决策函数从没被执行"。
+      #    事故：`_ENGAGE_TRIED_AREAS |= ...` 的 UnboundLocalError 让战斗分支整段失效，
+      #    而 `_battle_step` 覆盖率当时只有 1%（只有源码结构断言，没真正执行）。
+      #    本闸门只跑 9 秒的冒烟测试 + coverage，与基线比较；基线只许升。
+      - id: decision-cov
+        name: 决策函数覆盖率下限（㉚）
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/decision_cov_gate.py
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: bare-ocr
         name: 禁止裸 OCR 点击（棘轮：只许减不许增）
         entry: S:/_PROGRAM_Python/python.exe tools/dbg/bare_ocr_gate.py

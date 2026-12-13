@@ -43,7 +43,13 @@ MENU_KEYS = ("跃迁", "角色", "指南", "联机玩法", "导航")
 WORLD_KEYS = ("收容舱段", "开拓之尾号", "雅利洛", "仙舟", "匹诺康尼")
 #: 选择页（奇物/祝福/方程/惊世奇迹）的标题词 —— **唯一来源** ``choice.CHOICE_TITLES``，
 #: 这里只做延迟取用，不复制一份（复制就是第二份实现）。
-CHOICE_ROW_KEY = "愿力满盈"     #: 选择页行在表里的判据锚点（左上角常有「愿力满盈」）
+CHOICE_ROW_KEY = "愿力满盈"
+
+#: 站点卡页的标题措辞（**唯一来源**，STEPS/EXIT 与 classify 都引用它）。
+#: ★ 2026-12-13：旧路径 2026-11-08 踩过「这一屏标题是『选择站点卡』（少一个"一张"）」；
+#:   4.1「乐园漫记」的**区域改造**页（指定1个区域附加随机信标/升级/删除）也是这个标题。
+#:   作者裁决：「懒得分辨，识别右下角的这个确定点就行」⇒ 动作统一走 pick_station。
+STATION_KEYS: tuple[str, ...] = ("选择一张站点卡", "选择站点卡", "站点卡")     #: 选择页行在表里的判据锚点（左上角常有「愿力满盈」）
 
 
 def choice_titles() -> tuple[str, ...]:
@@ -94,7 +100,12 @@ EXIT: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
     ("du_mode_select", ("模式选择",),                 ("text", "continue"),                    "du_confirm"),
     ("du_confirm",     ("确定继续进度",),              ("text", "confirm"),                     "in_run"),
     ("choice",     (CHOICE_ROW_KEY,),                ("pick_choice",),                        "station"),
-    ("station",    ("选择一张站点卡",),               ("pick_station",),                       "popup_close"),
+    # ★ 2026-12-13（作者要求）：三种措辞都认 —— 旧路径 2026-11-08 就踩过
+    #   「这一屏标题是『选择站点卡』（少一个"一张"）」⇒ 整段选卡被跳过、卡死。
+    #   另有 4.1「乐园漫记」的**区域改造**页（指定1个区域附加信标/升级/删除）
+    #   标题同样是「选择站点卡」⇒ 由 pick_station 动作里的"先点确定"兜掉，
+    #   作者原话：「懒得分辨，识别右下角的这个确定点就行」。
+    ("station",    STATION_KEYS,                     ("pick_station",),                       "popup_close"),
     # 升级提示是**可选**的：没出现时下一轮直接判成 in_run，不会卡住
     ("popup_close", ("点击空白处关闭",),              ("click_blank",),                        "in_run"),
     ("in_run",     ("位面",),                           ("pause_leave",),                        "world"),
@@ -213,7 +224,9 @@ def classify(texts: str) -> str:
     if "点击空白处关闭" in txt or "站点卡升级" in txt:
         return "popup_close"
     # ①.6 选择下一站 / 站点卡（**每进一个区域前必经**）
-    if "选择下一站" in txt or "选择一张站点卡" in txt:
+    # ★ 2026-12-13：改用 STATION_KEYS（唯一来源）—— 这里原来硬编码
+    #   「选择一张站点卡」，导致「选择站点卡」/区域改造页被判 unknown。
+    if "选择下一站" in txt or any(k in txt for k in STATION_KEYS):
         return "station"
     # ② 选择页（奇物/祝福/方程/惊世奇迹）：弹在区域上面，必须先认出来
     #    作者 2026-12-09：从这里一路点下去就能回到区域 ⇒ 它属于「回区域」路径的起点
@@ -519,8 +532,19 @@ def _act(action: tuple) -> bool:
         return False
 
     if kind == "pick_station":
-        # 站点卡（区域）选择：优先级表在 station_policy（唯一实现，作者 2026-12-01 定稿）
+        # ★★ 2026-12-13（作者裁决）：**先点右下「确定」**，再考虑选卡。
+        #   原因：同标题「选择站点卡」的还有 4.1「区域改造」页
+        #   （指定1个区域附加随机信标 / 升级 / 删除），那一页**没有卡要选**，
+        #   直接确定即可。作者原话：「懒得分辨，识别右下角的这个确定点就行」。
+        #   顺序：点确定 → 界面变了就结束；没变才走选卡（普通站点页需要先选卡）。
         from sr_od.app.div_uni import div_uni_auto as DU
+
+        if _click_button_text(("确定", "确认")):
+            time.sleep(1.0)
+            if detect_state() != "station":
+                log.info("[站点页] 直接点「确定」即离开（改造/信标页）⇒ 完成")
+                return True
+            log.info("[站点页] 点了「确定」但仍在站点页 ⇒ 先选卡再确定")
         from sr_od.app.div_uni.m7a_port import station_policy as SP
 
         frame = DU.screenshot()

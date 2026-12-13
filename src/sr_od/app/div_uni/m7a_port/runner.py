@@ -35,6 +35,7 @@ import re
 import time
 from typing import Optional
 
+from sr_od.app.div_uni.m7a_port import ui_keys as _UK
 from sr_od.app.div_uni.m7a_port.cues import CueSet, StateJudge
 from sr_od.app.div_uni.m7a_compat import dbg as _dbg
 from sr_od.app.div_uni.m7a_compat import log
@@ -820,6 +821,10 @@ SHIFT_MIN_PX = 1.2
 #: _walk_checked 的"走动前一帧"（相位相关基准）
 _walk_prev_bgr = None
 SHIFT_MIN_RESP = 0.15
+#: ★ 2026-12-13：**强位移阈值** —— 夜城这类重复纹理会把相位相关置信度打到 0.02~0.04，
+#:   但画面实际平移 169~369px（真机实测）。只靠 resp 会把"真的走了"判成"被挡"。
+#:   静置对照实测 dx=0.22px ⇒ 8px 有 36 倍余量。
+SHIFT_MIN_PX_STRONG = 8.0
 #: **否决**门槛：置信度低于此值时，不许把"走了"改判成"被挡"
 SHIFT_VETO_RESP = 0.45
 
@@ -957,7 +962,10 @@ def _strafe_checked(direction: str = "d", seconds: float = 0.8, grab=None) -> bo
     time.sleep(0.12)
     after = grab()
     dx, dy, resp = _frame_shift(before, after)
-    moved = (dx * dx + dy * dy) ** 0.5 >= SHIFT_MIN_PX and resp >= SHIFT_MIN_RESP
+    _mag = (dx * dx + dy * dy) ** 0.5
+    # ★ 2026-12-13（作者裁决 A）：**位移大就算动**，resp 只作辅助。
+    #   实测 2026-12-13 21:45：纯 D 0.6s 位移 168.9px，但 resp=0.04 ⇒ 旧判据报"被挡"。
+    moved = _mag >= SHIFT_MIN_PX_STRONG or (_mag >= SHIFT_MIN_PX and resp >= SHIFT_MIN_RESP)
     _decide("strafe", direction=direction, seconds=seconds, moved=moved,
             dx=round(dx, 1), dy=round(dy, 1), resp=round(resp, 2))
     if not moved:
@@ -5328,7 +5336,7 @@ def _battle_step(max_walk: float = 3.0) -> str:
     if _door_now == "open":
         return "门已睁眼（本区已清完）⇒ 不走位找怪，交给走门分支"
     _ENGAGE_TRIED_AREAS.add(_area_key_now)
-    _ENGAGE_TRIED_AREAS |= _load_engage_tried()
+    _ENGAGE_TRIED_AREAS.update(_load_engage_tried())  # 不许用 |=（会变局部变量）
     _save_engage_tried(_ENGAGE_TRIED_AREAS)
 
     key0 = _stage_key()
@@ -5415,7 +5423,7 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
     # 顺序守卫用：进入开怪即视为"本区域已尝试开怪"
     try:
         _ENGAGE_TRIED_AREAS.add(_current_area_key())
-        _ENGAGE_TRIED_AREAS |= _load_engage_tried()
+        _ENGAGE_TRIED_AREAS.update(_load_engage_tried())   # 不许用 |=（会变局部变量）
         _save_engage_tried(_ENGAGE_TRIED_AREAS)
     except Exception:                        # noqa: BLE001
         pass
@@ -5760,10 +5768,6 @@ def _prompt_label_ours() -> str:
     auto 通道在部分界面里拿到的是"没有 UI 的背景层"（暂停面板已实测），
     F 提示文字同样可能读不到 ⇒ 优先用我们帧的 OCR。
     """
-    try:
-        rows = _ocr_frame_norm()
-    except Exception:                        # noqa: BLE001
-        return ""
     # ★ 2026-12-13（作者）：多条 F 提示**上下堆叠** ⇒ 用竖带读全部，再按白名单优先级挑。
     #   优先级：随意门（过区）> 战利品类（宝箱）> 事件 > 其余白名单；同级按 y 从上到下（近→远）。
     labels = read_prompt_labels()
@@ -5781,6 +5785,37 @@ def _prompt_label_ours() -> str:
     return labels[0][0]
 
 
+def _prompt_fallback_count() -> int:
+    """竖带读不到而退回单行兜底的累计次数（落盘，跨进程）。"""
+    import json
+    try:
+        p = _runtime_state_path()
+        if not p.is_file():
+            return 0
+        d = json.loads(p.read_text(encoding="utf-8", errors="replace") or "{}")
+        return int(d.get("prompt_fallback_count", 0) or 0)
+    except Exception:                        # noqa: BLE001
+        return 0
+
+
+def _record_prompt_fallback() -> None:
+    """兜底触发一次就 +1（写盘失败不影响流程）。"""
+    import json
+    try:
+        p = _runtime_state_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        old = {}
+        if p.is_file():
+            try:
+                old = json.loads(p.read_text(encoding="utf-8", errors="replace") or "{}")
+            except Exception:                # noqa: BLE001
+                old = {}
+        old["prompt_fallback_count"] = int(old.get("prompt_fallback_count", 0) or 0) + 1
+        p.write_text(json.dumps(old, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:                        # noqa: BLE001
+        pass
+
+
 def _prompt_label() -> str:
     """读 F 提示旁边的文字标签：区分「造物调试台」（台座）与「事件」（金框事件）等。"""
     from sr_od.app.div_uni.m7a_compat import auto
@@ -5792,8 +5827,15 @@ def _prompt_label() -> str:
             return lab
     except Exception:                        # noqa: BLE001
         pass
+    # ★ 2026-12-13（作者裁决）：保留兜底但**打日志 + 计数**。
+    #   竖带（read_prompt_labels）正常时不该走到这里；若长期 0 次触发，就说明兜底可以删。
+    #   计数落盘（键 prompt_fallback_count），累积到 --min 次后可考虑移除。
+    _record_prompt_fallback()
     try:
-        return (auto.get_single_line_text(crop=PROMPT_LABEL_CROP, max_retries=1) or "").strip()
+        _lab_old = (auto.get_single_line_text(crop=PROMPT_LABEL_CROP, max_retries=1) or "").strip()
+        log.info("F 标签：竖带没读到 ⇒ **退回单行兜底**（累计 %d 次）｜结果=%r",
+                 _prompt_fallback_count(), _lab_old)
+        return _lab_old
     except Exception:                        # noqa: BLE001
         return ""
 
@@ -8206,7 +8248,7 @@ def _screen_kind(bgr=None) -> str:
     #   差分宇宙的「週期演算」overlay 是半透明遮罩，**左上阶段行依然可见** ——
     #   原来先判阶段行 ⇒ 永远返回 in_run ⇒ 永远不去点「暂离」，只会反复按 ESC。
     _rows = _ocr_frame_norm(bgr)            # ★ 用我们自己的帧（OneDragon 通道看不到面板）
-    if _frame_region_has(RESET_CROP_PAUSE_WIDE, ("暂离", "结束并结算"), rows=_rows):
+    if _frame_region_has(RESET_CROP_PAUSE_WIDE, _UK.PAUSE_LEAVE + _UK.SETTLE_FORBIDDEN, rows=_rows):
         _rec_kind("pause", bgr, _rows)
         return "pause"
     _stage_hit = _frame_region_has(RESET_CROP_STAGE, ("/",), rows=_rows)
@@ -8266,7 +8308,9 @@ def _screen_kind(bgr=None) -> str:
 
     # ★ 2026-12-01（作者定稿）：**选择下一站（站点卡）**
     #   实测文案：「差分宇宙 / 选择下一站 / 选择一张站点卡 / 重抽 / 确定」
-    if ("选择下一站" in _JOIN or "选择一张站点卡" in _JOIN) and (
+    # ★ 2026-12-13：改用 ui_keys（唯一来源）—— 原来只认「选择一张站点卡」，
+    #   「选择站点卡」/4.1 区域改造页会被判 unknown ⇒ 单步 fail-closed 卡死。
+    if (_UK.any_in(_JOIN, _UK.STATION_NEXT) or _UK.any_in(_JOIN, _UK.STATION)) and (
             "站点卡" in _JOIN or "确定" in _JOIN):
         _rec_kind("station_select", bgr, _rows)
         return "station_select"
@@ -9553,11 +9597,17 @@ def _flow_step_once_raw(dry: bool = False) -> str:
         _dead_d = int(REF_DEAD_RATIO * REF_W)
         _w_d = int(abs(_dx2 - _dx1))
         if abs(_err_d) <= _dead_d:
+            # ★ 2026-12-13（作者裁决 A）：**按门宽分级前进**（远走大步、近走小步）。
+            #   实测 22:11 休整区(12/13)：固定 0.5s 时门宽每步只 +20~30px（210→294 用了 6 步，
+            #   每步 20 秒 ⇒ 进一个区要 5 分钟）。门宽是可靠的距离信号，用它定步长：
+            #     宽 <300px（远）⇒ 1.0s ≈2 米；<500px ⇒ 0.7s；≥500px（近）⇒ 0.5s 保持稳。
+            _step_s = 1.0 if _w_d < 300 else (0.7 if _w_d < 500 else 0.5)
             _send_key_raw("w", up=False)
             import time as _t6
-            _t6.sleep(0.5)
+            _t6.sleep(_step_s)
             _send_key_raw("w", up=True)
-            return (f"**睁眼门**已居中 cx={_cx_d} 宽={_w_d} ⇒ 走一步 W 0.5s（走向门）"
+            return (f"**睁眼门**已居中 cx={_cx_d} 宽={_w_d} ⇒ 走一步 W {_step_s:.1f}s"
+                    f"（按门宽分级：远大步/近小步）"
                     + (f"｜{_lab_note}" if _lab_note else ""))
         _dx_d = _dx_for_want(-_err_d)
         _turn_ctx("door_in_view_center", _mv.TURN_FINE, _dx_d)
