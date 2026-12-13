@@ -95,6 +95,55 @@ EXIT: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
     ("menu",       MENU_KEYS,                       ("esc",),                                "world"),
 )
 
+#: ★ 2026-12-13（作者裁决「甲」）：「在局内」到底指哪些界面。
+#:   这 5 个界面**只可能在局内出现**，见到任一都算「在局内」。
+#:   · in_run      —— 区域内自由走动（左上角有「位面」）
+#:   · choice      —— 选卡/选祝福/选方程/选面具（局内才弹）
+#:   · station     —— 选下一站（局内才弹）
+#:   · popup_close —— 局内升级提示（点击空白处关闭）
+#:   · pause       —— 暂停面板（副本里只有 暂离 / 结束并结算）
+#:   ⚠ 不把 world/menu/guide/du_* 算进来 —— 那些是**局外**，清区域会造成
+#:     2026-12-13 的『在大世界连按 ESC 找暂离』事故。
+IN_AREA_STATES: tuple[str, ...] = ("in_run", "choice", "station", "popup_close", "pause")
+
+#: 旧路径 `div_uni_auto.detect_state()` 的状态名 → ui_flow 状态名。
+#:   ★ 两套状态机并存期的**唯一对照表**（㉕ 闸门校验旧路径只能用这张表判局内）。
+#:   旧名 → 新名的依据是两者识别的是**同一个界面**（关键词同源）。
+LEGACY_STATE_ALIAS: dict[str, str] = {
+    "in_area": "in_run",
+    "pause_panel": "pause",
+    "pick_station": "station",
+    "bless_choose": "choice",
+    "pick_equation": "choice",
+    "pick_miracle": "choice",
+    "pick_mask": "choice",
+    "pick_curio": "choice",
+    "popup_blank": "popup_close",
+    "phone_menu": "menu",
+    "mode_select": "du_mode_select",
+    "settle": "du_home",
+    "event_dialog": "in_run",
+    "roulette": "in_run",
+    "device_curio": "in_run",
+    "leave_confirm": "in_run",
+    "misc_panel": "in_run",
+}
+
+
+def is_in_area_state(state: str | None) -> bool:
+    """这个界面状态算不算「在局内」——**唯一判据**（旧新两套状态名都认）。
+
+    作者 2026-12-13：是否在局内**只由状态机回答**；动作函数不许自己判界面。
+    旧名先经 ``LEGACY_STATE_ALIAS`` 归一，再查 ``IN_AREA_STATES``。
+    ``None``（OCR 没认出来）返回 False —— 不知道在不在局内时**不清区域**。
+    """
+    key = (state or "").strip()
+    if not key:
+        return False
+    key = LEGACY_STATE_ALIAS.get(key, key)
+    return key in IN_AREA_STATES
+
+
 #: 进场失败/退场失败的状态名（具名，日志里能直接看出卡在哪）
 FAIL_UNKNOWN = "BLOCKED_UNKNOWN_%s"
 FAIL_NO_EFFECT = "BLOCKED_NO_EFFECT_%s"      # 点了但状态没变

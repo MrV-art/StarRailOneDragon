@@ -5321,6 +5321,7 @@ def _v4_clear_by_kind(kind, budget=80):
         try:
             if press_f_checked(settle=1.0):
                 time.sleep(0.8)
+                # noqa: state-machine —— 判「按 F 后界面是否变了」，不判是否在局内
                 st = detect_state(verbose=False)[0]
                 if st in ('event_dialog', 'pick_station', 'bless_choose', 'roulette',
                           'device_curio', 'leave_confirm', 'misc_panel', 'popup_blank'):
@@ -7789,6 +7790,26 @@ def auto_entry(h, force_entry=False):
 #: 默认关；跑对照时 `$env:USE_FLOW_SHADOW=1`。影子模式**一个输入都不发**（见 m7a_port/shadow.py）。
 USE_FLOW_SHADOW = os.environ.get("USE_FLOW_SHADOW", "0") not in ("0", "", "false", "False")
 
+#: ㉕ 状态机守卫开关（2026-12-13）：1 = 非局内状态不清区域。设 0 回旧兜底行为（仅排查用）。
+USE_STATE_MACHINE_GUARD = os.environ.get("USE_STATE_MACHINE_GUARD", "1") not in (
+    "0", "false", "False")
+
+
+def _in_area_now(state) -> bool:
+    """「在局内吗」——**问状态机**（`ui_flow.is_in_area_state`，唯一判据）。
+
+    开关 `USE_STATE_MACHINE_GUARD=0` 时退回旧行为（永远 True，即『什么都清区域』）。
+    """
+    if not USE_STATE_MACHINE_GUARD:
+        return True
+    try:
+        from sr_od.app.div_uni.m7a_port import ui_flow as _UF
+
+        return bool(_UF.is_in_area_state(state))
+    except Exception as exc:                       # noqa: BLE001
+        log('      ⚠ 状态机判定异常（按「不在局内」处理）：%s' % exc)
+        return False
+
 
 def run(max_areas=14, dry=False, skip_entry=False, force_entry=False):
     report_templates()
@@ -8055,8 +8076,12 @@ def run(max_areas=14, dry=False, skip_entry=False, force_entry=False):
             continue
         if state == 'pause_panel':
             log('      · 在暂停面板（副本里只有 暂离 / 结束并结算）→ 走暂离重进')
-            if leave_and_rejoin(h) and clear_area(h, tries=1):
-                pick_station()
+            # ★ 2026-12-13（㉕）：暂离重进之后**重新问状态机**再清区域 ——
+            #   重进可能落到大厅/模式选择（那时不能清区域，否则又是『对着菜单清区域』）。
+            if leave_and_rejoin(h):
+                _st_after = detect_state(verbose=False)[0]
+                if _in_area_now(_st_after) and clear_area(h, tries=1):
+                    pick_station()
             continue
         if state == 'settle':
             log('      · 已到结算界面')
@@ -8074,6 +8099,16 @@ def run(max_areas=14, dry=False, skip_entry=False, force_entry=False):
         if is_event_ui():
             log('      · 当前停在事件界面 → 先把剧情走完')
             do_event_dialog()
+            continue
+
+        # ★★ 2026-12-13（作者裁决「甲」+ 闸门 ㉕）：**是否在局内只由状态机回答**。
+        #   事故：本兜底分支以前是『15 个 if 都没认领 ⇒ 就清区域』，于是
+        #   大世界/手机菜单也会进来清区域 —— 实测在大世界连按 4 次 ESC 找「暂离」
+        #   （大世界的 ESC 打开的是手机菜单，永远没有暂离）。
+        #   现在：非局内状态一律不碰区域动作，交给上面的状态表 / 重新进场。
+        if not _in_area_now(state):
+            log('      · 界面 %r 不属于局内（状态机判定）⇒ 不清区域，交给状态表' % (state,))
+            time.sleep(0.5)
             continue
 
         # ★ 清场 + 过门：小步走、边走边找 `[F]` 提示；把区域里的互动全清掉门才会醒
