@@ -2109,10 +2109,10 @@ def find_door_by_features(img=None, min_inliers=None):
         #   原来按内点数挑，会在"近处大门"和"远处小门"之间来回跳，导致方向摇摆 ✗
         if best is None or cand['w'] > best['w']:
             best = cand
-    if img is not None and False:
-        pass
-    else:
-        _FEAT_CACHE['res'] = best
+    # ★ 2026-12-14：原来是 `if img is not None and False: pass else: 写缓存`
+    #   —— `and False` 让分支恒走 else（vulture 报 unsatisfiable 'if'）。
+    #   改成直接写缓存（**行为完全不变**）。
+    _FEAT_CACHE['res'] = best
     return best
 
 
@@ -2791,9 +2791,12 @@ def approach_door(max_seconds=60, center_tol=120):
             log('      · ✓ 已推进（进度号 %s → %s）' % (_before, hud_progress()))
             return True
         log('      · 随机走后仍未推进（进度号仍是 %s）' % (hud_progress(),))
+        # ★ 2026-12-14：这里原来还写着
+        #     log('      · 兜底②未找到 → 兜底③：覆盖推进')
+        #     return coverage_clear(max_seconds=min(70.0, max_seconds))
+        #   但它们在 `return False` 之后 ⇒ **永不执行**（vulture 报 unreachable）。
+        #   删掉死代码；「兜底③ 是否该恢复」属行为变更，留给作者裁决（见 docs/待办.md）。
         return False
-        log('      · 兜底②未找到 → 兜底③：覆盖推进')
-        return coverage_clear(max_seconds=min(70.0, max_seconds))
 
     # ★ 段数 12 -> 30：0.55s/段，最多约 16 秒步行（对 10 米外的门够用）
     for seg in range(30):
@@ -3890,7 +3893,6 @@ def roam_search(max_seconds=90):
             walk(1.2)
             prev = band_of(screenshot())
             continue
-            pass
     log('      · 漫游 %.0f 秒结束（途中完成 %d 个互动）' % (max_seconds, done))
     return on_station_picker()
 

@@ -7599,7 +7599,12 @@ def _back_to_area(max_seconds: float = _EV_DIALOG_SECONDS) -> bool:
     while time.monotonic() - t0 < max_seconds:
         txt = _stage_text()
         try:
-            _panelish = bool(auto.find_element("点击空白处关闭", "text", 0.5)) if False else False
+            # ★ 2026-12-14：原来是 `bool(auto.find_element(...)) if False else False`
+            #   —— `if False` 把检测永久关掉（恒 False），vulture 报 unsatisfiable ternary。
+            #   改成显式常量（**行为完全不变**），并记下为什么关：
+            #   `auto` 通道在弹窗界面拿不到 UI 文本（实测「暂停面板」就是这样），
+            #   开着它会把「有阶段行」误判成「面板挡着」⇒ 永远不返回 True。
+            _panelish = False
         except Exception:                        # noqa: BLE001
             _panelish = False
         if txt and not _panelish:
