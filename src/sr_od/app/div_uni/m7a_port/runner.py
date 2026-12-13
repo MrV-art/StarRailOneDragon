@@ -2955,7 +2955,10 @@ def _door_template_paths():
 
 _DOOR_TPL_CACHE = {}
 
-def _find_door_by_templates(bgr=None, min_score: float = 0.65):
+# ★ 2026-12-13（作者裁决 A）：默认阈值 0.65 → **0.50**。
+#   实测 6 帧：真门 0.803 / 0.703 / **0.611**（贴脸）；无门帧 0.384 / 0.358 / **0.326**（招财猫招牌）。
+#   0.65 会把贴脸门漏掉（0.611），0.50 与两侧都有 ≥0.11 余量。
+def _find_door_by_templates(bgr=None, min_score: float = 0.50):
     """用**整门模板**找门（两段式：粗搜 + 全分辨率精修），返回 (box, score, tpl_name)。
 
     ★ 性能教训（2026-11-29 19:4x）：先把 5 模板 × 18 尺度直接在 **3840×2160 全帧**上跑，
@@ -3449,6 +3452,20 @@ def _pink_door_box(bgr=None):
     if best is None:
         return None
     _a, x, y, bw, bh = best
+    # ★★ 2026-12-13（作者裁决 A）：**粉色只作候选，必须模板校核**。
+    #   事故：财富区把「招财猫招牌」当门（粉色块 382x632），盲走复查误报"门已睁眼"
+    #   ⇒ 盲走计数被清零 ⇒ 12 步预算永远走不完。
+    #   实测：真门模板分 0.611~0.803；招牌 0.326、事件页 0.384、宝箱 0.358。
+    #   ⇒ 模板 <0.50 一律不算门（唯一实现：`_find_door_by_templates`）。
+    try:
+        _tb, _tsc, _tname = _find_door_by_templates(bgr=bgr, min_score=0.50)
+    except Exception as exc:                       # noqa: BLE001
+        log.debug("粉色候选的模板校核失败：%s", exc)
+        _tb, _tsc, _tname = None, 0.0, ""
+    if _tb is None:
+        log.info("粉色候选 (%dx%d @%d,%d) 模板分 %.3f <0.50 ⇒ **不是门**（%s）",
+                 bw, bh, x, y, _tsc, _tname or "-")
+        return None
     return ((x, y), (x + bw, y + bh))
 
 
@@ -5704,7 +5721,37 @@ def _our_battle_stage(self):
 #   标签文字（如「随意门」）在 **x 0.60~0.75 / y 0.51~0.59** 这一带。
 #   四组候选实测：现用→'F'；C(0.58,0.50,0.20,0.10)→'随意门'；
 #   C2(0.60,0.51,0.15,0.08)→'随意门'；E(0.62,0.52,0.18,0.08)→'随意门'。取 C2。
+#: F 提示标签的**单行**裁剪区（历史值，保留兼容）。
+#: 实测 8 帧（2026-12-01 门 ×6 / 2026-12-13 宝箱 ×2）标签中心固定在 (0.652~0.664, 0.566~0.567)。
 PROMPT_LABEL_CROP = (0.55, 0.51, 0.20, 0.08)
+
+#: ★ 2026-12-13（作者要求）：F 提示可能**多条上下堆叠** ⇒ 用竖向带一次读完。
+#:   米游社实测说明：交互项按「离你由近到远」从上到下排列。
+#:   带子覆盖 4~5 行（单行高约 0.055）。
+PROMPT_BAND_CROP = (0.52, 0.45, 0.30, 0.32)
+
+
+def read_prompt_labels() -> list:
+    """读 F 提示竖带里的**所有**标签，返回 ``[(label, ry), ...]``（按 y 从上到下）。
+
+    ★ 2026-12-13（作者）：F 互动只出现在屏幕特定区域，多条时**上下排列**。
+      实测标签中心 x≈0.65、单行 y≈0.567；带子取 y 0.45~0.77 覆盖 4~5 行。
+      由近到远从上到下（米游社实测），所以**列表顺序 = 交互优先级顺序**。
+    """
+    try:
+        rows = _ocr_frame_norm()
+    except Exception:                        # noqa: BLE001
+        return []
+    x1, y1, w, h = PROMPT_BAND_CROP
+    out = []
+    for txt, rx, ry in rows:
+        if not txt or not txt.strip():
+            continue
+        if not (x1 <= rx <= x1 + w and y1 <= ry <= y1 + h):
+            continue
+        out.append((txt.strip(), ry))
+    out.sort(key=lambda t: t[1])
+    return out
 
 
 def _prompt_label_ours() -> str:
@@ -5717,11 +5764,21 @@ def _prompt_label_ours() -> str:
         rows = _ocr_frame_norm()
     except Exception:                        # noqa: BLE001
         return ""
-    x1, y1, w, h = PROMPT_LABEL_CROP
-    for txt, rx, ry in rows:
-        if x1 <= rx <= x1 + w and y1 <= ry <= y1 + h and txt:
-            return txt
-    return ""
+    # ★ 2026-12-13（作者）：多条 F 提示**上下堆叠** ⇒ 用竖带读全部，再按白名单优先级挑。
+    #   优先级：随意门（过区）> 战利品类（宝箱）> 事件 > 其余白名单；同级按 y 从上到下（近→远）。
+    labels = read_prompt_labels()
+    if not labels:
+        return ""
+    _prio = ("随意门", "贵重战利品", "战利品", "混沌药箱", "事件", "结束", "退出")
+    for want in _prio:
+        for txt, _ry in labels:
+            if want in txt:
+                if len(labels) > 1:
+                    log.info("F 提示共 %d 条：%r ⇒ 选 %r", len(labels),
+                             [t for t, _ in labels], want)
+                return txt
+    # 都不在优先级表里 ⇒ 取最上面那条（最近）
+    return labels[0][0]
 
 
 def _prompt_label() -> str:
@@ -8450,6 +8507,19 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
                          "esc/leave/f/start/resume",
                          {"stage": _ocr_line(RESET_CROP_STAGE), "elapsed": round(_t.monotonic() - t0, 1)},
                          "success", acts=acts)
+                # ★ 2026-12-13（作者裁决 A）：**重置成功 ⇒ 清掉本区的"盲走找 F"计数**。
+                #   实测 21:06：重置后第 1 步直接显示 4/12（沿用了重置前的计数），
+                #   角色已回到区域起点，预算却少了 3 步 ⇒ 12 步永远走不满。
+                try:
+                    _bk = _current_area_key() or ""
+                    if _bk:
+                        _d_bw = _load_blind_walk()
+                        if _d_bw.pop(_bk, None) is not None:
+                            _save_blind_walk(_d_bw)
+                        _BLIND_WALK_COUNT.pop(_bk, None)
+                        log.info("重置后已清零本区盲走计数（%s）", _bk)
+                except Exception as exc:              # noqa: BLE001
+                    log.debug("重置后清零盲走计数失败：%s", exc)
                 log.info("重置完成：%.1fs（ESC %d / 暂离 %d / F %d / 开始 %d / 继续 %d）",
                          _t.monotonic() - t0, acts["esc"], acts["leave"], acts["f"],
                          acts["start"], acts["resume"])
@@ -9560,14 +9630,24 @@ def _flow_step_once_raw(dry: bool = False) -> str:
                             f" F 提示={_lab2!r}（白名单内）⇒ 立刻按 F 成功")
             _open2, _box2 = None, None
             try:
-                _open2, _box2 = _door_lock_state()
+                # ★ 2026-12-13（作者裁决 A）：**复用刚抓的帧**做轻量复查。
+                #   原来 `_door_lock_state()` 内部又 `_frame_grab()` + 跑 YOLO ⇒ 每步多 ~10 秒
+                #   （实测 34~51 秒/步）。这里传帧进去，只走眼-瞳模板这一条便宜路径。
+                _f2 = _frame_grab()
+                if _f2 is not None:
+                    _open2, _box2 = _door_lock_state(bgr=_f2)
             except Exception as exc:             # noqa: BLE001
                 log.debug("盲走后查门失败：%s", exc)
-            if _open2:
+            if _open2 and _box2 and _door_width(_box2) >= 120:
+                # ★ 2026-12-13：**必须真有框且有宽度**才算"门已出现"。
+                #   旧写法只看 `_open2`：招牌被误判时 box=None ⇒ 宽=0 也算发现门 ⇒ 计数被清零。
+                #   真门实测最小 329px（远距），120px 是安全带。
                 _BLIND_WALK_COUNT[_key_bw] = 0
                 _disk_bw[_key_bw] = 0
                 _save_blind_walk(_disk_bw)
-                _w2 = _door_width({"box": _box2}) if _box2 else 0
+                # ★ 2026-12-13：`_door_width(box)` 直接收 box；
+                #   之前写成 `_door_width({"box": _box2})` ⇒ 内部异常被吞 ⇒ 永远显示「宽=0px」。
+                _w2 = _door_width(_box2) if _box2 else 0
                 return (f"**门已进入视野且睁眼**（宽={_w2}px）⇒ 下一步走门"
                         f"（盲走第 {_n_bw + 1}/{_budget_bw} 步后被动发现，未额外转向）")
             return (f"**门态={_door_state} + 无事件** ⇒ 盲走第 {_n_bw + 1}/{_budget_bw} 步"
