@@ -418,6 +418,32 @@ def _sig_diff(a, b) -> float:
     return sum(abs(x - y) for x, y in zip(a, b)) / float(len(a))
 
 
+
+#: 事件页「右侧正文面板」ROI（只算这块的指纹，避开角色待机动画/背景光效）
+EVENT_TEXT_PANEL = (0.72, 0.03, 0.27, 0.58)
+
+
+def _panel_sig(crop_ratio=EVENT_TEXT_PANEL):
+    """取**指定区域**的灰度缩略指纹（判断这一块有没有变）。
+
+    ★ 2026-12-13：`_screen_sig()` 是**全屏** 40x22 指纹 + 阈值 0.05（在 mean-abs
+      灰度尺度上等于「完全没变」）⇒ 角色待机呼吸/背景光效都会让 `_changed` 恒 True
+      ⇒「画面连续没变」永远数不到 ⇒ 事件页一直点 ▼（实测 18:49 连点 3 次没反应）。
+      改成只看右栏正文面板，阈值 2.0（实测抖动 <1，翻页/换文案 >8）。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    try:
+        auto.take_screenshot()
+        img = auto.screenshot
+        if img is None:
+            return None
+        w, h = img.size
+        x, y, rw, rh = crop_ratio
+        box = (int(x * w), int(y * h), int((x + rw) * w), int((y + rh) * h))
+        return list(img.crop(box).convert("L").resize((32, 16)).getdata())
+    except Exception:                      # noqa: BLE001
+        return None
 #: 名牌 OCR 两级 ROI（2026-11-29 13:1x 用 5 张真帧标定，正负各半）：
 #:   一级 顶部12% x 中间64% 缩 0.5  → 实测 ~150ms（427ms→150ms 的关键）
 #:   二级 顶部25% 全宽（兜底）      → ~830ms，仅一级没命中时跑
@@ -6201,11 +6227,18 @@ def _handle_choice_page() -> bool:
     from sr_od.app.div_uni.m7a_port import choice as CH
     from sr_od.app.div_uni.m7a_port import ui_flow as _UF
 
+    # ★★ 2026-12-13（作者裁决 A）：**标题读不到就不许点**。
+    #   实测 18:38 事件「猜拳游戏」：事件页被当成选卡页 ⇒ 点画框中间 (964,839)、
+    #   再点右下空白 (3398,1940) ⇒ 报告「选中并确认生效」，实际界面一点没变、
+    #   而真正该点的「选择」按钮（我新加的多判据定位器）**根本没被走到**。
+    #   旧写法的注释理由是「战斗后选择页有新式版式」⇒ 那是猜测，代价是乱点。
+    #   正确做法：标题判不出来 ⇒ 返回 False，把控制权交回（ui_flow 用
+    #   `CHOICE_ROW_KEY=愿力满盈`/三卡结构判，比猜标题严格）。
     title = _choice_page_title()
     if not title:
-        log.info("选择页标题没读到（可能是战斗后选择页的新版式）⇒ 仍尝试按 ui_flow 选卡")
-    else:
-        log.info("选择页「%s」⇒ 交给 ui_flow.pick_choice", title)
+        log.info("选择页标题没读到 ⇒ **不点任何东西**，交回调用方（作者 2026-12-13 裁决 A）")
+        return False
+    log.info("选择页「%s」⇒ 交给 ui_flow.pick_choice", title)
 
     try:
         frame = _frame_grab()
@@ -6346,7 +6379,12 @@ def _handle_event_ui(max_pages: int = 12) -> bool:
 
     last_txt = ""
     same = 0
-    _event_prev_sig = _screen_sig()
+    # ★★ 2026-12-13：画面**连续不动**的轮数（独立于文字是否读得到）。
+    #   实测 18:46 事件「猜拳游戏」：正文 OCR 一直返回空 ⇒ `if txt and ...` 永不成立
+    #   ⇒ `same` 永远是 0 ⇒ 一直走 else 分支点「▼」(1585,719)，点了 9 次界面纹丝不动。
+    #   正确判据：**连续 2 轮画面没变** ⇒ 翻页无效 ⇒ 该走按钮定位（选择/确定）。
+    still = 0
+    _event_prev_sig = _panel_sig()
     for i in range(max_pages):
         # ★ 2026-12-01：**领奖弹窗**（reward_popup）要先点空白关掉，否则一直挡着。
         if _screen_kind() == "reward_popup":
@@ -6361,9 +6399,11 @@ def _handle_event_ui(max_pages: int = 12) -> bool:
         # 读右侧正文：翻页无变化 ⇒ 多半停在"选项页"（▼ 点不动），这时点「确定」
         # ★ 2026-11-29 12:2x 提速：先用**像素差**判断画面是否变了（≈5ms），
         #   没变就复用上次读到的正文，省掉一次裁剪 OCR（≈200ms/轮）。
-        _sig_now = _screen_sig()
-        _changed = (i == 0) or (_sig_diff(_event_prev_sig, _sig_now) > 0.05)
+        _sig_now = _panel_sig()
+        # 阈值 2.0：正文面板上角色待机抖动 <1，翻页/换文案 >8 ⇒ 能干净区分。
+        _changed = (i == 0) or (_sig_diff(_event_prev_sig, _sig_now) > 2.0)
         _event_prev_sig = _sig_now
+        still = 0 if _changed else (still + 1)
         if _changed:
             try:
                 txt = auto.get_single_line_text(crop=EVENT_CHOICE_CROP, max_retries=1) or ""
@@ -6376,7 +6416,9 @@ def _handle_event_ui(max_pages: int = 12) -> bool:
         else:
             same = 0
             last_txt = txt
-        if same >= 2:
+        if same >= 2 or still >= 2:
+            if still >= 2:
+                log.info("事件页画面连续 %d 轮没变（正文可能读不到）⇒ 按「没变化」处理", still)
             # ★★ 2026-12-13（作者裁决 A + 闸门 ㉖）：先走**多判据按钮定位**。
             #   实测 18:1x 事件「猜拳游戏」：正文读完后右下按钮从「▼」变成「**选择**」，
             #   而旧实现只认「确定」与固定坐标 ⇒ 反复点 ▼ 位置，面板不动、空转 57 秒。
@@ -6398,6 +6440,27 @@ def _handle_event_ui(max_pages: int = 12) -> bool:
                 continue
             if _loc is not None and _loc.reject:
                 log.info("事件页按钮未定位：%s ⇒ 退回旧路径", _loc.reject)
+            # ★★ 2026-12-13（作者裁决 A）：**选项优先**。
+            #   实测：本页「确定」在选中前**不可见**，而选项用 `❇` 判据能正常读到
+            #   （(0.801,0.343) / (0.807,0.568)）。旧顺序把「确定不可见」当成「不是选项页」
+            #   ⇒ 去用文案兜底（本事件文案无「获得/星祝福/宇宙碎片」）⇒ 点空。
+            #   新顺序：① 有选项 ⇒ 点一项（再等「确定」露出并点掉）
+            #           ② 没选项 ⇒ 用定位器找按钮 ③ 都没有 ⇒ 翻页。
+            _opts = _event_options_right()
+            if _opts:
+                log.info("事件页是**选项页**（%d 个选项）⇒ 随机选一项", len(_opts))
+                _ok_opt, _why_opt = _event_option_pick()
+                if _ok_opt:
+                    log.info("事件选项已确认：%s", _why_opt)
+                    _decide("event_option", result=_why_opt)
+                    still = 0
+                    same = 0
+                    last_txt = ""
+                    continue
+                log.warning("事件选项无法确认：%s ⇒ 继续找别的出路", _why_opt)
+                _decide("event_option", result=_why_opt)
+                if _why_opt and str(_why_opt).startswith("BLOCKED_"):
+                    return False
             pos = _find_text_pos("确定")
             # ★ 2026-11-28 15:5x：闭环点击 —— 点完验证"右侧正文变化 / 阶段行恢复"，
             #   否则重试一次（实机曾连点 7 次无效，因为坐标偏了 117px）。
