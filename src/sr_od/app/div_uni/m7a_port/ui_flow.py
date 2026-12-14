@@ -157,6 +157,16 @@ LEGACY_STATE_ALIAS: dict[str, str] = {
     "device_curio": "in_run",
     "leave_confirm": "in_run",
     "misc_panel": "in_run",
+    # ★ 2026-12-14（连续跑实测）：`runner._screen_kind()` 用的是**另一套名字**，
+    #   这里补齐到局内状态，否则 `screen.is_in_run()` 在「选择祝福/选站点/奖励弹窗」
+    #   这些全屏面板上一律 False ⇒ ensure_ready 以为不在局内 ⇒ 跑入口里瞎点。
+    "choice_page": "choice",        # 选择祝福/方程/奇物
+    "station_select": "station",    # 选择站点卡
+    "reward_popup": "popup_close",  # 「获得物品」弹窗
+    "supply_popup": "popup_close",
+    "item_desc": "popup_close",     # 道具说明框（点 X 关）
+    "event_panel": "in_run",        # 事件对话面板
+    "enemy_info": "in_run",
 }
 
 

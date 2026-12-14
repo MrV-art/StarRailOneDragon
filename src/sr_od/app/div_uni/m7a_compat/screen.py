@@ -137,6 +137,19 @@ def is_in_run() -> bool:
     title = auto.get_single_line_text(crop=TITLE_CROP, max_retries=1) or ""
     if title and any(t in title for t in IN_RUN_TITLES):
         return True
+    # ★ 2026-12-14（要跑连续跑时实测）：上面三条都会漏「选择祝福 / 选择奖励」这种
+    #   **全屏面板** —— 阶段图标与阶段行都被面板盖住，标题区也不是 IN_RUN_TITLES 里的词。
+    #   此时 `current_screen()` 也返回 unknown ⇒ ensure_ready 以为"不在局内"⇒ 跑入口里瞎点。
+    #   唯一实现是 `runner._screen_kind()` + `ui_flow.IN_AREA_STATES`（闸门 ㉕ 定案），
+    #   这里只做**委托**，不另写判据。
+    try:
+        from sr_od.app.div_uni.m7a_port import runner as _R
+        from sr_od.app.div_uni.m7a_port import ui_flow as _UF
+
+        if _UF.is_in_area_state(_R._screen_kind()):
+            return True
+    except Exception:                                    # noqa: BLE001
+        pass
     return False
 
 

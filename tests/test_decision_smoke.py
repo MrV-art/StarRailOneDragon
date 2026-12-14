@@ -450,3 +450,50 @@ def test_enemy_info_state_in_ui_flow_tables():
     assert row[2] == ("close_enemy_info",), "动作必须是关面板"
     assert F.classify("敌方信息|详情|技能|第1波|等级86") == "enemy_info"
     assert F.classify("(10/13)第三位面-事件|状态效果") == "in_run"
+
+# ────────────────────────── 站点卡：读卡名 + 优先级 ──────────────────────────
+
+
+def test_station_cards_parsed_from_rows():
+    """卡名从 OCR 行里读（不再是"名字→固定坐标"的盲点）。"""
+    R = _R()
+    rows = [("精英", 0.25, 0.47), ("战斗", 0.50, 0.47), ("冒险", 0.75, 0.47),
+            ("说明正文", 0.50, 0.80)]
+    cards = R._station_cards_from_rows(rows)
+    assert [c[0] for c in cards] == ["精英", "战斗", "冒险"], "必须按 x 从左到右排序"
+    assert all(0.40 <= c[2] <= 0.62 for c in cards), "只取卡面文字带"
+
+
+def test_station_pick_uses_policy_not_hardcoded_points():
+    """★ 事故（2026-12-14 2/13 进冒险）：旧实现按「战斗→精英→商店」的**固定坐标**连点三下，
+    最后一次点击生效 ⇒ 抽到哪张算哪张。现在必须**先读卡名**、走 station_policy。"""
+    from pathlib import Path
+    src = (Path(__file__).resolve().parent.parent
+           / "src/sr_od/app/div_uni/m7a_port/runner.py").read_text(encoding="utf-8")
+    i = src.index("def _pick_station(")
+    j = src.index("\ndef ", i + 10)
+    body = src[i:j]
+    assert "_station_cards_from_rows(" in body, "必须读卡名"
+    assert "SP.best_of(" in body, "必须走唯一实现 station_policy"
+    assert "STATION_CARD_POINTS" not in body, "不许再用「名字→固定坐标」的盲点表"
+    assert "for name in prefer" not in body, "不许再把三张卡全点一遍"
+
+
+def test_station_policy_has_adventure_last():
+    """作者 2026-12-14：「冒险放在异常后面」。"""
+    from sr_od.app.div_uni.m7a_port import station_policy as SP
+    order = list(SP.STATION_PRIORITY)
+    assert order[-1] == "冒险", "冒险必须排最后"
+    assert order[-2] == "异常", "异常必须紧挨在冒险之前"
+    assert SP.rank("冒险") > SP.rank("异常")
+    assert not SP.is_fixed("冒险"), "冒险不是固定区域"
+
+
+def test_station_policy_adventure_lowest_priority():
+    """有别的可选时不会挑冒险；只剩冒险时才选它。"""
+    from sr_od.app.div_uni.m7a_port import station_policy as SP
+    assert SP.best_of(["冒险", "异常"]) == "异常"
+    assert SP.best_of(["冒险", "战斗"]) == "战斗"
+    assert SP.best_of(["冒险"]) == "冒险"
+    # 固定区域仍然优先于一切
+    assert SP.best_of(["冒险", "首领"]) == "首领"

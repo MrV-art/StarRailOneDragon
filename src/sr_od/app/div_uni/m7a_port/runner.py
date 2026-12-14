@@ -6955,22 +6955,103 @@ def _find_random_door(self, max_turns: int = 8, deg: float = 45.0) -> bool:
     return False
 
 
-def _pick_station(prefer: tuple[str, ...] = ("战斗", "精英", "商店")) -> bool:
-    """在「选择一张站点卡」界面点一张卡 + 确定。
 
-    没 OCR 卡片文字（卡片文案在图标下方，识别不稳），按偏好顺序取已知坐标；
-    失败也不致命：再点一次「确定」即可。
+def _find_random_door(self, max_turns: int = 8, deg: float = 45.0) -> bool:
+    """原地环视找出口：**F 提示标签为「随意门」**即命中。
+
+    ★ 2026-11-26 02:0x 定案：出口就是一扇**粉色带眼睛的「随意门」**，站在门前
+      F 提示的文字标签直接写着「随意门」。这比 YOLO 门框可靠得多
+      （YOLO 会把装饰门/台座也框成门，我们为此浪费了数小时）。
+    """
+    # ★ 2026-11-26 02:4x 实机修正：视觉匹配原来只在**当前朝向**试一次，
+    #   而门常在侧后方 ⇒ 必须**每个方向都试视觉**，再看 F 标签（近处兜底）。
+    for i in range(max_turns):
+        box = _any_door_box(self)
+        if box is not None:
+            log.info("第 %d/%d 个方向**视觉**命中随意门 ⇒ 转身走过去（F 标签为闸门）",
+                     i + 1, max_turns)
+            _turn_to_door(box, max_steps=3)
+            if _approach_door_checked(self, box, None, max_seconds=20.0):
+                _decide("find_door", ok=True, path="visual", box=box)
+                return True
+            log.info("该候选接近后没确认「随意门」⇒ 拉黑，继续环视")
+            _mark_ev(box)
+            continue
+        if _f_prompt_stable(2, 0.12):
+            lab = _prompt_label()
+            if _is_random_door_label(lab):
+                log.info("第 %d/%d 个方向看到「%s」⇒ 按 F 进门", i + 1, max_turns, lab)
+                _decide("find_door", ok=True, path="label", label=lab)
+                return _press_f_series(None)
+        _turn_ctx("after_battle_find_door", "search", deg / 120.0)          # 一次约 45°
+        time.sleep(0.25)
+    log.info("环视 %d 个方向没找到「随意门」标签", max_turns)
+    _decide("find_door", ok=False, turns=max_turns)
+    return False
+
+
+def _station_cards_from_rows(rows) -> list:
+    """从 OCR 行里读出**站点卡的名字**：``[(name, rx, ry), ...]``（按 x 从左到右）。
+
+    ★ 2026-12-14（事故）：`_pick_station` 原来**根本不读卡面**，用
+      `STATION_CARD_POINTS = {"精英": (688,607), "战斗": (950,607), "商店": (1208,607)}`
+      把三个坐标依次点一遍（最后一次点击生效）⇒ 抽到哪张算哪张 —— 这就是
+      2/13 为什么会进「冒险」（清单里压根没有冒险，根本没参考清单）。
+
+    卡名带在卡面下方（实测「祝福」页同一版式：三张卡 x≈0.25/0.50/0.75，名字 y≈0.47）。
+    这里只取**中间那一条带**的名字，避免把描述正文当卡名。
+    """
+    from sr_od.app.div_uni.m7a_port import station_policy as _SP
+    from sr_od.app.div_uni.m7a_port.ocr_text import normalize as _nrm
+
+    out = []
+    names = tuple(_SP.ALL_STATIONS)
+    for (txt, rx, ry) in (rows or []):
+        t = _nrm(txt or "")
+        if not t:
+            continue
+        if not (0.40 <= ry <= 0.62):          # 卡面文字带
+            continue
+        if not (0.18 <= rx <= 0.82):          # 三张卡所在横向范围
+            continue
+        for nm in names:
+            if nm and nm in t:
+                out.append((nm, rx, ry))
+                break
+    out.sort(key=lambda r: r[1])
+    return out
+
+
+def _pick_station(prefer: tuple[str, ...] | None = None) -> bool:
+    """「选择下一站（站点卡）」：**先读卡名**，用 `station_policy` 挑，再点那一张。
+
+    返回是否成功点了卡+确定。读不到卡名就**不盲点**（返回 False，交上层重试）。
     """
     from sr_od.app.div_uni.m7a_compat import auto
+    from sr_od.app.div_uni.m7a_port import station_policy as _SP
 
-    for name in prefer:
-        pt = STATION_CARD_POINTS.get(name)
-        if not pt:
-            continue
-        log.info("选择站点卡：%s @%r", name, pt)
-        _decide("station_pick", card=name, point=pt)
-        auto.click_element_with_pos(((pt[0] - 3, pt[1] - 3), (pt[0] + 3, pt[1] + 3)))
-        time.sleep(0.9)
+    cards = []
+    try:
+        cards = _station_cards_from_rows(_ocr_frame_norm())
+    except Exception as exc:                        # noqa: BLE001
+        log.warning("站点卡：读卡名失败 %s: %s", type(exc).__name__, exc)
+
+    if not cards:
+        log.info("站点卡：读不到卡面文字 ⇒ 不盲点（交上层重试；旧实现会盲点三下）")
+        _decide("station_pick", ok=False, why="no_card_text")
+        return False
+
+    cands = [nm for nm, _x, _y in cards]
+    best = _SP.best_of(cands)
+    log.info("站点卡：候选=%s → 选「%s」（rank=%s）",
+             cands, best, _SP.rank(best) if best else None)
+    _decide("station_pick", cards=cands, best=best)
+    hit = next((c for c in cards if c[0] == best), None)
+    if hit is None:
+        return False
+    _nm, rx, ry = hit
+    _send_click_norm(rx, ry)                       # 点卡面文字（在卡内）
+    time.sleep(0.9)
     x, y = STATION_CONFIRM
     log.info("点「确定」@(%d,%d)", x, y)
 
@@ -8360,7 +8441,11 @@ def _screen_kind(bgr=None) -> str:
     if _stage_hit:
         stage = ""
     elif bgr is not None:
-        stage = _stage_text_from_frame(bgr) or _ocr_line(RESET_CROP_STAGE)
+        # ★ 2026-12-14：**传了帧就绝不许回落实机 OCR** —— 这是我早上加 `_stage_text_from_frame`
+        #   时留下的尾巴：`or _ocr_line(...)` 会在离线帧读不到阶段行时去读**当前实屏**，
+        #   于是 11 个离线 fixture 全被判成 in_run（实屏正好在 2/13 局内）。
+        #   离线判定必须只看传进来的那一帧（调用方保证形状/契约）。
+        stage = _stage_text_from_frame(bgr)
     else:
         stage = _ocr_line(RESET_CROP_STAGE)
     if _stage_hit or ("/" in stage and any(ch.isdigit() for ch in stage)):
