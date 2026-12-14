@@ -1,0 +1,8 @@
+{
+  "note": "闸门 ㉞ OCR 预算基线（实测最大值，只做上限）",
+  "values": {
+    "screen_kind_ocr": 2,
+    "screen_kind_grab": 2,
+    "gate_cheap_ocr": 0
+  }
+}

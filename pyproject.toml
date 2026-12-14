@@ -32,3 +32,8 @@ dev = [
 [tool.uv]
 package = false
 cache-dir = "./.install/uv_cache"
+
+[tool.pytest.ini_options]
+# 2026-12-15（FMEA F1）：单测超时 —— 递归/死等会卡 400+ 秒，用 180s 硬上限 + 打栈
+timeout = 180
+timeout_method = "thread"
