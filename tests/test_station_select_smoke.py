@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -39,6 +40,10 @@ def _stub_env(monkeypatch, cards, *, click_confirm=True, gone=True, stage_area="
     monkeypatch.setattr(R, "_stage_key", lambda *a, **k: ("1", "13", "?", stage_area), raising=False)
     monkeypatch.setattr(R, "_is_known_area", lambda s: s in ("战斗", "精英", "空白", "商店", "首领", "休整"),
                         raising=False)
+    # ★ 2026-12-15：**测试不能写真实 runtime_state.json**（上次把 last_selected_area 污染成「战斗」）
+    import tempfile as _tf
+    _tmp = os.path.join(_tf.gettempdir(), "dsh_test_runtime_state_%d.json" % os.getpid())
+    monkeypatch.setattr(R, "_runtime_state_path", lambda: Path(_tmp), raising=False)
     return R, clicks
 
 
@@ -91,11 +96,13 @@ def test_selected_area_is_persisted(monkeypatch):
     """选卡成功 ⇒ 记下 `last_selected_area`（L4′ 来源一致用）。"""
     R, clicks = _stub_env(monkeypatch, [("战斗", 0.60)])
     saved = {}
-    monkeypatch.setattr(R, "_save_last_selected_area", lambda n: saved.setdefault("area", n),
+    monkeypatch.setattr(R, "_save_last_selected_area",
+                        lambda n, expect_cur=None: saved.update(area=n, expect_cur=expect_cur),
                         raising=False)
     ok, _why = R._handle_station_select()
     assert ok is True
     assert saved.get("area") == "战斗"
+    assert saved.get("expect_cur") == "1", "必须带阶段号（L4′ 按它判断记录是否过期）"
 
 def test_no_frame_and_ocr_exception(monkeypatch):
     """抓帧失败 / OCR 抛异常 ⇒ 两条早退分支（不许崩）。"""

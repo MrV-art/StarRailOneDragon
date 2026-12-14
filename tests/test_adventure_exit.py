@@ -38,7 +38,8 @@ def _setup(monkeypatch, *, rows_area="冒险", crop_area="冒险", last_selected
     R = _R()
     monkeypatch.setattr(R, "_stage_text_from_frame", lambda f: f"（2/13）第一位面-{crop_area}",
                         raising=False)
-    monkeypatch.setattr(R, "_load_last_selected_area", lambda: last_selected, raising=False)
+    meta = {"area": last_selected, "expect_cur": "2"} if last_selected else {}
+    monkeypatch.setattr(R, "_load_last_selected_meta", lambda: meta, raising=False)
     monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: "frame", raising=False)
     return R, _rows(rows_area)
 
@@ -82,7 +83,7 @@ def test_conflict_word_vetoes(monkeypatch):
     R = _R()
     monkeypatch.setattr(R, "_stage_text_from_frame", lambda f: "（2/13）第一位面-战斗冒险",
                         raising=False)
-    monkeypatch.setattr(R, "_load_last_selected_area", lambda: "", raising=False)
+    monkeypatch.setattr(R, "_load_last_selected_meta", lambda: {}, raising=False)
     rows = [("(2/13）第一位面-战斗冒险", 0.09, 0.03)]
     # `_canon_station` 会取最长匹配（战斗）⇒ 不会判成冒险；这里是额外保险
     assert R._unsupported_area_exit_needed(rows=rows, frame="frame") in ("", "战斗")
@@ -94,3 +95,24 @@ def test_state_machine_has_adventure_exit_row():
     assert "adventure_exit" in [r[0] for r in F.EXIT], "状态机 EXIT 表要有 adventure_exit"
     assert "冒险" in F.UNSUPPORTED_AREA_ACTIONS, "表里要有冒险"
     assert F.UNSUPPORTED_AREA_ACTIONS["冒险"] == "settle_exit"
+
+def test_stale_record_does_not_veto(monkeypatch):
+    """旧键 `last_selected_area='战斗'`（无 meta）⇒ 忽略（读档/换局，记录过期）。"""
+    R, rows = _setup(monkeypatch)
+    monkeypatch.setattr(R, "_load_last_selected_meta", lambda: {}, raising=False)
+    monkeypatch.setattr(R, "_load_last_selected_area", lambda: "战斗", raising=False)
+    assert R._unsupported_area_exit_needed(rows=rows, frame="frame") == "冒险"
+
+
+def test_record_for_same_stage_vetoes(monkeypatch):
+    """选卡记录说「战斗」，且阶段号对得上（expect_cur=2）⇒ 不信冒险。"""
+    R, rows = _setup(monkeypatch, last_selected="战斗")
+    assert R._unsupported_area_exit_needed(rows=rows, frame="frame") == ""
+
+
+def test_record_for_other_stage_does_not_veto(monkeypatch):
+    """记录是上一局的（expect_cur=5，当前是 2）⇒ 当过期，放行。"""
+    R, rows = _setup(monkeypatch)
+    monkeypatch.setattr(R, "_load_last_selected_meta",
+                        lambda: {"area": "战斗", "expect_cur": "5"}, raising=False)
+    assert R._unsupported_area_exit_needed(rows=rows, frame="frame") == "冒险"
