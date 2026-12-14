@@ -106,6 +106,11 @@ EXIT: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
     #   标题同样是「选择站点卡」⇒ 由 pick_station 动作里的"先点确定"兜掉，
     #   作者原话：「懒得分辨，识别右下角的这个确定点就行」。
     ("station",    STATION_KEYS,                     ("pick_station",),                       "popup_close"),
+    # ★ 2026-12-14（作者：「那个面板也加入状态机呗」）：**「敌方信息」面板**（按 Z 弹出的敌人详情）。
+    #   实测（tests/data/enemy_info_panel.png）：OCR 有「敌方信息 / 详情 / 技能 / 第1波」。
+    #   面板开着会**遮住左上阶段行** ⇒ 旧逻辑把『阶段行读不到』当『进战成功』（假成功），
+    #   于是怪没打、门没开、转圈找门死循环。现在是独立状态，动作=ESC 关掉。
+    ("enemy_info",  ("敌方信息", "敌人信息"),          ("close_enemy_info",),                   "in_run"),
     # 升级提示是**可选**的：没出现时下一轮直接判成 in_run，不会卡住
     ("popup_close", ("点击空白处关闭",),              ("click_blank",),                        "in_run"),
     ("in_run",     ("位面",),                           ("pause_leave",),                        "world"),
@@ -239,6 +244,10 @@ def classify(texts: str) -> str:
     #   ★ 必须判在 in_run 之前 —— 这页有「周期演算（13/13)」，会被 IN_RUN_RE 命中。
     if ("分析报告" in txt or "探索成功" in txt) and ("返回主界面" in txt or "探索队伍" in txt):
         return "settle_report"
+
+    # ③.0 「敌方信息」面板（会遮住阶段行 ⇒ 必须判在 in_run 之前）
+    if "敌方信息" in txt or "敌人信息" in txt:
+        return "enemy_info"
 
     # ③ 局内（左上阶段行 (5/13) / 位面-事件）
     if IN_RUN_RE.search(txt):
@@ -574,6 +583,13 @@ def _act(action: tuple) -> bool:
             return True
         log.warning("[站点页] 没找到「确定」按钮")
         return False
+    if kind == "close_enemy_info":
+        # 「敌方信息」面板：ESC 关掉（Z 是开关，先 ESC 更稳）。唯一实现在 runner。
+        from sr_od.app.div_uni.m7a_port import runner as _R
+
+        ok = _R._close_enemy_info()                  # noqa: SLF001
+        return bool(ok)
+
     if kind == "click_blank":
         # 弹窗关闭：**先 ESC，再点空白**。
         # ★ 2026-12-10 实测：「方程展开」弹窗点空白(400,1700) 完全无效，ESC 一下即关；

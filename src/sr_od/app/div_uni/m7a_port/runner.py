@@ -1596,7 +1596,7 @@ def _approach_and_attack(self, max_steps: int = 10) -> bool:
     from sr_od.app.div_uni.m7a_compat import auto
 
     for step in range(1, max_steps + 1):
-        (_check_attack_enabled() and auto.mouse_click(REF_CX, REF_W * 9 // 16))
+        (_check_attack_enabled() and auto.mouse_click(REF_CX, REF_H // 2))
         time.sleep(0.35)
         if auto.find_element(STAGE_TEMPLATE, "image", 0.9, crop=STAGE_CROP) is None:
             log.info("阶段图标消失 ⇒ 已进入战斗（第 %d 步）", step)
@@ -1809,6 +1809,30 @@ def _stage_key(txt: str | None = None):
     """
     """阶段行 → (序号, 总数, 位面, 区域)。"""
     return _parse_stage(txt if txt is not None else _stage_text())
+
+
+def _entered_battle(key0, k) -> bool:
+    """**进战判据（唯一实现）**：阶段行内容变了 ⇒ 进战；读不到 ⇒ 必须用战斗 UI 复核。
+
+    ★ 2026-12-14 实机（1/13 战斗区，08:54）：平A 后 OCR 抖了一帧读到 None，
+      旧写法 `k is None or k != key0` 直接判「开怪成功」⇒ 16 秒后又判「战斗结束」，
+      而**怪根本没打**（门也没开）⇒ 之后一路转圈找门、重置、死循环。
+      那天日志还有两条「鼠标移动越界 (1920, 2160)」—— 光标压根没移到画面中间。
+
+    语义：
+      * ``k`` 非空 ⇒ 只要与 ``key0`` 不同就算进战；
+      * ``k is None``（读不到）⇒ 用 ``_in_battle_now()`` 看战斗 UI 是否真的出现，
+        看不到就按「没进战」处理（继续打/继续走），**不许**报成功。
+    """
+    if key0 is None:
+        return False
+    if k is not None:
+        return k != key0
+    try:
+        return bool(_in_battle_now())
+    except Exception as exc:                 # noqa: BLE001
+        log.debug("进战复核失败（按未进战处理）：%s", exc)
+        return False
 
 # ---------------------------------------------------------------- 走门
 def _door_box(du):
@@ -5411,14 +5435,14 @@ def _battle_step(max_walk: float = 3.0) -> str:
     if not _check_attack_enabled():
         return "确认有敌人，但 ATTACK_ENABLED=False ⇒ 跳过平A"
     try:
-        auto.mouse_move(REF_CX, REF_W * 9 // 16)
+        auto.mouse_move(REF_CX, REF_H // 2)
     except Exception:                                  # noqa: BLE001
         pass
     time.sleep(0.1)
     _left_click()
     time.sleep(0.6)
     k = _stage_key()
-    if key0 is not None and (k is None or k != key0):
+    if _entered_battle(key0, k):
         _log_battle_toggles("进战")
         return f"开怪成功：阶段行变化（{key0!r} → {_stage_text()!r}）"
     # 没进战 ⇒ 朝目标再走一小步，下一轮继续
@@ -5530,7 +5554,7 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
             # 2026-11-29 14:2x（作者：差分宇宙的怪站着不动；攻击距离因角色而异）：
             #   攻击 → 小幅前进 → 再攻击，最多 10 步（约 4 米）。
             for _ in range(10):
-                auto.mouse_move(REF_CX, REF_W * 9 // 16)
+                auto.mouse_move(REF_CX, REF_H // 2)
                 time.sleep(0.1)
                 _left_click()
                 time.sleep(0.5)
@@ -5538,7 +5562,7 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
                 # ★ 2026-11-28 16:1x 实机误报：进战瞬间阶段行从 None 变 ''，原来 `k is None` 就判成功
                 #   （日志 '阶段行变化（None → \'\'）'）⇒ 平A没打中也以为开怪了。
                 #   正确语义：**之前必须看得到阶段行**，之后『消失』或『内容变了』才算进战。
-                if key0 is not None and (k is None or k != key0):
+                if _entered_battle(key0, k):
                     log.info("开怪成功：阶段行变化（%r → %r）", key0, _stage_text())
                     _log_battle_toggles("进战")
                     return True
@@ -8161,6 +8185,36 @@ def _ocr_frame_norm(bgr=None):
     return out
 
 
+def _stage_text_from_frame(bgr) -> str:
+    """从**指定帧**读左上阶段行（裁剪 `screen.IN_RUN_LINE_CROP` 后 2× 放大再 OCR）。
+
+    为什么需要（2026-12-14 实机）：`_screen_kind(bgr)` 传了帧时，旧代码**禁止**回落 auto 通道
+    （那会去读实时屏幕，把离线用例判成实机）。但全屏 OCR（`_ocr_frame_norm`）对左上角
+    那行小字**不可靠**：实测整帧只读到 6 行、阶段行整个丢失 ⇒ `_screen_kind` 判 unknown
+    ⇒ 单步 fail-closed「不动作」，而 `_stage_text()`（走 auto 裁剪 OCR）却能读出来。
+    这里对**传入的帧**做同一块裁剪 + 放大，既不离线读实时屏，也不丢阶段行。
+    """
+    if bgr is None:
+        return ""
+    try:
+        import cv2
+
+        from sr_od.app.div_uni.m7a_compat import auto, screen
+
+        h, w = bgr.shape[:2]
+        x, y, cw, ch = screen.IN_RUN_LINE_CROP
+        crop = bgr[int(y * h):int((y + ch) * h), int(x * w):int((x + cw) * w)]
+        if crop.size == 0:
+            return ""
+        crop = cv2.resize(crop, (crop.shape[1] * 2, crop.shape[0] * 2),
+                          interpolation=cv2.INTER_CUBIC)
+        res = auto._ocr.recognize(crop) or []       # noqa: SLF001
+    except Exception as exc:                        # noqa: BLE001
+        log.debug("_stage_text_from_frame 失败 %s: %s", type(exc).__name__, exc)
+        return ""
+    return " ".join((txt or "").strip() for _box, (txt, _sc) in res).strip()
+
+
 def _frame_region_has(crop, keywords, rows=None) -> bool:
     """在**我们自己的帧**的 OCR 结果里找关键词（crop 用 0~1 比例）。"""
     rows = rows if rows is not None else _ocr_frame_norm()
@@ -8288,10 +8342,27 @@ def _screen_kind(bgr=None) -> str:
     if _frame_region_has(RESET_CROP_PAUSE_WIDE, _UK.PAUSE_LEAVE + _UK.SETTLE_FORBIDDEN, rows=_rows):
         _rec_kind("pause", bgr, _rows)
         return "pause"
+    # ★ 2026-12-14：**「敌方信息」面板**必须先判 —— 它遮住左上阶段行，
+    #   旧代码于是把阶段行读成空 ⇒ 判 unknown（单步 fail-closed）或误判 in_run。
+    #   判据/关闭都复用已有实现（`_enemy_info_open` / `_close_enemy_info`），不新造。
+    try:
+        if _enemy_info_open():
+            _rec_kind("enemy_info", bgr, _rows)
+            return "enemy_info"
+    except Exception as _e_ei:                  # noqa: BLE001
+        log.debug("敌方信息面板判定失败（忽略）：%s", _e_ei)
+
     _stage_hit = _frame_region_has(RESET_CROP_STAGE, ("/",), rows=_rows)
     # ★ 离线判定（传了 bgr）时**不许**回落 auto 通道 —— 那会去读当前实机屏幕，
     #   把离线用例判成实机状态（2026-11-30 实测：du_home 用例被判 in_run）
-    stage = "" if (_stage_hit or bgr is not None) else _ocr_line(RESET_CROP_STAGE)
+    # ★ 2026-12-14：传了帧时也要读阶段行（用**该帧**的裁剪 OCR，不去读实时屏）——
+    #   否则全屏 OCR 丢那行小字 ⇒ 判 unknown ⇒ 单步 fail-closed。
+    if _stage_hit:
+        stage = ""
+    elif bgr is not None:
+        stage = _stage_text_from_frame(bgr) or _ocr_line(RESET_CROP_STAGE)
+    else:
+        stage = _ocr_line(RESET_CROP_STAGE)
     if _stage_hit or ("/" in stage and any(ch.isdigit() for ch in stage)):
         _rec_kind("in_run", bgr, _rows)
         return "in_run"
@@ -8445,6 +8516,13 @@ def _screen_kind(bgr=None) -> str:
     if _tl_top and _right_panel and any(t.strip() == "事件" for (t, _x, _y) in _rows):
         _rec_kind("event_panel", bgr, _rows)
         return "event_panel"
+
+    # ★ 2026-12-14（作者：「那个面板也加入状态机呗」）：**「敌方信息」面板**。
+    #   实测（tests/data/enemy_info_panel.png）：OCR「敌方信息 / 详情 / 技能 / 第1波」。
+    #   它遮住左上阶段行 ⇒ 必须判在 in_run 之前，否则会被当成「进战/无阶段行」。
+    if "敌方信息" in _JOIN or "敌人信息" in _JOIN:
+        _rec_kind("enemy_info", bgr, _rows)
+        return "enemy_info"
 
     # ★ 2026-12-14（作者裁决 A）：**结算报告页**必须先判 —— 这一页也有「差分宇宙」，
     #   原来被判成 world_entrance ⇒ 单步"暂不处理"，卡在结算页。
@@ -9484,6 +9562,17 @@ def _flow_step_once_raw(dry: bool = False) -> str:
                 return "大厅 ⇒ %s（%s）" % (_txt_ws, _why_ws)
         except Exception as exc:                     # noqa: BLE001
             log.debug("大厅积分/领奖处理失败：%s", exc)
+
+    # ★ 2026-12-14：「敌方信息」面板 ⇒ 直接关掉（复用 `_close_enemy_info`）。
+    #   它是按 Z / 点怪弹出的详情页，不是战斗；阶段行被它遮住时不许当"进战"。
+    if kind == "enemy_info":
+        ok = _close_enemy_info()
+        return "界面=enemy_info（敌方信息面板）⇒ 关闭（结果=%r）" % (ok,)
+
+    # ★ 2026-12-14：敌方信息面板 ⇒ ESC 关掉（唯一实现 `_close_enemy_info`）。
+    if kind == "enemy_info":
+        ok = _close_enemy_info()
+        return "界面=敌方信息面板 ⇒ 关掉（结果=%r）" % (bool(ok),)
 
     if kind == "settle_report":
         from sr_od.app.div_uni.m7a_port import ui_flow as _UF_R

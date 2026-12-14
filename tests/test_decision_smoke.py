@@ -388,3 +388,65 @@ def test_see_enemy_fast_only_is_documented_deliberate():
     body = src[i:i + 1800]
     assert "删掉 `if fast_only: return False`" in body
     assert "必须**走 OCR" in body or "必须走 OCR" in body
+
+# ────────────────────────── 进战判据 / 平A坐标 ──────────────────────────
+
+
+def test_entered_battle_requires_evidence(monkeypatch):
+    """★ 2026-12-14 事故：平A 后 OCR 抖成 None ⇒ 旧判据当场报「开怪成功」，怪其实没打。
+
+    新判据：`k` 读不到时必须用战斗 UI（`_in_battle_now`）复核。
+    """
+    R = _R()
+    key0 = ("1", "13", "?", "战斗")
+
+    # 1) 内容变了 ⇒ 进战
+    assert R._entered_battle(key0, ("1", "13", "?", "战斗2")) is True
+    # 2) 内容没变 ⇒ 没进战
+    assert R._entered_battle(key0, key0) is False
+    # 3) 读不到 + 战斗 UI 没出现 ⇒ 没进战（这就是那天的假成功）
+    monkeypatch.setattr(R, "_in_battle_now", lambda: False, raising=False)
+    assert R._entered_battle(key0, None) is False
+    # 4) 读不到 + 战斗 UI 真的出现了 ⇒ 才算进战
+    monkeypatch.setattr(R, "_in_battle_now", lambda: True, raising=False)
+    assert R._entered_battle(key0, None) is True
+    # 5) 一开始就读不到 ⇒ 无法比较，不算进战
+    assert R._entered_battle(None, None) is False
+
+
+def test_attack_cursor_moves_to_screen_centre():
+    """平A 前把光标挪到**画面中间**：y 必须是 REF_H//2（1080），不是 2160（贴底边被拒）。"""
+    src = (Path(__file__).resolve().parent.parent
+           / "src/sr_od/app/div_uni/m7a_port/runner.py").read_text(encoding="utf-8")
+    assert "REF_W * 9 // 16" not in src, "旧写法 y=2160 越界（实测「鼠标移动越界 (1920, 2160)」）"
+    assert "mouse_move(REF_CX, REF_H // 2)" in src
+    assert "mouse_click(REF_CX, REF_H // 2)" in src
+
+# ────────────────────────── 敌方信息面板（状态机新状态） ──────────────────────────
+
+
+def test_enemy_info_is_a_state():
+    """★ 2026-12-14（作者：「那个面板也加入状态机呗」）。
+
+    「敌方信息」面板会**遮住左上阶段行** ⇒ 旧逻辑把"读不到阶段行"当"进战成功"，
+    表现为：怪没打、门没开、转圈找门死循环。现在是独立状态 + ESC 关面板。
+    """
+    src = (Path(__file__).resolve().parent.parent
+           / "src/sr_od/app/div_uni/m7a_port/runner.py").read_text(encoding="utf-8")
+    assert '"enemy_info"' in src
+    # 判据必须在 in_run 之前（否则先被判成局内）
+    i_enemy = src.index('if "敌方信息" in _JOIN or "敌人信息" in _JOIN:')
+    i_inrun = src.index('_stage_hit = _frame_region_has(RESET_CROP_STAGE')
+    assert i_enemy > i_inrun, "enemy_info 判据必须排在阶段行判定之后但返回之前（见源码注释）"
+
+
+def test_enemy_info_state_in_ui_flow_tables():
+    from sr_od.app.div_uni.m7a_port import ui_flow as F
+
+    rows = [r for r in F.STEPS if r[0] == "enemy_info"]
+    exit_rows = [r for r in F.EXIT if r[0] == "enemy_info"]
+    assert rows or exit_rows, "STEPS/EXIT 里必须有 enemy_info"
+    row = (rows or exit_rows)[0]
+    assert row[2] == ("close_enemy_info",), "动作必须是关面板"
+    assert F.classify("敌方信息|详情|技能|第1波|等级86") == "enemy_info"
+    assert F.classify("(10/13)第三位面-事件|状态效果") == "in_run"
