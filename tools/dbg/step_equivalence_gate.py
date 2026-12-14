@@ -41,6 +41,17 @@ CONTINUOUS_FN = "_our_loop"
 #: 连续跑入口里必须出现的调用
 MUST_CALL = "flow_step_once"
 
+#: ★ 2026-12-14（FMEA M2）：`_our_loop` 在调 `flow_step_once` **之前**允许调用的决策分支。
+#:   有理由留在循环里的（多数是"面板/事件分页这类 flow_step_once 不认的兜底"），
+#:   新增一个就必须在这里登记 —— 否则说明"连续跑又长出了一套自己的决策"。
+PRE_LOOP_ALLOW = {
+    "_handle_event_ui",        # 事件对话面板（flow 的第一步）
+    "_handle_station_select",  # 选站点卡（唯一实现：读卡名 + 优先级 + 后置断言）
+    "_is_station_select",      # 判据（只读）
+    "_is_event_page",          # 判据（只读）
+    "_dismiss_panel_verified", # 关通用面板（可点空白处关闭）
+}
+
 
 def main() -> int:
     for st in (sys.stdout, sys.stderr):
@@ -86,6 +97,28 @@ def main() -> int:
         print(f"   {'✓' if hits else '✗'} {CONTINUOUS_FN}() 调用 {MUST_CALL}(): 行 {sorted(hits)}")
         if not hits:
             bad.append(f"{CONTINUOUS_FN}() 没有调用 {MUST_CALL}()（连续跑另有一套实现）")
+
+    # ---- L2.5 前置分支白名单（2026-12-14 FMEA M2）----
+    #   事故：`_our_loop` 在调 `flow_step_once` **之前**自己挂了一套「站点选择」分支，
+    #   用的是盲点版 `_pick_station`（按硬编码坐标连点三张卡）⇒ 2/13 被选进「冒险」。
+    #   原来的 L2 只查"有没有调用"，不查"调用之前还有没有另一套决策" ⇒ 漏。
+    #   现在：`_our_loop` 里调用的 `_handle_*/_pick_*/_choose_*` 必须在白名单里，
+    #   新增即红（要加就登记 + 写清为什么不能走 flow_step_once）。
+    if loop is not None:
+        print("  L2.5 连续跑前置分支白名单：")
+        found: dict[str, list[int]] = {}
+        for n in ast.walk(loop):
+            if isinstance(n, ast.Call):
+                nm = getattr(n.func, "id", None) or ""
+                if nm.startswith(("_handle_", "_pick_", "_choose_")):
+                    found.setdefault(nm, []).append(n.lineno)
+        extra = sorted(k for k in found if k not in PRE_LOOP_ALLOW)
+        for k in sorted(found):
+            flag = "✓" if k in PRE_LOOP_ALLOW else "✗"
+            print(f"   {flag} {k} 行 {sorted(found[k])}")
+        if extra:
+            bad.append("连续跑在 flow_step_once 之前调了白名单外的决策分支：%s "
+                       "（要么删掉、要么登记进 PRE_LOOP_ALLOW 并说明理由）" % ", ".join(extra))
 
     if bad:
         print(f"  X {len(bad)} 项不合格：")

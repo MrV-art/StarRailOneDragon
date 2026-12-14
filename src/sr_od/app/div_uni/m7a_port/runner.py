@@ -6414,10 +6414,9 @@ def _handle_station_select() -> tuple[bool, str]:
         rows = _ocr_frame_norm(frame)
     except Exception:                                  # noqa: BLE001
         rows = []
-    # 卡片类型：只要 ry 在卡面下半部（实测 0.70）的站点名
-    cards = [((t or "").strip(), rx)
-             for (t, rx, ry) in rows
-             if (t or "").strip() in _SP.ALL_STATIONS and 0.55 <= ry <= 0.80]
+    # 卡片类型：统一走唯一解析器 `_station_cards_from_rows`（读卡名，带内取字）
+    _cards3 = _station_cards_from_rows(rows)
+    cards = [(nm, rx) for (nm, rx, _ry) in _cards3]
     if not cards:
         return False, "没识别到站点卡类型（OCR 没抓到 空白/商店/…）"
     names = [n for (n, _rx) in cards]
@@ -6445,6 +6444,18 @@ def _handle_station_select() -> tuple[bool, str]:
         return False, f"选了 {best}，但没找到「确定」按钮"
     time.sleep(1.2)
     gone = _screen_kind() != "station_select"
+    # ★ 2026-12-14（FMEA M3）：**选卡后置断言** —— 下一区类型必须在清单里。
+    #   事故：盲点选卡 → 抽到「冒险」（当时 ALL_STATIONS 里都没有它）→ 进去没人会处理 → 烧 70 分钟。
+    #   现在：一旦发现进了清单外的区域，直接 BLOCKED_UNSUPPORTED_AREA（不再硬走）。
+    if gone:
+        try:
+            _k3 = _stage_key()
+        except Exception:          # noqa: BLE001
+            _k3 = None
+        _nm3 = (_k3[3] if _k3 else "") or ""
+        if _nm3 and not _is_known_area(_nm3):
+            return False, ("进了清单外的区域「%s」⇒ BLOCKED_UNSUPPORTED_AREA"
+                           % _nm3)
     return gone, f"选 {best}（rank={_SP.rank(best)}）⇒ {'已进入下一区域' if gone else '界面仍在'}"
 
 
@@ -7010,7 +7021,7 @@ def _station_cards_from_rows(rows) -> list:
         t = _nrm(txt or "")
         if not t:
             continue
-        if not (0.40 <= ry <= 0.62):          # 卡面文字带
+        if not (0.55 <= ry <= 0.80):          # 卡面文字带（实测 0.70）
             continue
         if not (0.18 <= rx <= 0.82):          # 三张卡所在横向范围
             continue
@@ -7022,60 +7033,6 @@ def _station_cards_from_rows(rows) -> list:
     return out
 
 
-def _pick_station(prefer: tuple[str, ...] | None = None) -> bool:
-    """「选择下一站（站点卡）」：**先读卡名**，用 `station_policy` 挑，再点那一张。
-
-    返回是否成功点了卡+确定。读不到卡名就**不盲点**（返回 False，交上层重试）。
-    """
-    from sr_od.app.div_uni.m7a_compat import auto
-    from sr_od.app.div_uni.m7a_port import station_policy as _SP
-
-    cards = []
-    try:
-        cards = _station_cards_from_rows(_ocr_frame_norm())
-    except Exception as exc:                        # noqa: BLE001
-        log.warning("站点卡：读卡名失败 %s: %s", type(exc).__name__, exc)
-
-    if not cards:
-        log.info("站点卡：读不到卡面文字 ⇒ 不盲点（交上层重试；旧实现会盲点三下）")
-        _decide("station_pick", ok=False, why="no_card_text")
-        return False
-
-    cands = [nm for nm, _x, _y in cards]
-    best = _SP.best_of(cands)
-    log.info("站点卡：候选=%s → 选「%s」（rank=%s）",
-             cands, best, _SP.rank(best) if best else None)
-    _decide("station_pick", cards=cands, best=best)
-    hit = next((c for c in cards if c[0] == best), None)
-    if hit is None:
-        return False
-    _nm, rx, ry = hit
-    _send_click_norm(rx, ry)                       # 点卡面文字（在卡内）
-    time.sleep(0.9)
-    x, y = STATION_CONFIRM
-    log.info("点「确定」@(%d,%d)", x, y)
-
-    # ★ 2026-11-28 15:4x：闭环 —— 点完验证「选择一张站点卡」标题消失；
-    #   没消失就再点一次（实机踩过"点了没反应、后面全乱"的坑）。
-    def _verify_station():
-        if _is_station_select():
-            return False, "仍在站点选择页"
-        return True, "已离开站点选择页"
-
-    ok = _click_verified("station_confirm", ((x - 3, y - 3), (x + 3, y + 3)), _verify_station, tries=2)
-    if ok:
-        time.sleep(0.8)
-    return ok
-
-
-#: ★ 2026-11-28 17:0x **录像标定**（`debug/m7a_ref/20261128-001229-m7a-run`）：
-#:    M7A 那一轮进门时，F 提示（「[F] → 随意门」）出现的门宽门槛落在 153~262 px 之间。
-#:     帧588 门229px F=False ｜ 帧608 门153px **F=False** ｜ 帧610 门262px **F=True**
-#:     帧612 门630px F=True（贴脸）｜ 帧614 已进门（白屏）
-#:   ⇒ **门宽 < 200px 时本来就不会有提示**，别在这一段浪费"按F/判定失败"；
-#:     只有门宽 ≥ 250px 还没有提示，才说明"门不对/被挡"。
-DOOR_PROMPT_MIN_W = 200
-DOOR_PROMPT_SURE_W = 250
 
 def _door_box_plausible(box, frame_w: int = 0, frame_h: int = 0) -> bool:
     """门框是否落在**合理画面区域**（只排除明显不可能的，不排除贴边）。
@@ -9058,16 +9015,10 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
                 panel_name = "事件面板（主循环）"
                 time.sleep(1.2)
 
-        # ---- ①.5 站点选择（出门后的「选择下一站」）----
-        try:
-            if _is_station_select():
-                log.hr("检测到「选择下一站」界面 ⇒ 选站点卡", 2)
-                _decide("gate", which="station_select")
-                _pick_station()
-                time.sleep(2.0)
-                continue
-        except Exception as exc:             # noqa: BLE001
-            log.warning("站点选择处理异常：%s: %s", type(exc).__name__, exc)
+        # ---- ①.5 站点选择 ----
+        # ★ 2026-12-14（FMEA M1，闸门 ㉖ 逼出来的）：**这里删掉了** _our_loop 自带的站点分支。
+        #   它在 `flow_step_once` 之前抢跑，用的还是盲点版 `_pick_station` ⇒ 2/13 进冒险。
+        #   现在唯一入口是 `_flow_step_once_raw` 里的 `_handle_station_select()`（读卡名+优先级）。
 
         # ---- ①.7 事件分页界面（阶段行会消失）----
         try:

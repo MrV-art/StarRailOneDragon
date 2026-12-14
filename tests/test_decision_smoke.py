@@ -455,28 +455,59 @@ def test_enemy_info_state_in_ui_flow_tables():
 
 
 def test_station_cards_parsed_from_rows():
-    """卡名从 OCR 行里读（不再是"名字→固定坐标"的盲点）。"""
+    """卡名从 OCR 行里读（不再是"名字→固定坐标"的盲点）。
+
+    卡面文字带用**实测值** 0.55~0.80（2026-12-01 量过：三张卡的类型文字在 ry≈0.70）。
+    """
     R = _R()
-    rows = [("精英", 0.25, 0.47), ("战斗", 0.50, 0.47), ("冒险", 0.75, 0.47),
-            ("说明正文", 0.50, 0.80)]
+    rows = [("精英", 0.25, 0.70), ("战斗", 0.50, 0.70), ("冒险", 0.75, 0.70),
+            ("说明正文", 0.50, 0.30)]
     cards = R._station_cards_from_rows(rows)
     assert [c[0] for c in cards] == ["精英", "战斗", "冒险"], "必须按 x 从左到右排序"
-    assert all(0.40 <= c[2] <= 0.62 for c in cards), "只取卡面文字带"
+    assert all(0.55 <= c[2] <= 0.80 for c in cards), "只取卡面文字带"
 
 
 def test_station_pick_uses_policy_not_hardcoded_points():
     """★ 事故（2026-12-14 2/13 进冒险）：旧实现按「战斗→精英→商店」的**固定坐标**连点三下，
-    最后一次点击生效 ⇒ 抽到哪张算哪张。现在必须**先读卡名**、走 station_policy。"""
+    最后一次点击生效 ⇒ 抽到哪张算哪张。现在必须**先读卡名**、走 station_policy。
+
+    ⚠️ 2026-12-14 FMEA M1：`_pick_station`（盲点版）已删除，唯一实现是 `_handle_station_select`。
+    """
     from pathlib import Path
     src = (Path(__file__).resolve().parent.parent
            / "src/sr_od/app/div_uni/m7a_port/runner.py").read_text(encoding="utf-8")
-    i = src.index("def _pick_station(")
+    i = src.index("def _handle_station_select(")
     j = src.index("\ndef ", i + 10)
     body = src[i:j]
     assert "_station_cards_from_rows(" in body, "必须读卡名"
-    assert "SP.best_of(" in body, "必须走唯一实现 station_policy"
+    assert "best_of(" in body, "必须走唯一实现 station_policy"
     assert "STATION_CARD_POINTS" not in body, "不许再用「名字→固定坐标」的盲点表"
     assert "for name in prefer" not in body, "不许再把三张卡全点一遍"
+
+
+def test_pick_station_duplicate_is_gone():
+    """FMEA M1：盲点版 `_pick_station` 已删除；`_our_loop` 的站点分支调唯一实现。"""
+    from pathlib import Path
+    src = (Path(__file__).resolve().parent.parent
+           / "src/sr_od/app/div_uni/m7a_port/runner.py").read_text(encoding="utf-8")
+    assert "def _pick_station(" not in src, "不许再留第二份选卡实现"
+    i = src.index("def _our_loop(")
+    j = src.index("\ndef ", i + 10)
+    loop = src[i:j]
+    assert "_handle_station_select()" in loop, "连续跑的站点分支必须调唯一实现"
+
+
+def test_station_pick_has_post_assertion():
+    """FMEA M3：选完卡必须校验「下一区类型在清单里」，否则报 BLOCKED_UNSUPPORTED_AREA。"""
+    from pathlib import Path
+    src = (Path(__file__).resolve().parent.parent
+           / "src/sr_od/app/div_uni/m7a_port/runner.py").read_text(encoding="utf-8")
+    i = src.index("def _handle_station_select(")
+    j = src.index("\ndef ", i + 10)
+    body = src[i:j]
+    assert "BLOCKED_UNSUPPORTED_AREA" in body
+    assert "_is_known_area(" in body
+    assert "_stage_key()" in body
 
 
 def test_station_policy_has_adventure_last():
