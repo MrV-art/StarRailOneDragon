@@ -1760,6 +1760,14 @@ def _parse_stage(txt: str):
     """
     if not txt:
         return None
+    # ★ 2026-12-14（FMEA M5 前置）：**全角括号必须在解析前归一** ——
+    #   实测冒险帧读到的是 `（2/13）第一位面-冒险`（全角）⇒ 原正则返回 None。
+    #   `ocr_text.normalize` 会把它变成半角；放在这一处，所有调用方都受益。
+    try:
+        from sr_od.app.div_uni.m7a_port.ocr_text import normalize as _nrm_stage
+        txt = _nrm_stage(txt)
+    except Exception:          # noqa: BLE001
+        pass
     m = _STAGE_RE.match(txt)
     if not m:
         return None
@@ -2508,6 +2516,91 @@ def _load_blind_walk() -> dict[str, int]:
     except Exception as exc:                           # noqa: BLE001
         log.debug("读取盲走计数失败：%s: %s", type(exc).__name__, exc)
         return {}
+
+
+def _unsupported_area_exit_needed(rows=None, frame=None) -> str:
+    """**未支持区域 ⇒ 退出并结算** 的四层闸；返回区域名，空串=不需要。
+
+    方案见 docs/方案-冒险区退出并结算.md（v2：状态机 + 可拓展）。
+      L1 状态前提：在局内（阶段行存在）；战斗中阶段行被隐藏 ⇒ 自然挡掉
+      L2 区域名**精确等于**表内类型，且无冲突词
+      L3 双源一致：全屏 OCR 的阶段行 + 左上角裁剪都读到同一个类型
+      L4′ 来源一致：与「本次选卡选中的区域名」一致（读档进入时该记录空 ⇒ 放行）
+
+    ★ 性能纪律（2026-12-14 踩过）：**先走便宜路径** —— 用传进来的 rows 找阶段行，
+      不在表里就直接返回（不抓帧、不做裁剪 OCR）。否则 `_screen_kind` 每次都被拖到
+      几秒（测试从 1 秒变成 431 秒）。
+    ★ **不许调 `_in_battle_now()`**：它内部会调 `ui_flow.detect_state()` ⇒ 递归。
+    """
+    from sr_od.app.div_uni.m7a_port import ui_flow as _UF
+
+    table = getattr(_UF, "UNSUPPORTED_AREA_ACTIONS", None) or {}
+    if not table:
+        return ""
+    try:
+        _rows_u = rows
+        if _rows_u is None:
+            _rows_u = _ocr_frame_norm(frame if frame is not None else _frame_grab())
+    except Exception:          # noqa: BLE001
+        return ""
+    _area_u = ""
+    for (_t_u, _rx_u, _ry_u) in _rows_u:
+        if "位面" in (_t_u or ""):
+            _k_u = _parse_stage(_t_u)
+            if _k_u:
+                _area_u = _k_u[3] or ""
+                break
+    if not _area_u or _area_u not in table:
+        return ""
+    # L2 冲突词否决
+    for _other in STATION_KEYWORDS:
+        if _other != _area_u and _other in _area_u:
+            return ""
+    # L3 第二源：左上角裁剪必须也读到同一个类型（只在命中表后做，贵但极少）
+    try:
+        _frame_u = frame if frame is not None else _frame_grab()
+        _txt_u = _stage_text_from_frame(_frame_u) if _frame_u is not None else ""
+        _k_c = _parse_stage(_txt_u) if _txt_u else None
+        _crop_area = (_k_c[3] if _k_c else "") or ""
+    except Exception:          # noqa: BLE001
+        _crop_area = ""
+    if _crop_area != _area_u:
+        return ""
+    # L4′ 来源一致
+    _last_u = _load_last_selected_area()
+    if _last_u and _last_u != _area_u:
+        return ""
+    return _area_u
+
+def _load_last_selected_area() -> str:
+    """读「上次选卡选中的区域名」（L4′ 变化/来源一致用）。"""
+    import json
+    try:
+        p = _runtime_state_path()
+        if not p.is_file():
+            return ""
+        data = json.loads(p.read_text(encoding="utf-8", errors="replace") or "{}")
+        return str(data.get("last_selected_area", "") or "")
+    except Exception:                          # noqa: BLE001
+        return ""
+
+
+def _save_last_selected_area(name: str) -> None:
+    """写「上次选卡选中的区域名」。选卡成功时调（`_handle_station_select`）。"""
+    import json
+    try:
+        p = _runtime_state_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        old = {}
+        if p.is_file():
+            try:
+                old = json.loads(p.read_text(encoding="utf-8", errors="replace") or "{}")
+            except Exception:                  # noqa: BLE001
+                old = {}
+        old["last_selected_area"] = str(name or "")
+        p.write_text(json.dumps(old, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception as exc:                   # noqa: BLE001
+        log.debug("保存 last_selected_area 失败：%s: %s", type(exc).__name__, exc)
 
 
 def _save_blind_walk(counts: dict[str, int]) -> None:
@@ -6436,6 +6529,10 @@ def _handle_station_select() -> tuple[bool, str]:
     if best is None:
         return False, f"挑不出最优站点（候选={names}）"
     b_rx = next(rx for (n, rx) in cards if n == best)
+    try:
+        _save_last_selected_area(best)          # L4′：记下本次选中的区域名
+    except Exception:                          # noqa: BLE001
+        pass
     log.info("选择下一站：候选=%s ⇒ 选 %s（rank=%d）", names, best, _SP.rank(best))
     # ① 点卡（卡面中心 y≈0.55）
     _send_click_norm(b_rx, 0.55)
@@ -8423,6 +8520,16 @@ def _screen_kind(bgr=None) -> str:
             return "enemy_info"
     except Exception as _e_ei:                  # noqa: BLE001
         log.debug("敌方信息面板判定失败（忽略）：%s", _e_ei)
+
+    # ★ 2026-12-14（v2 状态机）：**未支持区域（冒险）⇒ 退出并结算**。判据是四层闸
+    #   `_unsupported_area_exit_needed()`（精确匹配 + 冲突词否决 + 双源 + 与选卡一致）。
+    #   排在 in_run 之前 —— 否则 `_stage_hit` 一命中就看不到它。
+    try:
+        if _unsupported_area_exit_needed():
+            _rec_kind("adventure_exit", bgr, _rows)
+            return "adventure_exit"
+    except Exception as _e_ua:                  # noqa: BLE001
+        log.debug("未支持区域判定失败（忽略）：%s", _e_ua)
 
     _stage_hit = _frame_region_has(RESET_CROP_STAGE, ("/",), rows=_rows)
     # ★ 离线判定（传了 bgr）时**不许**回落 auto 通道 —— 那会去读当前实机屏幕，

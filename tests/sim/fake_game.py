@@ -29,6 +29,8 @@ STATE_ROWS: dict[str, list[tuple[str, float, float]]] = {
     "in_run": [("(10/13)第三位面-奖励", 0.10, 0.03), ("状态效果", 0.86, 0.10)],
     # ★ 2026-12-14：敌方信息面板（按 Z 弹出的敌人详情）；实测帧 tests/data/enemy_info_panel.png
     "enemy_info": [("敌方信息", 0.08, 0.19), ("详情", 0.20, 0.19), ("第1波", 0.42, 0.21)],
+    # ★ 2026-12-14：未支持区域（冒险）—— 阶段行带「冒险」+ 进度数字
+    "adventure_exit": [("冒险", 0.09, 0.03), ("(2/13)", 0.06, 0.03)],
     # ★ 2026-11-30 实机 OCR（按 F 进入事件界面后抓到的真实文字与坐标）
     "reward_popup": [
         ("获得物品", 0.50, 0.12),
@@ -105,6 +107,8 @@ TRANSITIONS: dict[tuple[str, str], str] = {
     #   作者原话：「在进入门后就已经进入结算流程了」⇒ 不需要暂停面板那套。
     ("settle_report", "click:返回主界面"): "world_entrance",
     ("enemy_info", "key:esc"): "in_run",             # 面板关掉就回局内
+    ("in_run", "area:冒险"): "adventure_exit",   # 进到未支持区域
+    ("adventure_exit", "key:esc"): "world_entrance",  # 退出并结算（sim 简化：回世界）
     ("in_run", "key:z"): "enemy_info",               # 按 Z 看敌人详情（会遮阶段行）
     ("guide", "click:差分宇宙"): "du_mode_select",     # 指南 → 差分宇宙 → 前往参与
     ("unknown", "tick"): "in_run",                    # unknown 是**过渡态**：等待后自行稳定

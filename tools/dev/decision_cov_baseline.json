@@ -2,7 +2,7 @@
   "_battle_step": 71,
   "_flow_step_once_raw": 25,
   "_handle_event_ui": 29,
-  "_handle_station_select": 82,
+  "_handle_station_select": 94,
   "_prompt_label": 75,
   "_strafe_checked": 100
 }

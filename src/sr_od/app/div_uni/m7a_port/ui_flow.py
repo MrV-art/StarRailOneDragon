@@ -26,6 +26,7 @@
 """
 from __future__ import annotations
 
+import os
 import re
 import time
 from dataclasses import dataclass
@@ -49,7 +50,15 @@ CHOICE_ROW_KEY = "愿力满盈"
 #: ★ 2026-12-13：旧路径 2026-11-08 踩过「这一屏标题是『选择站点卡』（少一个"一张"）」；
 #:   4.1「乐园漫记」的**区域改造**页（指定1个区域附加随机信标/升级/删除）也是这个标题。
 #:   作者裁决：「懒得分辨，识别右下角的这个确定点就行」⇒ 动作统一走 pick_station。
-STATION_KEYS: tuple[str, ...] = ("选择一张站点卡", "选择站点卡", "站点卡")     #: 选择页行在表里的判据锚点（左上角常有「愿力满盈」）
+STATION_KEYS: tuple[str, ...] = ("选择一张站点卡", "选择站点卡", "站点卡")
+
+#: ★ 2026-12-14（作者：加入状态机 + 可拓展）：**未支持区域 ⇒ 退出并结算** 的表。
+#:   新增/取消一个区域只改这里（状态判据、动作都从它派生）。
+#:   值 = 动作类型（只允许 "settle_exit"，见下方 _act 的实现）。
+UNSUPPORTED_AREA_ACTIONS: dict[str, str] = {"冒险": "settle_exit"}
+
+#: 灰度开关：0=只 BLOCKED 停手（现状） 1=只记日志「本应结算」 2=真去结算
+SETTLE_ON_ADVENTURE = int(os.environ.get("SETTLE_ON_ADVENTURE", "1") or 1)     #: 选择页行在表里的判据锚点（左上角常有「愿力满盈」）
 
 
 def choice_titles() -> tuple[str, ...]:
@@ -115,6 +124,9 @@ EXIT: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
     ("popup_close", ("点击空白处关闭",),              ("click_blank",),                        "in_run"),
     ("in_run",     ("位面",),                           ("pause_leave",),                        "world"),
     ("pause",      ("暂离",),                        ("text", "leave"),                       "world"),
+    # ★ 2026-12-14（作者）：冒险等**未支持区域** ⇒ 退出并结算（表驱动，可拓展）。
+    #   判据不是这里的关键词匹配，而是 runner 的四层闸；本行只提供「状态→动作→去向」。
+    ("adventure_exit", ("冒险",),            ("settle_exit",),                         "world"),
     # ★ 2026-12-14（作者裁决 A）：13/13 打完后**进门即自动结算**（不需要暂停面板那套），
     #   本页正解是点「返回主界面」收尾；不点「结束并结算」（那一步早已由系统自动完成）。
     ("settle_report", ("分析报告",),                 ("text", "return_main"),                "world"),
@@ -198,6 +210,15 @@ class Tile:
     row_state: str | None
     action: tuple | None
     next_state: str | None
+
+
+def _ocr_all_rows() -> list:
+    """整屏 OCR 行（复用 runner 的唯一实现，返回 [(text, rx, ry), ...]）。"""
+    try:
+        from sr_od.app.div_uni.m7a_port import runner as _R_ar
+        return list(_R_ar._ocr_frame_norm())
+    except Exception:          # noqa: BLE001
+        return []
 
 
 def _ocr_texts() -> str:
@@ -612,6 +633,50 @@ def _act(action: tuple) -> bool:
             return True
         DU.click_phys(*BLANK_XY, settle=1.6)
         return True
+    if kind == "settle_exit":
+        # ★ 2026-12-14（作者定案）：**未支持区域（冒险…）⇒ 退出并结算**。
+        #   灰度：0=停手 1=只记日志 2=真结算（SETTLE_ON_ADVENTURE）。
+        if SETTLE_ON_ADVENTURE <= 0:
+            log.info("[退出区] 开关=0 ⇒ 只停手不结算")
+            return False
+        if SETTLE_ON_ADVENTURE == 1:
+            log.info("[退出区] 识别到未支持区域（冒险）⇒ **本应点「结束并结算」**（开关=1 只记日志）")
+            return True
+        from sr_od.app.div_uni import div_uni_auto as DU
+
+        # ① ESC 打开暂停面板；期望同时看到「暂离」+「结束并结算」
+        auto.press_key("esc")
+        time.sleep(1.5)
+        _txt1 = "".join(t for t, _x, _y in _ocr_all_rows())
+        if "暂离" not in _txt1 or "结束并结算" not in _txt1:
+            log.warning("[退出区] ESC 后没看到「暂离 + 结束并结算」⇒ 停手")
+            return False
+        # ② 点「结束并结算」；期望出现确认框
+        if not _click_button_text(("结束并结算",)):
+            log.warning("[退出区] 找不到「结束并结算」⇒ 停手")
+            return False
+        time.sleep(1.6)
+        _txt2 = "".join(t for t, _x, _y in _ocr_all_rows())
+        if "确认" not in _txt2 and "确定" not in _txt2:
+            log.warning("[退出区] 没看到结算确认框 ⇒ 停手")
+            return False
+        # ③ 确认；期望出现「分析报告」
+        if not _click_button_text(("确认", "确定")):
+            log.warning("[退出区] 找不到「确认」⇒ 停手")
+            return False
+        time.sleep(2.5)
+        _rows3 = _ocr_all_rows()
+        if not any("分析报告" in (t or "") or "探索成功" in (t or "") for (t, _x, _y) in _rows3):
+            log.warning("[退出区] 结算后没看到「分析报告/探索成功」⇒ 停手")
+            return False
+        # ④ 返回主界面
+        if not _click_button_text(("返回主界面", "返回")):
+            log.warning("[退出区] 找不到「返回主界面」⇒ 停手")
+            return False
+        time.sleep(2.0)
+        log.info("[退出区] 已退出并结算（冒险区）")
+        return True
+
     if kind == "pause_leave":
         # 战斗中不许暂离（游戏会拒绝，白按 ESC）⇒ 直接拒动，把判断留给上层
         if _in_battle():
@@ -743,6 +808,16 @@ def self_check() -> list[str]:
 
 def detect_state() -> str:
     """当前状态：先信 ``screen.is_in_run()`` 的强判据，再用文字兜底。"""
+    # ★ 2026-12-14（v2 状态机）：**未支持区域 ⇒ 退出并结算** 必须排在 in_run 之前，
+    #   否则 `screen.is_in_run()` 一命中就再也看不到它。判据在 runner._unsupported_area_exit_needed()
+    #   （四层闸，见 docs/方案-冒险区退出并结算.md）。
+    try:
+        from sr_od.app.div_uni.m7a_port import runner as _R_ua
+
+        if _R_ua._unsupported_area_exit_needed():
+            return "adventure_exit"
+    except Exception:                          # noqa: BLE001
+        pass
     try:
         if screen.is_in_run():
             return "in_run"

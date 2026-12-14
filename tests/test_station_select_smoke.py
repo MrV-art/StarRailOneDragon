@@ -78,3 +78,67 @@ def test_still_on_station_is_false(monkeypatch):
     R, _ = _stub_env(monkeypatch, [("战斗", 0.60)], gone=False)
     ok, why = R._handle_station_select()
     assert ok is False and "界面仍在" in why
+
+def test_out_of_table_card_name_warns(monkeypatch):
+    """M6：卡面带里出现**清单外**的短词 ⇒ 走告警分支（不崩、不误当卡名）。"""
+    R = _R()
+    rows = [("新区域", 0.30, 0.70), ("战斗", 0.60, 0.70), ("123", 0.50, 0.70)]
+    cards = R._station_cards_from_rows(rows)
+    assert [c[0] for c in cards] == ["战斗"], "清单外的词不许被当卡名"
+
+
+def test_selected_area_is_persisted(monkeypatch):
+    """选卡成功 ⇒ 记下 `last_selected_area`（L4′ 来源一致用）。"""
+    R, clicks = _stub_env(monkeypatch, [("战斗", 0.60)])
+    saved = {}
+    monkeypatch.setattr(R, "_save_last_selected_area", lambda n: saved.setdefault("area", n),
+                        raising=False)
+    ok, _why = R._handle_station_select()
+    assert ok is True
+    assert saved.get("area") == "战斗"
+
+def test_no_frame_and_ocr_exception(monkeypatch):
+    """抓帧失败 / OCR 抛异常 ⇒ 两条早退分支（不许崩）。"""
+    R = _R()
+    monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: None, raising=False)
+    ok, why = R._handle_station_select()
+    assert ok is False and "抓帧失败" in why
+
+    R = _R()
+    monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: "frame", raising=False)
+
+    def _boom(*_a, **_k):
+        raise RuntimeError("ocr boom")
+
+    monkeypatch.setattr(R, "_ocr_frame_norm", _boom, raising=False)
+    ok, why = R._handle_station_select()
+    assert ok is False and "没识别到站点卡类型" in why
+
+
+def test_confirm_ocr_exception_is_swallowed(monkeypatch):
+    """第二次 OCR（找「确定」）抛异常 ⇒ 记 warning 并返回 False，不崩。"""
+    R, clicks = _stub_env(monkeypatch, [("战斗", 0.60)])
+    calls = {"n": 0}
+    orig = R._ocr_frame_norm
+
+    def _second_boom(*a, **k):
+        calls["n"] += 1
+        if calls["n"] >= 2:
+            raise RuntimeError("second ocr boom")
+        return orig(*a, **k)
+
+    monkeypatch.setattr(R, "_ocr_frame_norm", _second_boom, raising=False)
+    ok, why = R._handle_station_select()
+    assert ok is False and "没找到「确定」" in why
+
+
+def test_stage_key_exception_is_handled(monkeypatch):
+    """选完后 `_stage_key()` 抛异常 ⇒ 当空处理（不崩，按「界面仍在」返回）。"""
+    R, clicks = _stub_env(monkeypatch, [("战斗", 0.60)])
+
+    def _boom(*_a, **_k):
+        raise RuntimeError("stage boom")
+
+    monkeypatch.setattr(R, "_stage_key", _boom, raising=False)
+    ok, _why = R._handle_station_select()
+    assert ok is True, "读不到阶段行时不应影响「界面已离开」的结论"

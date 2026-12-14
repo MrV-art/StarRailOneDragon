@@ -117,7 +117,10 @@ def test_garbled_stage_is_rejected():
     from sr_od.app.div_uni.m7a_port import runner as runner
     # 实测残串：缺左括号、斗→汇、两段糊在一起
     assert runner._parse_stage("6/13)第一位面战汇") is None
-    assert runner._parse_stage("（6/13）第二位面-战") is None      # 掉「斗」
+    # ★ 2026-12-14 更正：这条原来写「必须 None」，其实它是靠**全角括号不被正则接受**才过的。
+    #   作者 2026-12-10 的决定是「区域名 OCR 认不出**不再丢整行**」（进度只用数字），
+    #   所以正确期望是：括号归一后能解析，但**区域名为空**（`_canon_station('战')` → None ⇒ ""）。
+    assert runner._parse_stage("（6/13）第二位面-战") == ("6", "13", "?", "")
     assert runner._parse_stage("") is None
     # 合法帧仍然通过
     # 注意：_parse_stage 吃的是**归一化后**的文本（_stage_text 内部先归一化）
