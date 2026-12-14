@@ -382,6 +382,18 @@ def _our_re_enter(self, timeout: float = 120.0) -> bool:
         log.error("两种方式都没能回到续档屏")
         return False
 
+    # ★ 2026-12-14（FMEA M7）：重置链里 **「继续进度」已经点了、人已经进局**，
+    #   这里再找一次「继续进度」必然 20s 超时 ⇒ 误报「重置失败」
+    #   （实机 11:38:43 点了 @(587,754) → 11:39:10 报没找到）。
+    #   所以先看「是不是已经进局 / 有没有 du_confirm 确认框」，再决定要不要点。
+    _k7 = _screen_kind()
+    if _k7 == "in_run" or _stage_text():
+        log.info("重置：已在局内（阶段=%r）⇒ 不用再点继续进度", _stage_text())
+        return True
+    if _k7 == "du_confirm":
+        _confirm_du_if_needed(timeout=8.0)
+        log.info("重置：遇到「继续进度」确认框 ⇒ 点了确认")
+        return bool(_stage_text()) or _screen_kind() == "in_run"
     if not entry._click_text("continue", timeout=min(20.0, timeout)):
         log.error("没找到「继续进度」按钮")
         return False
@@ -7030,6 +7042,28 @@ def _station_cards_from_rows(rows) -> list:
                 out.append((nm, rx, ry))
                 break
     out.sort(key=lambda r: r[1])
+    # ★ 2026-12-14（FMEA M6）：**表外类型告警** —— 卡面文字带里有些短词不是清单里的类型
+    #   （比如当年还没登记的「冒险」）⇒ 记一条 WARNING，方便第一时间发现表漏了。
+    try:
+        _seen_names = {c[0] for c in out}
+        _odd = []
+        for (txt, rx, ry) in (rows or []):
+            t2 = _nrm(txt or "").strip()
+            if not t2 or len(t2) > 4:
+                continue
+            if not (0.55 <= ry <= 0.80) or not (0.18 <= rx <= 0.82):
+                continue
+            if any(t2 == nm or nm in t2 for nm in _seen_names):
+                continue
+            if any(ch.isdigit() for ch in t2):
+                continue
+            if t2 not in _odd:
+                _odd.append(t2)
+        if _odd:
+            log.warning("站点卡：卡面带里有**清单外的文字** %r ⇒ 可能是新的区域类型，"
+                        "先登记进 station_policy.ALL_STATIONS", _odd)
+    except Exception:          # noqa: BLE001
+        pass
     return out
 
 

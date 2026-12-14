@@ -39,6 +39,7 @@ for _s in (sys.stdout, sys.stderr):
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BASELINE = os.path.join(REPO, "tools", "dev", "decision_cov_baseline.json")
 SMOKE_TEST = os.path.join(REPO, "tests", "test_decision_smoke.py")
+SMOKE_TESTS = (SMOKE_TEST, os.path.join(REPO, "tests", "test_station_select_smoke.py"))
 RUNNER = os.path.join(REPO, "src", "sr_od", "app", "div_uni", "m7a_port", "runner.py")
 
 #: 受本闸门保护的决策函数（作者 2026-12-13 指定：这些函数出事最贵）
@@ -48,6 +49,9 @@ TARGETS = (
     "_handle_event_ui",
     "_strafe_checked",
     "_prompt_label",
+    # ★ 2026-12-14（FMEA M4）：站点卡选择加入覆盖率闸门名单。
+    #   事故背景：它此前**不在名单** ⇒ 0% 覆盖也不报警，盲点选卡一直潜伏。
+    "_handle_station_select",
 )
 
 
@@ -72,9 +76,10 @@ def _measure() -> dict:
             os.remove(os.path.join(REPO, f))
         except OSError:
             pass
+    _exist = [p for p in SMOKE_TESTS if os.path.isfile(p)]
     subprocess.run([_py(), "-m", "coverage", "run",
                     "--source=src/sr_od/app/div_uni/m7a_port",
-                    "-m", "pytest", SMOKE_TEST, "-q", "--no-header"],
+                    "-m", "pytest", *_exist, "-q", "--no-header"],
                    cwd=REPO, capture_output=True, text=True)
     subprocess.run([_py(), "-m", "coverage", "json", "-o", "cov_gate.json"],
                    cwd=REPO, capture_output=True, text=True)
