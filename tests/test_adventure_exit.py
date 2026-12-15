@@ -131,3 +131,30 @@ def test_single_step_dispatches_adventure_exit():
     seg = src[i:i + 700]
     assert 'settle_exit' in seg, "要调 ui_flow 的 settle_exit（唯一实现）"
     assert "_act(" in seg
+
+def test_settle_exit_dismisses_popup_first():
+    """单步实测：2/13 冒险·抓扑满挑战 浮层在时 ESC 打不开暂停面板 ⇒ settle_exit 必须先关浮层。"""
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parent.parent
+           / "src/sr_od/app/div_uni/m7a_port/ui_flow.py").read_text(encoding="utf-8")
+    i = src.index('if kind == "settle_exit":')
+    j = src.index("if kind == ", i + 10)
+    body = src[i:j]
+    assert "_panel_prompt_present()" in body, "要先看有没有「点击空白处关闭」浮层"
+    assert "_dismiss_panels_fast(" in body, "要用已有关浮层的唯一实现"
+    assert body.index("_panel_prompt_present") < body.index('auto.press_key("esc")'), "先关浮层再 ESC"
+    assert "min_y_ratio=0.60" in body, "确认框按钮在 y≈0.72，门槛 0.75 会把它过滤掉"
+
+
+def test_dismiss_panels_fast_no_double_scale():
+    """4K 帧已经按原生像素；再乘 _native_scale() 会点到屏幕外（实测 py=4017 > 2160）。"""
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parent.parent
+           / "src/sr_od/app/div_uni/m7a_port/runner.py").read_text(encoding="utf-8")
+    i = src.index("def _dismiss_panels_fast")
+    j = src.index("def _panel_prompt_present")
+    body = src[i:j]
+    assert "PANEL_SAFE_POINT[0] * k" not in body and "PANEL_SAFE_POINT[1] * k" not in body
+    assert "PANEL_SAFE_POINT[0])" in body and "PANEL_SAFE_POINT[1])" in body

@@ -644,6 +644,18 @@ def _act(action: tuple) -> bool:
             return True
         from sr_od.app.div_uni import div_uni_auto as DU
 
+        # ⓪ ★ 2026-12-15（单步实测）：**先关掉「点击空白处关闭」类浮层**（小游戏介绍等）。
+        #   实测：2/13 冒险·抓扑满挑战 的介绍浮层在时，按 ESC **打不开暂停面板**
+        #   （日志：ESC 后没看到「暂离 + 结束并结算」⇒ 停手）。所以先点空白关掉它。
+        try:
+            from sr_od.app.div_uni.m7a_port import runner as _R_sk
+            if _R_sk._panel_prompt_present():
+                _R_sk._dismiss_panels_fast(max_rounds=4)
+                time.sleep(0.8)
+                log.info("[退出区] 先关掉了「点击空白处关闭」浮层")
+        except Exception as _ex0:          # noqa: BLE001
+            log.debug("[退出区] 关浮层尝试失败（忽略）：%s", _ex0)
+
         # ① ESC 打开暂停面板；期望同时看到「暂离」+「结束并结算」
         auto.press_key("esc")
         time.sleep(1.5)
@@ -661,7 +673,9 @@ def _act(action: tuple) -> bool:
             log.warning("[退出区] 没看到结算确认框 ⇒ 停手")
             return False
         # ③ 确认；期望出现「分析报告」
-        if not _click_button_text(("确认", "确定")):
+        # ★ 2026-12-15 单步实测：结束并结算的确认框「确认」在 y≈0.72（1555/2160），
+        #   而 _click_button_text 默认门槛 y>0.75*1080*2=1620 ⇒ 被过滤 ⇒「找不到确认」。
+        if not _click_button_text(("确认", "确定"), min_y_ratio=0.60):
             log.warning("[退出区] 找不到「确认」⇒ 停手")
             return False
         time.sleep(2.5)

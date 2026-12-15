@@ -6258,9 +6258,12 @@ def _dismiss_panels_fast(max_rounds: int = 8, wait: float = 0.25) -> bool:
                 fh, fw = fr.shape[:2]
         except Exception as exc:                    # noqa: BLE001
             log.debug('_dismiss_panels_fast 忽略异常', exc)
-        k = _native_scale() or 1.0
-        px = int(fw * PANEL_SAFE_POINT[0] * k)
-        py = int(fh * PANEL_SAFE_POINT[1] * k)
+        # ★ 2026-12-15 实测：`_frame_grab()` 是**原生 4K**（frame_contract 保证），
+        #   再乘 `_native_scale()` 就 double 了 ⇒ py=2160*0.93*2=4017 > 2160（点出屏幕外）！
+        #   日志「点空白 @(768, 4017)」就是这么来的。这里直接用帧尺寸（原生像素）。
+
+        px = int(fw * PANEL_SAFE_POINT[0])
+        py = int(fh * PANEL_SAFE_POINT[1])
         log.info("关面板 第 %d 轮（横幅亮占比 %.3f）⇒ 点空白 @(%d, %d)", i + 1, r, px, py)
         _decide("panel_close_fast", round=i + 1, ratio=round(r, 3))
         _sendinput_click(px, py)
