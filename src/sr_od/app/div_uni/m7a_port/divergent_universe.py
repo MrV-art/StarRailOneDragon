@@ -1134,47 +1134,9 @@ class DivergentUniverse:
         return False
 
     def process_mask(self):
-        """
-        处理欢愉假面界面：默认选择中间的面具"""
-        mask_crop = (396 / 1920, 519 / 1080, 172 / 1920, 485 / 1080)
-        mask_positions = [
-            (408 / 1920, 529 / 1080, 147 / 1920, 48 / 1080),
-            (411 / 1920, 713 / 1080, 144 / 1920, 50 / 1080),
-            (413 / 1920, 900 / 1080, 142 / 1920, 51 / 1080),
-        ]
-        mask_names = []
-        if auto.click_element(("选择一张面具", "确定"), 'text'):
-            if auto.matched_text == "选择一张面具":
-                if auto.find_element("面具", "text", crop=mask_crop, include=True):
-                    for box in auto.ocr_result:
-                        text = box[1][0]
-                        if text.endswith("面具") and len(text) > 2:
-                            log.info(f"检测到面具：{text}")
-                            mask_names.append(text)
-                    if any(mask_names):
-                        for name in mask_names:
-                            log.info(f"尝试选择面具：{name}")
-                            if auto.click_element(name, "text", crop=mask_crop, include=True):
-                                time.sleep(2)
-                                return
-
-                # for i, pos in enumerate(mask_positions):
-                #     result = auto.get_single_line_text(crop=pos)
-                #     if result and result.endswith("面具") and len(result) > 2:
-                #         log.info(f"检测到第 {i + 1} 张面具：{result}")
-                #         has_mask[i] = True
-
-                # if any(has_mask):
-                #     for i, has in enumerate(has_mask):
-                #         if has:
-                #             log.info(f"尝试选择第 {i + 1} 张面具")
-                #             auto.click_element(mask_positions[i], 'crop')
-                #             time.sleep(2)
-                #             return
-
-                log.info("默认选择中间的面具")
-                auto.click_element(mask_positions[1], 'crop')
-                time.sleep(2)
+        """选择面具：2026-12-15（作者）统一走 ui_flow 的 pick_mask（唯一实现）。"""
+        from sr_od.app.div_uni.m7a_port import ui_flow as _UF
+        _UF._act(("pick_mask",))
 
     def process_talent_management(self):
         """
@@ -1195,133 +1157,19 @@ class DivergentUniverse:
         time.sleep(2)
 
     def process_equation(self):
-        """
-        处理选择方程界面：优先选择未收集的方程或已展开的方程
-        """
-        equation_positions = [
-            (281 / 1920, 244 / 1080, 417 / 1920, 607 / 1080),
-            (753 / 1920, 243 / 1080, 418 / 1920, 609 / 1080),
-            (1222 / 1920, 243 / 1080, 418 / 1920, 606 / 1080),
-        ]
-
-        has_choose = False
-
-        time.sleep(2)
-        # if auto.click_element(("繁育", "巡猎"), "text", 0.9, crop=(274 / 1920, 790 / 1080, 1371 / 1920, 59 / 1080), include=True):
-        #     log.info(f"检测到“{auto.matched_text}”选项，尝试点击")
-        #     has_choose = True
-
-        # if not has_choose:
-        #     if auto.click_element(("欢愉", "智识"), "text", 0.9, crop=(274 / 1920, 790 / 1080, 1371 / 1920, 59 / 1080), include=True):
-        #         log.info(f"检测到“{auto.matched_text}”选项，尝试点击")
-        #         has_choose = True
-
-        if not has_choose:
-            for pos in equation_positions:
-                if auto.click_element("./assets/images/screen/divergent_universe/new_equation.png", "image", 0.9, crop=pos):
-                    log.info("检测到 “图鉴未收集” 选项，尝试点击")
-                    has_choose = True
-                    break
-
-        if not has_choose:
-            for pos in equation_positions:
-                if auto.click_element("已展开", "text", crop=pos):
-                    log.info("检测到 “已展开” 选项，尝试点击")
-                    has_choose = True
-                    break
-
-        if not has_choose:
-            log.info("未检测到优先可选项，默认选择中间的方程")
-            auto.click_element(equation_positions[1], 'crop')
-            has_choose = True
-
-        time.sleep(1)
-        auto.click_element('确认', 'text', None, 10, crop=(1657 / 1920, 948 / 1080, 99 / 1920, 49 / 1080), include=True)
-        time.sleep(2)
+        """选择方程：2026-12-15（作者）统一走 ui_flow.pick_choice（黄标=图鉴未收集 唯一实现）。"""
+        from sr_od.app.div_uni.m7a_port import runner as _R
+        _R._handle_choice_page()
 
     def process_blessing(self):
-        """
-        处理选择祝福界面：优先选择未收集的祝福或建议选项
-        """
-        blessing_positions = [
-            (280 / 1920, 241 / 1080, 409 / 1920, 611 / 1080),
-            (758 / 1920, 242 / 1080, 407 / 1920, 608 / 1080),
-            (1236 / 1920, 242 / 1080, 409 / 1920, 610 / 1080),
-        ]
-
-        blessing2_positions = [
-            (519 / 1920, 241 / 1080, 408 / 1920, 610 / 1080),
-            (999 / 1920, 242 / 1080, 405 / 1920, 609 / 1080),
-        ]
-
-        has_choose = False
-
-        time.sleep(2)
-        # if auto.click_element(("繁育", "巡猎"), "text", 0.9, crop=(274 / 1920, 790 / 1080, 1371 / 1920, 59 / 1080), include=True):
-        #     log.info(f"检测到“{auto.matched_text}”选项，尝试点击")
-        #     has_choose = True
-
-        # if not has_choose:
-        #     if auto.click_element(("欢愉", "智识"), "text", 0.9, crop=(274 / 1920, 790 / 1080, 1371 / 1920, 59 / 1080), include=True):
-        #         log.info(f"检测到“{auto.matched_text}”选项，尝试点击")
-        #         has_choose = True
-
-        if not has_choose:
-            for pos in blessing_positions:
-                if auto.click_element("./assets/images/screen/divergent_universe/new_blessing.png", "image", 0.9, crop=pos,):
-                    log.info("检测到 “图鉴未收集” 选项，尝试点击")
-                    has_choose = True
-                    break
-
-        if not has_choose:
-            for pos in blessing_positions:
-                if auto.click_element("./assets/images/screen/divergent_universe/rec_blessing.png", "image", 0.9, crop=pos):
-                    log.info("检测到建议选项，尝试点击")
-                    has_choose = True
-                    break
-
-        if not has_choose:
-            log.info("未检测到优先可选项，默认选择中间的祝福")
-            auto.click_element(blessing2_positions[0], 'crop')
-            auto.click_element(blessing_positions[1], 'crop')
-            has_choose = True
-
-        time.sleep(1)
-        auto.click_element('确认', 'text', None, 10, crop=(1644 / 1920, 934 / 1080, 88 / 1920, 48 / 1080), include=True)
-        time.sleep(2)
+        """选择祝福：2026-12-15（作者）统一走 ui_flow.pick_choice（黄标=图鉴未收集 唯一实现）。"""
+        from sr_od.app.div_uni.m7a_port import runner as _R
+        _R._handle_choice_page()
 
     def process_relic_selection(self):
-        """
-        处理选择奇物界面：优先选择未收集的奇物或建议选项
-        """
-        relic_positions = [
-            (281 / 1920, 242 / 1080, 407 / 1920, 610 / 1080),
-            (757 / 1920, 242 / 1080, 410 / 1920, 610 / 1080),
-            (1235 / 1920, 242 / 1080, 410 / 1920, 610 / 1080),
-        ]
-        relic2_positions = [
-            (517 / 1920, 242 / 1080, 409 / 1920, 610 / 1080),
-            (997 / 1920, 241 / 1080, 405 / 1920, 609 / 1080)
-        ]
-
-        time.sleep(2)
-        has_choose = False
-
-        for pos in relic_positions:
-            if auto.click_element("./assets/images/screen/divergent_universe/new_relic.png", "image", 0.9, crop=pos):
-                log.info("检测到 “图鉴未收集” 选项，尝试点击")
-                has_choose = True
-                break
-
-        if not has_choose:
-            log.info("未检测到优先可选项，默认选择中间的奇物")
-            auto.click_element(relic2_positions[0], 'crop')
-            auto.click_element(relic_positions[1], 'crop')
-            has_choose = True
-
-        time.sleep(1)
-        auto.click_element('确认', 'text', None, 10, crop=(1660 / 1920, 948 / 1080, 93 / 1920, 49 / 1080), include=True)
-        time.sleep(2)
+        """选择奇物：2026-12-15（作者）统一走 ui_flow.pick_choice（黄标=图鉴未收集 唯一实现）。"""
+        from sr_od.app.div_uni.m7a_port import runner as _R
+        _R._handle_choice_page()
 
     def process_relic_discard(self):
         """
@@ -1384,37 +1232,9 @@ class DivergentUniverse:
         raise RuntimeError("奇物损毁：点击后界面未退出，停止任务并保留现场")
 
     def process_wish(self):
-        """
-        处理愿力满盈界面：优先选择未收集的奇迹或建议选项
-        """
-        wish_positions = [
-            (268 / 1920, 244 / 1080, 406 / 1920, 627 / 1080),
-            (756 / 1920, 245 / 1080, 408 / 1920, 624 / 1080),
-            (1246 / 1920, 245 / 1080, 406 / 1920, 623 / 1080),
-        ]
-        wish2_positions = [
-            (519 / 1920, 257 / 1080, 392 / 1920, 599 / 1080),
-            (1008 / 1920, 258 / 1080, 392 / 1920, 598 / 1080),
-        ]
-
-        has_choose = False
-
-        time.sleep(2)
-        for pos in wish_positions:
-            if auto.click_element("./assets/images/screen/divergent_universe/new_wish.png", "image", 0.9, crop=pos):
-                log.info("检测到 “图鉴未收集” 选项，尝试点击")
-                has_choose = True
-                break
-
-        if not has_choose:
-            log.info("未检测到优先可选项，默认选择中间的奇迹")
-            auto.click_element(wish2_positions[0], 'crop')
-            auto.click_element(wish_positions[1], 'crop')
-            has_choose = True
-
-        time.sleep(1)
-        auto.click_element('确认', 'text', None, 10, crop=(551 / 1920, 942 / 1080, 805 / 1920, 62 / 1080), include=True)
-        time.sleep(2)
+        """选择奇迹（愿力满盈）：2026-12-15（作者）统一走 ui_flow.pick_choice（黄标唯一实现）。"""
+        from sr_od.app.div_uni.m7a_port import runner as _R
+        _R._handle_choice_page()
 
     def process_next_station(self):
         # 战斗/精英/事件/异常/奖励/财富/冒险/商店/铸造/空白 奇遇（宝箱/祝福/奇物合成/铸造/惊喜升级） 首领/休整/转化

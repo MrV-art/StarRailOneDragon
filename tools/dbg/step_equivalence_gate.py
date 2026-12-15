@@ -50,6 +50,10 @@ PRE_LOOP_ALLOW = {
     "_is_station_select",      # 判据（只读）
     "_is_event_page",          # 判据（只读）
     "_dismiss_panel_verified", # 关通用面板（可点空白处关闭）
+    # ★ 2026-12-15：M7A 旧面板链（`self.check_title()` 等）。已在 `divergent_universe.check_title` 里
+    #   把 选择祝福/方程/奇物/愿力满盈/欢愉假面 委托给 ui_flow 的 pick_choice / pick_mask（唯一实现）；
+    #   这里登记它们 = 让"还在用旧面板链"这件事**显眼**（新增一个旧 check_* 就会被闸门点名）。
+    "check_title", "check_auto_battle", "check_click_return",
 }
 
 
@@ -109,8 +113,13 @@ def main() -> int:
         found: dict[str, list[int]] = {}
         for n in ast.walk(loop):
             if isinstance(n, ast.Call):
-                nm = getattr(n.func, "id", None) or ""
-                if nm.startswith(("_handle_", "_pick_", "_choose_")):
+                nm = getattr(n.func, "id", None) or getattr(n.func, "attr", None) or ""
+                # ★ 2026-12-15：**方法调用（self.check_title / self.check_xxx）也要扫** ——
+                #   当年白名单只认 `_handle_/_pick_/_choose_` 前缀的裸名字，
+                #   `_our_loop` 里的 `self.check_title()`（M7A 旧面板链：选择祝福/奇物/方程/愿力满盈/
+                #   站点卡/事件）就这么漏过去，导致「单步用新、连续用旧」
+                #   （图鉴未收集的奇物永远选不到）。
+                if nm.startswith(("_handle_", "_pick_", "_choose_", "check_")):
                     found.setdefault(nm, []).append(n.lineno)
         extra = sorted(k for k in found if k not in PRE_LOOP_ALLOW)
         for k in sorted(found):
