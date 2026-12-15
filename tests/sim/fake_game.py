@@ -197,6 +197,14 @@ def install(monkey=None, game: FakeGame | None = None):
     _patch("_ensure_foreground", lambda: True)
     _patch("_frame_grab", lambda: None)
     _patch("_decide", lambda *a, **k: None)
+    # ★ 2026-12-15：**把泄漏到真实屏幕的判据也堵上** ——
+    #   `_screen_kind()` 里这几处走 `auto`（= 真机的 1080 截图 + OCR）：
+    #     `_enemy_info_open()`（真机 OCR 顶部 25%）、`_f_prompt()`（真机 FindWindow 提示）
+    #   仿真没打桩它们 ⇒ 每次 `_screen_kind` 都真去 OCR 真屏幕（~1s/次），
+    #   8 秒的 reset timeout 就时灵时不灵（2026-12-15 10:43 实测：修好 4K 截图后红了）。
+    #   仿真里它们应当是"没有"。缺了 AI 就漏了这层隔离。
+    _patch("_enemy_info_open", lambda: False)
+    _patch("_f_prompt", lambda: False)
     # ★ 让仿真**毫秒级**跑完：把轮询间隔与动作间隔压到 0（真实值 0.18s / 0.8s）
     _patch("RESET_POLL", 0.0)
     _patch("RESET_ACTION_GAP", 0.0)

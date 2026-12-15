@@ -126,3 +126,44 @@ OneDragon 1920×1080 标准 ← auto.screenshot / shot.grab_1080() / screen_util
 2. 先 `print(img.shape)`，断言 4K=3840×2160 或 标准=1920×1080；
 3. 坐标报"物理还是标准"；混用前先 ×2 / ÷2；
 4. 下结论前问一句：**这张图真的覆盖了整屏吗？**
+
+---
+
+## 续（2026-12-15 10:4x）：真正的根源在 `take_screenshot` 的 native 分支
+
+修完诊断脚本的 bbox 后，我按「1080 通道拿到的是 4K 左上 1/4」继续查，找到根因：
+
+```python
+native = Screenshot.capture_native(title)      # 3840×2160 原生 4K
+if native is not None:
+    img0, (nw, nh) = native
+    img0 = cv2.resize(img0, (1920,1080))       # ← 缩好了
+    left, top, width, height = 0, 0, 1920, 1080
+...
+image = Screenshot.capture_screen_with_mss(region)   # ← img0 被丢掉了
+#       region=(0,0,1920,1080) = **4K 屏幕的左上 1/4**
+```
+
+**证据（同进程同帧对比）**：
+
+| 对比 | 平均差 |
+|---|---|
+| `auto.screenshot` vs 4K 左上 1/4 | **0.25** |
+| `auto.screenshot` vs 4K 下采样到 1920×1080 | **82** |
+| `ctx.controller.get_screenshot()` vs 4K 下采样 | 17.59（INTER_AREA 与 INTER_LINEAR 的差） |
+
+⇒ 4K 上 OneDragon 的 `取帧→状态判定` 一直拿到的是左上角残图（只有 1/4 画面），
+所以 `点击空白处关闭` 读不到、`get_sim_uni_screen_state` 判成「大世界」/「战斗」，
+`SimUniExit` 就 打开菜单↔点击结算 死循环（与 04:06/06:12 的 1800s 超时一致）。
+
+**修复**：native 存在时直接裁 `img0` 并返回；只有在 native 拿不到时才走 mss / ImageGrab。
+修复后 `auto.screenshot` vs 4K 下采样 = 0.23、vs 1/4 = 81.69。
+
+**回归**：`tests/test_screenshot_native_path.py`（2 条）：
+- 有原生帧时**不许**走 mss（会抛断言），且结果是 1920×1080 整帧；
+- crop 仍按比例生效。
+
+**流程化预防（补）**：
+- P7 画面对齐类 bug（尺寸对但内容错）=> **永远不能只看 shape**，要比内容（下采样/裁图 二选一比分数）；
+- P8 「算好的东西被下面覆盖/丢弃」是静态闸门难抓的——本次靠的是一句断言：
+  `native 有值 ⇒ 不许调用 capture_screen_with_mss`（写成了测试里的断言）。

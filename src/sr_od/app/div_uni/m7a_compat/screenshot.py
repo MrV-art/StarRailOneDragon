@@ -318,6 +318,23 @@ class Screenshot:
             log.error("裁剪区域无效：crop=%s window=%sx%s", crop, width, height)
             return False
 
+        if native is not None:
+            # ★ 2026-12-15（作者 4K 问题）：**原来这里把 img0 丢掉了** ——
+            #   后面无条件 `capture_screen_with_mss(region)`，而 region 是
+            #   (0, 0, 1920, 1080) ↓
+            #   = **4K 屏幕的左上 1/4**（不是缩放到 1080 的整帧）。
+            #   实测：auto.screenshot(1920×1080) 与 4K 帧左上 1/4 的平均差 0.25、
+            #   与真正下采样的平均差 82 ⇒ 4K 上 OCR 读不到「点击空白处关闭」、判成战斗。
+            #   正确做法：直接裁 img0（已按 INTER_AREA 缩到 1920×1080）。
+            import numpy as np
+            from PIL import Image
+
+            sub = img0[crop_top:crop_top + crop_height, crop_left:crop_left + crop_width]
+            image = Image.fromarray(np.ascontiguousarray(sub[:, :, ::-1]))
+            Screenshot.last_full_size = (width, height)
+            screenshot_pos = (crop_left, crop_top, crop_width, crop_height)
+            return image, screenshot_pos, 1.0
+
         region = {"left": crop_left, "top": crop_top,
                   "width": crop_width, "height": crop_height}
 
