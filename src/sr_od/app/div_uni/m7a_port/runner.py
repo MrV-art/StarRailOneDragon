@@ -844,7 +844,61 @@ SHIFT_VETO_RESP = 0.45
 _COLOR_CHECKED = False
 
 
+# ---------------------------------------------------------------- 观测快照（P1，2026-12-15）
+# 作者：「这些抓帧如果是同一张图的话其实可以合并，减少冗余」。
+#   实测一个战斗单步 38~46s，动作只有 3s 走位 + 一下平A；其余全是识别，而且
+#   同一帧被全屏 OCR 了 3~4 遍（_screen_kind 4.5s / _in_battle_now 6.0s /
+#   _door_lock_state 3.5s / _see_enemy 3.0s …）。
+# 规矩：
+#   · `_obs_begin()` 在 `flow_step_once()` 开头调（一步 = 一次决策）→ 本步内
+#     `_frame_grab()` **只抓一次**、`_ocr_frame_norm()` 对同一帧 **只算一次**；
+#   · **任何输入动作**都调 `_obs_invalidate()`：动作后画面变了，必须重抓重 OCR
+#     （闭环验证不许拿旧帧）。
+#   · 一步结束 `_obs_end()`；不在步内时行为与改前完全一致（不缓存）。
+_OBS: dict = {"active": False, "bgr": None, "rows": None}
+
+
+def _obs_begin() -> None:
+    """进入一条单步：清空快照（下一次 `_frame_grab()` 重新抓）。"""
+    _OBS["active"] = True
+    _OBS["bgr"] = None
+    _OBS["rows"] = None
+    try:                     # P1：把「发过输入 ⇒ 快照作废」挂到 auto 的动作钩子上
+        # 用 **automation 模块** 拿 `_ACTION_HOOKS`（模块级）；不要 import auto as X ——
+        # auto 的别名会被「属性面检查」当成 Automation 实例，`X._ACTION_HOOKS` 会被判不存在。
+        from sr_od.app.div_uni.m7a_compat import automation as _obs_automation
+        if _obs_invalidate not in _obs_automation._ACTION_HOOKS:
+            _obs_automation._ACTION_HOOKS.append(_obs_invalidate)
+    except Exception:        # noqa: BLE001
+        pass
+
+
+def _obs_end() -> None:
+    """离开单步：不再缓存。"""
+    _OBS["active"] = False
+    _OBS["bgr"] = None
+    _OBS["rows"] = None
+
+
+def _obs_invalidate() -> None:
+    """发过输入 ⇒ 画面变了：丢掉帧与 OCR 缓存，下一次 `_frame_grab()` 重新抓。"""
+    if _OBS["active"]:
+        _OBS["bgr"] = None
+        _OBS["rows"] = None
+
+
 def _frame_grab():
+    """P1：一步内一帧。有快照就用快照，没有就抓（`_frame_grab_uncached`）。"""
+    if _OBS["active"] and _OBS["bgr"] is not None:
+        return _OBS["bgr"]
+    _f = _frame_grab_uncached()
+    if _OBS["active"] and _f is not None:
+        _OBS["bgr"] = _f
+        _OBS["rows"] = None
+    return _f
+
+
+def _frame_grab_uncached():
     """抓一帧 **BGR**，尺寸 == 窗口物理尺寸（**契约校验，不静默放大**）。
 
     ★ 2026-11-29 作者要求"要有机制保证截图尺寸/颜色不再出错"，因此这里改成：
@@ -4794,6 +4848,7 @@ def _send_key_raw(name: str, up: bool = False) -> bool:
       当前台窗口确实是游戏（hwnd 一致）。也就是说 OneDragon 输入包装那条路
       **键按了但游戏不收**（鼠标有效、键盘无效），所以键盘一律走这里。
     """
+    _obs_invalidate()          # ★ P1：发过输入 ⇒ 观测快照作废（动作后必须重抓）
     import ctypes
     from ctypes import wintypes
 
@@ -4854,6 +4909,7 @@ def _park_cursor_mid() -> bool:
         （连续跑日志里每次开怪前都报这一条，平A前的"挪光标"其实没生效）
     统一用帧中心物理像素 `SetCursorPos`，不依赖 backend 的坐标空间。
     """
+    _obs_invalidate()          # ★ P1：发过输入 ⇒ 观测快照作废（动作后必须重抓）
     try:
         _ensure_foreground()
     except Exception:          # noqa: BLE001
@@ -4871,6 +4927,7 @@ def _park_cursor_mid() -> bool:
 
 def _send_click_norm(rx: float, ry: float) -> bool:
     """按**画面比例**点击（0~1）。用 SetCursorPos + SendInput 左键，与点击通道一致。"""
+    _obs_invalidate()          # ★ P1：发过输入 ⇒ 观测快照作废（动作后必须重抓）
     import ctypes
     from ctypes import wintypes
 
@@ -5787,6 +5844,7 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
 
 def _left_click() -> None:
     """在当前光标处左键单击（= M7A 的 pyautogui.click()，即游戏内普通攻击）。"""
+    _obs_invalidate()          # ★ P1：发过输入 ⇒ 观测快照作废（动作后必须重抓）
     try:
         from sr_od.app.div_uni.m7a_port.asud import _io
         _io.click()
@@ -7307,6 +7365,7 @@ def _sendinput_click(x: int, y: int) -> bool:
         · wincu SendInput → **立刻选中**，并弹出「确定」
       这与 AGENTS.md 的判据一致：能截图、点不动 ⇒ 输入通路问题。
     """
+    _obs_invalidate()          # ★ P1：发过输入 ⇒ 观测快照作废（动作后必须重抓）
     try:
         import ctypes
         import time as _t
@@ -8430,6 +8489,10 @@ def _ocr_frame_norm(bgr=None):
     frame = bgr if bgr is not None else _frame_grab()
     if frame is None:
         return []
+    # ★ P1：同一个帧对象（同一张图）第二次 OCR 直接返回上次结果（实测一次全屏 4.16s）
+    _orig = frame
+    if _OBS["active"] and _orig is _OBS["bgr"] and _OBS["rows"] is not None:
+        return _OBS["rows"]
     try:
         import cv2
 
@@ -8451,6 +8514,8 @@ def _ocr_frame_norm(bgr=None):
             continue
         out.append(((txt or "").strip(), ((min(xs) + max(xs)) / 2.0) / w,
                     ((min(ys) + max(ys)) / 2.0) / h))
+    if _OBS["active"] and _orig is _OBS["bgr"]:
+        _OBS["rows"] = out
     return out
 
 
@@ -8614,8 +8679,18 @@ def _screen_kind(bgr=None) -> str:
     # ★ 2026-12-14：**「敌方信息」面板**必须先判 —— 它遮住左上阶段行，
     #   旧代码于是把阶段行读成空 ⇒ 判 unknown（单步 fail-closed）或误判 in_run。
     #   判据/关闭都复用已有实现（`_enemy_info_open` / `_close_enemy_info`），不新造。
+    # ★ 2026-12-15（20:39 预提交事故）：**传了 bgr 就只认这一帧的 OCR**。
+    #   原来这里无条件调 `_enemy_info_open()`（它内部 auto.take_screenshot + 读实时屏）⇒
+    #   实机正在「敌方信息」面板时，**9 个离线 fixture 用例 + 20261201 回放基线**全被判成
+    #   enemy_info（"离线判定必须只看传进来的那一帧" 的老规矩被这条实屏判据破坏了）。
+    #   现在：有帧 ⇒ 用该帧 OCR 行里找；没帧（实机）⇒ 照旧用 `_enemy_info_open()`。
     try:
-        if _enemy_info_open():
+        if bgr is not None:
+            _ei_txt = "".join(t for (t, _x, _y) in _rows if (_y or 0.0) <= 0.30)
+            _ei_hit = ("敌方信息" in _ei_txt) or ("敌人信息" in _ei_txt)
+        else:
+            _ei_hit = _enemy_info_open()
+        if _ei_hit:
             _rec_kind("enemy_info", bgr, _rows)
             return "enemy_info"
     except Exception as _e_ei:                  # noqa: BLE001
@@ -9750,6 +9825,7 @@ def flow_step_once() -> str:
     global _FLOW_SEQ
     _FLOW_SEQ += 1
     stamp = time.strftime("%H:%M:%S")
+    _obs_begin()                      # ★ P1：一条单步 = 一个观测快照（一帧一 OCR）
     # ★ 2026-11-30 作者要求：**每一步都存帧**，不用事后再采集。
     #   目录 debug/flow_frames/<session>/NNNN_<ts>.jpg + index.jsonl（一帧一条，含结论）
     _frame_path = ""
@@ -9769,6 +9845,8 @@ def flow_step_once() -> str:
         body = _flow_step_once_raw()
     except Exception as exc:                        # noqa: BLE001
         body = f"异常 {type(exc).__name__}: {exc}"
+    finally:
+        _obs_end()                    # ★ P1：一步结束，不再缓存
     out = f"flow#{_FLOW_SEQ} {stamp} {body}"
     if _frame_path:
         out += f"  [帧 {_frame_path.split(chr(92))[-1]}]"

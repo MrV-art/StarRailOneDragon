@@ -75,6 +75,20 @@ _SM_CYVIRTUALSCREEN = 79
 _MAPVK_VK_TO_VSC = 0
 
 
+# ---------------------------------------------------------------- 动作钩子（2026-12-15）
+# 给 runner 的观测快照（P1）用：auto 的**输入类**方法一被调用，就通知"画面变了"
+# （清掉缓存的帧/OCR）。只读方法（ocr / screenshot / find_element）不触发。
+_ACTION_HOOKS: list = []
+
+
+def _notify_action() -> None:
+    for _cb in list(_ACTION_HOOKS):
+        try:
+            _cb()
+        except Exception:          # noqa: BLE001
+            pass
+
+
 class _MOUSEINPUT(ctypes.Structure):
     _fields_ = [("dx", wt.LONG), ("dy", wt.LONG), ("mouseData", wt.DWORD),
                 ("dwFlags", wt.DWORD), ("time", wt.DWORD), ("dwExtraInfo", _ULONG_PTR)]
@@ -1266,6 +1280,7 @@ class Automation:
 
     def press_key(self, key, wait_time=0.2) -> bool:
         """按一下键并保持 ``wait_time`` 秒（M7A 默认 0.2）。"""
+        _notify_action()          # P1：发过输入 ⇒ 观测快照作废
         if not self._input.key_down(key):
             return False
         try:
@@ -1276,15 +1291,18 @@ class Automation:
         return released
 
     def press_key_down(self, key) -> bool:
+        _notify_action()          # P1：发过输入 ⇒ 观测快照作废
         log.debug("键盘按下 %s", key)
         return self._input.key_down(key)
 
     def press_key_up(self, key) -> bool:
+        _notify_action()          # P1：发过输入 ⇒ 观测快照作废
         log.debug("键盘释放 %s", key)
         return self._input.key_up(key)
 
     def press_mouse(self, wait_time=0.2) -> bool:
         """在当前位置按下左键并保持 ``wait_time`` 秒（M7A 同名）。"""
+        _notify_action()          # P1：发过输入 ⇒ 观测快照作废
         if not self._input.mouse_down():
             return False
         try:
@@ -1294,6 +1312,7 @@ class Automation:
         return released
 
     def mouse_click(self, x, y) -> bool:
+        _notify_action()          # P1：发过输入 ⇒ 观测快照作废
         if not self._input.mouse_down(int(x), int(y)):
             return False
         ok = self._input.mouse_up()
@@ -1310,6 +1329,7 @@ class Automation:
     def click_element_with_pos(self, coordinates, offset=(0, 0), action="click", cnt=1,
                                press_duration: float = 0.0) -> bool:
         """在元素中心点击/按住/移动（M7A 同名）。"""
+        _notify_action()          # P1：发过输入 ⇒ 观测快照作废
         x, y = self.calculate_click_position(coordinates, offset)
         if action not in {"click", "down", "up", "move"}:
             raise ValueError(f"未知的动作类型： {action}")
@@ -1349,6 +1369,7 @@ class Automation:
                       use_background_screenshot=None, press_duration: float = 0.0,
                       prefer_frame_screenshot=True) -> bool:
         """查找并点击（签名与 M7A 逐字一致）。"""
+        _notify_action()          # P1：发过输入 ⇒ 观测快照作废
         coordinates = self.find_element(
             target, find_type, threshold, max_retries, crop, take_screenshot,
             relative, scale_range, include, need_ocr, source, source_type,
@@ -1362,6 +1383,7 @@ class Automation:
     def drag_mouse(self, start, end, duration=0.5, end_pause=0.0, repeats=1, *,
                    take_screenshot=True) -> bool:
         """按**归一化坐标**连续拖动（M7A 同名语义，参数校验也照抄）。"""
+        _notify_action()          # P1：发过输入 ⇒ 观测快照作废
         duration = float(duration)
         if not math.isfinite(duration) or not 0 <= duration <= 60:
             raise ValueError("滑动时长必须在 0 到 60 秒之间")

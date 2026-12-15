@@ -40,17 +40,23 @@ def main() -> int:
             problems.append("frame_contract.frame_rect 必须用 DwmGetWindowAttribute 取物理尺寸")
 
     tree = ast.parse(RUNNER.read_text(encoding="utf-8"))
-    fn = next((n for n in ast.walk(tree)
-               if isinstance(n, ast.FunctionDef) and n.name == "_frame_grab"), None)
-    if fn is None:
+    # ★ 2026-12-15（P1 观测快照）：`_frame_grab` 变成"一步内复用快照"的包装，
+    #   真正的抓帧 + 契约校验搬到了 `_frame_grab_uncached` ⇒ 两个函数一起看。
+    _fns = [n for n in ast.walk(tree)
+            if isinstance(n, ast.FunctionDef) and n.name in ("_frame_grab", "_frame_grab_uncached")]
+    _names = {n.name for n in _fns}
+    if not _fns:
         problems.append("找不到 _frame_grab")
     else:
-        body_src = ast.get_source_segment(RUNNER.read_text(encoding="utf-8"), fn) or ""
+        if _names != {"_frame_grab", "_frame_grab_uncached"}:
+            problems.append("当前应同时有 _frame_grab（P1 快照包装）与 _frame_grab_uncached（原实现）")
+        _src = RUNNER.read_text(encoding="utf-8")
+        body_src = "\n".join(ast.get_source_segment(_src, n) or "" for n in _fns)
         if "frame_contract" not in body_src:
             problems.append("_frame_grab 必须调用 frame_contract（尺寸断言/颜色校验）")
         if "assert_frame" not in body_src:
             problems.append("_frame_grab 必须调用 assert_frame 校验尺寸")
-        bad_resize = [n.lineno for n in ast.walk(fn)
+        bad_resize = [n.lineno for fn in _fns for n in ast.walk(fn)
                       if isinstance(n, ast.Call)
                       and getattr(getattr(n.func, "value", None), "id", "") == "cv2"
                       and getattr(n.func, "attr", "") == "resize"]
