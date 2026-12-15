@@ -1608,7 +1608,7 @@ def _approach_and_attack(self, max_steps: int = 10) -> bool:
     from sr_od.app.div_uni.m7a_compat import auto
 
     for step in range(1, max_steps + 1):
-        (_check_attack_enabled() and auto.mouse_click(REF_CX, REF_H // 2))
+        (_check_attack_enabled() and _send_click_norm(0.5, 0.5))
         time.sleep(0.35)
         if auto.find_element(STAGE_TEMPLATE, "image", 0.9, crop=STAGE_CROP) is None:
             log.info("阶段图标消失 ⇒ 已进入战斗（第 %d 步）", step)
@@ -4833,6 +4833,42 @@ def _send_key_raw(name: str, up: bool = False) -> bool:
     return bool(u.SendInput(1, ctypes.byref(inp), ctypes.sizeof(_INPUT)))
 
 
+def _cursor_mid_phys() -> tuple[int, int] | None:
+    """画面中心的**物理像素**坐标（以当前帧为准）。"""
+    try:
+        f = _frame_grab()
+        if f is None:
+            return None
+        return int(f.shape[1] // 2), int(f.shape[0] // 2)
+    except Exception:          # noqa: BLE001
+        return None
+
+
+def _park_cursor_mid() -> bool:
+    """把光标挪到画面正中（物理像素，同 `_send_click_norm` 的那套坐标系）。
+
+    ★ 2026-12-15：原来这里把 **4K 参考坐标**（REF_CX, REF_H//2）传给了 auto 的鼠标接口：
+      · 没装 bridge 时 `_InputSender.mouse_move` 吃**物理像素** ⇒ 4K 上正好是屏中心（偶然对）
+      · 装了 bridge 时 `PcControllerInput.mouse_move` 吃**标准 1920×1080** 坐标
+        ⇒ (1920,1080) 越界 ⇒ `鼠标移动越界（非游戏窗口区域）: (1920, 1080)`
+        （连续跑日志里每次开怪前都报这一条，平A前的"挪光标"其实没生效）
+    统一用帧中心物理像素 `SetCursorPos`，不依赖 backend 的坐标空间。
+    """
+    try:
+        _ensure_foreground()
+    except Exception:          # noqa: BLE001
+        pass
+    pt = _cursor_mid_phys()
+    if pt is None:
+        return False
+    try:
+        import ctypes
+        ctypes.windll.user32.SetCursorPos(int(pt[0]), int(pt[1]))
+        return True
+    except Exception:          # noqa: BLE001
+        return False
+
+
 def _send_click_norm(rx: float, ry: float) -> bool:
     """按**画面比例**点击（0~1）。用 SetCursorPos + SendInput 左键，与点击通道一致。"""
     import ctypes
@@ -5596,7 +5632,7 @@ def _battle_step(max_walk: float = 3.0) -> str:
     if not _check_attack_enabled():
         return "确认有敌人，但 ATTACK_ENABLED=False ⇒ 跳过平A"
     try:
-        auto.mouse_move(REF_CX, REF_H // 2)
+        _park_cursor_mid()
     except Exception:                                  # noqa: BLE001
         pass
     time.sleep(0.1)
@@ -5715,7 +5751,7 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
             # 2026-11-29 14:2x（作者：差分宇宙的怪站着不动；攻击距离因角色而异）：
             #   攻击 → 小幅前进 → 再攻击，最多 10 步（约 4 米）。
             for _ in range(10):
-                auto.mouse_move(REF_CX, REF_H // 2)
+                _park_cursor_mid()
                 time.sleep(0.1)
                 _left_click()
                 time.sleep(0.5)
@@ -9214,7 +9250,10 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
             elif self.check_click_return():
                 panel_name = "结算返回"
         except Exception as exc:             # noqa: BLE001
-            log.warning("面板检查异常：%s: %s", type(exc).__name__, exc)
+            # ★ 2026-12-15：之前只打了一行 type+msg，17:14 的 ValueError 没法定位（被吞）
+            import traceback as _tb_panel
+            log.warning("面板检查异常：%s: %s\n%s", type(exc).__name__, exc,
+                        _tb_panel.format_exc())
 
         # ★ 2026-11-25 19:0x 实机：按 F 触发交互后会弹「造物调试台/选择拟造物品」右侧面板，
         #   而按 F 的路径不止一条（_approach_target / _walk_into_door / _walk_until_f_or_stage），

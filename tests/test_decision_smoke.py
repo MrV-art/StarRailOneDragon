@@ -415,12 +415,22 @@ def test_entered_battle_requires_evidence(monkeypatch):
 
 
 def test_attack_cursor_moves_to_screen_centre():
-    """平A 前把光标挪到**画面中间**：y 必须是 REF_H//2（1080），不是 2160（贴底边被拒）。"""
+    """平A 前把光标挪到**画面中间**。
+
+    ★ 2026-12-15：原来用 auto.mouse_move/click(REF_CX, REF_H//2) = (1920,1080)。
+      装 bridge 时 auto.* 吃**标准 1920×1080** 坐标 ⇒ (1920,1080) 越界
+      （连续跑日志每次开怪前都报「鼠标移动越界（非游戏窗口区域）: (1920, 1080)」）。
+      现在统一走 `_park_cursor_mid()` / `_send_click_norm(0.5, 0.5)`（帧中心物理像素）。
+    """
     src = (Path(__file__).resolve().parent.parent
            / "src/sr_od/app/div_uni/m7a_port/runner.py").read_text(encoding="utf-8")
     assert "REF_W * 9 // 16" not in src, "旧写法 y=2160 越界（实测「鼠标移动越界 (1920, 2160)」）"
-    assert "mouse_move(REF_CX, REF_H // 2)" in src
-    assert "mouse_click(REF_CX, REF_H // 2)" in src
+    assert "mouse_move(REF_CX, REF_H // 2)" not in src, "不许再把 4K 参考坐标传给 auto.mouse_move"
+    assert "mouse_click(REF_CX, REF_H // 2)" not in src, "同上（auto.mouse_click 也吃标准坐标）"
+    assert "auto.mouse_move(REF_CX" not in src and "auto.mouse_click(REF_CX" not in src
+    assert "_park_cursor_mid()" in src, "平A 前挪光标必须用帧中心（物理像素）"
+    assert "def _park_cursor_mid" in src
+    assert "_send_click_norm(0.5, 0.5)" in src
 
 # ────────────────────────── 敌方信息面板（状态机新状态） ──────────────────────────
 
