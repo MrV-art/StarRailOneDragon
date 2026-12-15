@@ -196,6 +196,18 @@ def ensure_in_run(max_rounds: int = 3, timeout: float = 180.0) -> tuple[bool, st
         log.info("恢复链第 %d 轮：%s → %s（ok=%s detail=%s）", i, k0, k1, ok1, d1)
         if k1 in _IN_RUN_STATES:
             return True, "第 %d 轮到达 %s；轨迹=%s" % (i, k1, trace)
+        # ★ 2026-12-15：被顶下线恢复的最后一步会落在**大世界** —— `_screen_kind()` 不认识它
+        #   （="unknown"），但 OneDragon 的 `screen.current_screen()` == "main"。
+        #   大世界不是"重置链"的辖区（要 ESC→指南→差分宇宙，那是 entry 的活）⇒ 立刻交回，
+        #   别把剩下轮次 × timeout 白耗（实测 23:39：3 轮 × 120s ≈ 6 分钟）。
+        try:
+            from sr_od.app.div_uni.m7a_compat import screen as _scr_early
+
+            if k0 in ("kicked", "login") and k1 == "unknown" and \
+                    _scr_early.current_screen() == "main":
+                return False, "第 %d 轮后已到大世界（main）⇒ 交给 entry 入口；轨迹=%s" % (i, trace)
+        except Exception:                              # noqa: BLE001
+            pass
     return False, "轮次用尽仍未到局内（%d 轮）；轨迹=%s" % (max_rounds, trace)
 
 

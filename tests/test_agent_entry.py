@@ -111,6 +111,29 @@ def test_normalize_to_world_no_esc_on_kicked(monkeypatch):
     assert presses == [], "被顶下线弹窗上不许按 ESC"
 
 
+def test_ensure_in_run_hands_over_to_entry_on_main_world(monkeypatch):
+    """恢复链走到大世界（_screen_kind=unknown，OneDragon=main）⇒ 立刻交回 entry，不白耗轮次。"""
+    R = _R()
+    seq = ["kicked", "unknown"]
+    calls = {"reset": 0}
+
+    def fake_kind(*_a, **_k):
+        return seq.pop(0) if len(seq) > 1 else seq[0]
+
+    def fake_reset(*_a, **_k):
+        calls["reset"] += 1
+        return False, "timeout"
+
+    monkeypatch.setattr(R, "_screen_kind", fake_kind)
+    monkeypatch.setattr(R, "_reset_position_closed", fake_reset)
+    from sr_od.app.div_uni.m7a_compat import screen as S
+    monkeypatch.setattr(S, "current_screen", lambda *a, **k: "main")
+    ok, detail = R.ensure_in_run(max_rounds=3, timeout=1.0)
+    assert ok is False
+    assert "大世界" in detail
+    assert calls["reset"] == 1, "大世界交回后不该再跑下一轮（实测旧行为 3 轮 × 120s）"
+
+
 def test_agent_cli_is_thin_shell():
     """agent.py 只许是薄壳：不自己发输入、不自己判定；且确实调了那几个唯一实现。"""
     p = ROOT / "tools" / "dbg" / "agent.py"
