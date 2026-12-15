@@ -2476,7 +2476,9 @@ def _load_no_target_areas() -> set[str]:
         if not p.is_file():
             return set()
         data = json.loads(p.read_text(encoding="utf-8", errors="replace") or "{}")
-        return set(data.get("engage_no_target_areas") or [])
+        # ★ 2026-12-15：过滤毒值（"" / 字面量 "None" / "?"开头）——旧代码会把 None 写成 "None"
+        return {str(x) for x in (data.get("engage_no_target_areas") or [])
+                if str(x).strip() and str(x).strip().lower() != "none" and not str(x).startswith(("?", "|"))}
     except Exception:                                  # noqa: BLE001
         return set()
 
@@ -2731,6 +2733,24 @@ def _save_blind_walk(counts: dict[str, int]) -> None:
         log.debug("保存盲走计数失败：%s: %s", type(exc).__name__, exc)
 
 
+def _revoke_no_target(key: str) -> None:
+    """看见敌人 ⇒ 撤销「本区无敌人」标记（内存 + 落盘）。
+
+    ★ 2026-12-15（9/13 首领卡点）：no_target 一旦落盘就永远不再开怪（10104 行），
+      而它来自「首次进区盲走 3 秒没看到」（人正对着一扇锁门，怪在背后）。
+      只要此后任一帧**看见敌人名牌 / 等级行**，就把这个错误标记作废。
+    """
+    if not key:
+        return
+    try:
+        if key in _ENGAGE_NO_TARGET_AREAS:
+            _ENGAGE_NO_TARGET_AREAS.discard(key)
+            _save_no_target_areas(_ENGAGE_NO_TARGET_AREAS)
+            log.info("撤销「本区无敌人」标记：%s（看见敌人）", key)
+    except Exception as exc:                           # noqa: BLE001
+        log.debug("撤销 no_target 失败：%s: %s", type(exc).__name__, exc)
+
+
 def _save_no_target_areas(areas: set[str]) -> None:
     """把集合写回 disk（失败只记日志，不影响主流程）。"""
     import json
@@ -2868,9 +2888,12 @@ def _cleared_path():
 
 
 def _mark_area_cleared(key: str) -> None:
-    """登记"这个区域已清场"（内存 + 落盘）。"""
+    """登记"这个区域已清场"（内存 + 落盘）。**空 key 拒绝写**（2026-12-15 卡点）。"""
     global _CLEARED_AREA
     key = _cleared_key_of(key)
+    if not key:
+        log.warning("清场标记：区域键为空（阶段行没读到）⇒ **不落盘**")
+        return
     _CLEARED_AREA = key
     try:
         _cleared_path().write_text(key, encoding="utf-8")
@@ -2882,11 +2905,21 @@ def _mark_area_cleared(key: str) -> None:
 def _cleared_key_of(key) -> str:
     """把区域键规整成"清场判定"用的形式：**去掉位面位**。
 
+    ★ 2026-12-15（9/13 首领卡点）：`_stage_key()` 读不到阶段行时返回 None ⇒
+      旧代码走 str(key) 得到字面量 "None" 并**落盘**成清场标记 ⇒ 之后任何一帧
+      读空阶段行都会 `_cleared_key_of("None") == "None"` ⇒ 误判「已清场」⇒ boss 活着却
+      不再开怪（实机 20:26:26「本区域已清场（首领已击败）⇒ 直接找门」）。
+      现在：None / 空串 / 字面量 "None" ⇒ 一律返回空串（=无效），由调用方拒绝落盘。
+
     ★ 2026-11-29 16:3x r79 实测：同一条阶段行 OCR 交替给出「第一位面/第二位面」
       （那是个装饰字符），导致 ('9','13','一','首领') 与 ('9','13','二','首领')
       被当成两个区域 ⇒ 已清场的首领会**再盲走 20 秒开怪**。
       清场判定只关心 "进度 + 区域类型"，位面不参与。
     """
+    if key is None:
+        return ""
+    if isinstance(key, str) and (not key.strip() or key.strip().lower() == "none"):
+        return ""
     parts = list(key) if isinstance(key, (list, tuple)) else str(key).replace("(", "").replace(")", "").split(",")
     parts = [str(p).strip().strip("'\"") for p in parts]
     if len(parts) >= 4:
@@ -2895,9 +2928,11 @@ def _cleared_key_of(key) -> str:
 
 
 def _is_area_cleared(key: str) -> bool:
-    """该区域是否已清场（内存或磁盘）。"""
+    """该区域是否已清场（内存或磁盘）。**空 key 永远 False**（2026-12-15 卡点）。"""
     global _CLEARED_AREA
     key = _cleared_key_of(key)
+    if not key:
+        return False
     if _cleared_key_of(_CLEARED_AREA) == key if _CLEARED_AREA else False:
         return True
     try:
@@ -5619,7 +5654,12 @@ def _battle_step(max_walk: float = 3.0) -> str:
         _area_key_now = _current_area_key()
     except Exception:                            # noqa: BLE001
         _area_key_now = ""
-    _first_entry = bool(_area_key_now) and (_area_key_now not in _ENGAGE_TRIED_AREAS)
+    # ★ 2026-12-15：**口径统一** —— 顺序守卫用 `_ENGAGE_TRIED_AREAS | _load_engage_tried()`
+    #   （2846 附近），这里原来只看**内存**集 ⇒ 新进程启动后内存是空集，同一个已尝试过
+    #   开怪的区又被当「首次进区」⇒ 直接盲走 3 秒（人正对锁着的门，怪在背后）⇒ 判「本区无敌人」
+    #   并**落盘** no_target（实机 2026-12-15 20:18:40 run8 flow#1）。
+    _first_entry = bool(_area_key_now) and (
+        _area_key_now not in (_ENGAGE_TRIED_AREAS | _load_engage_tried()))
     _door_now, _ = _door_lock_state(bgr=_frame_grab())
     if _door_now == "open":
         return "门已睁眼（本区已清完）⇒ 不走位找怪，交给走门分支"
@@ -5686,6 +5726,7 @@ def _battle_step(max_walk: float = 3.0) -> str:
                         "判定本区无敌人，后续交给找门/搜索逻辑（不再开怪）")
             return "一轮探针后仍无敌人名牌 / Z 也无反应 ⇒ 无目标（不走位、不空按攻击）"
 
+    _revoke_no_target(_area_key_now)      # ★ 2026-12-15：看见敌人 ⇒ 之前记的「本区无敌人」作废
     if not _check_attack_enabled():
         return "确认有敌人，但 ATTACK_ENABLED=False ⇒ 跳过平A"
     try:
@@ -10101,6 +10142,15 @@ def _flow_step_once_raw(dry: bool = False) -> str:
         # 与决策表同一口径。原来这里用原始候选 `boxes`，1 个假候选就把开怪整个挡掉
         # （实测 22:55：乙行画框=1、决策表事件=0，flow 落到"小步搜索"，与预演不一致）。
         # 本区已判定"无敌人" ⇒ 战斗分支**让位**，落到决策表去找门/搜索（作者裁定）。
+        # ★ 2026-12-15：**看见敌人就撤销「本区无敌人」**（否则一次误判会粘到整局/跨进程）
+        if _engage_area:
+            try:
+                _boss_now = any(("等级" in (t or "")) or ("示死祸源" in (t or ""))
+                                for (t, _x, _y) in _ocr_frame_norm(frame))
+                if _boss_now or _see_enemy_fast():
+                    _revoke_no_target(_area_key_bt)
+            except Exception:                      # noqa: BLE001
+                pass
         if _engage_area and _area_key_bt in _ENGAGE_NO_TARGET_AREAS:
             _engage_area = False
         if _engage_area and not _ev_boxes_ok and _door_state != "open":
