@@ -410,6 +410,18 @@ def _normalize_to_world(max_esc: int = 6) -> bool:
             time.sleep(3.0)
             continue
         cur = screen.current_screen()
+        # ★ 2026-12-15（作者）：被顶下线弹窗 —— OneDragon 的 current_screen() 认不出（返回 unknown），
+        #   但我们的 `_screen_kind()` 认得出是 `kicked`。**不许再按 ESC**（只会一直按），
+        #   交回恢复链（ensure_ready / navigate_to_mode_select 里的 ensure_in_run()）。
+        try:
+            from sr_od.app.div_uni.m7a_port import runner as _R_kn
+
+            _kn = _R_kn._screen_kind()
+        except Exception:                              # noqa: BLE001
+            _kn = ""
+        if _kn == "kicked":
+            log.warning("入口：被顶下线弹窗（_screen_kind=kicked）⇒ 不按 ESC，交回恢复链")
+            return False
         if cur == "main":
             return True
         if cur == "divergent_in_run":
@@ -457,6 +469,23 @@ def navigate_to_mode_select(timeout: float = 180.0, *, enter_run: bool = True) -
     started = time.monotonic()
     # ★ 第一步：无条件清理残留结算页（它们出现时 is_in_run 已是 False，不能靠它判断）
     clear_settlement_pages()
+
+    # ★ 2026-12-15（作者）：**被顶下线 / 登录页 ⇒ 先走恢复链**（`_screen_kind` 认得出，
+    #   OneDragon 的 `screen.current_screen()` 认不出 ⇒ 会滑到 ESC 路线）。
+    try:
+        from sr_od.app.div_uni.m7a_port import runner as _R_rec
+
+        _k_ent = _R_rec._screen_kind()
+    except Exception:                              # noqa: BLE001
+        _k_ent = ""
+    if _k_ent in ("kicked", "login"):
+        log.info("入口：当前=%s ⇒ 走恢复链 ensure_in_run()（被顶下线/登录页）", _k_ent)
+        _ok_ent, _det_ent = _R_rec.ensure_in_run(max_rounds=3, timeout=min(120.0, timeout))
+        log.info("入口恢复链：ok=%s detail=%s", _ok_ent, _det_ent)
+        if _ok_ent and enter_run:
+            return True
+        if _ok_ent:
+            log.info("入口恢复链已回局内（enter_run=False）⇒ 继续原导航流程")
 
 
     def left() -> float:

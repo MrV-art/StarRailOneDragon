@@ -227,6 +227,24 @@ def ensure_ready(controller, *, enter_run: bool = True, retries: int = 2) -> boo
         log.info("已在局内，跳过入口")
         return True
 
+    # ★ 2026-12-15（作者）：**被顶下线 / 登录页 ⇒ 先走恢复链** `ensure_in_run()`。
+    #   实机 22:58：被顶号弹窗 ⇒ `_screen_kind()`='kicked'，但这里直接进了 entry 的
+    #   `_normalize_to_world()`（它用 OneDragon 的 `screen.current_screen()`，对这个弹窗
+    #   是 unknown）⇒ 连按 6 次 ESC 退不出去。
+    #   而 `ensure_in_run()`（2026-12-01 写的"恢复链"）**一直没有生产调用方**（只有测试）。
+    #   现在接上：只有 kicked/login 才走它（其它界面仍走原 entry 流程，行为不变）。
+    try:
+        _k_ready = _screen_kind()
+    except Exception:                           # noqa: BLE001
+        _k_ready = "unknown"
+    if _k_ready in ("kicked", "login"):
+        log.info("入口：当前=%s ⇒ 走恢复链 ensure_in_run()（被顶下线/登录页）", _k_ready)
+        _ok_rec, _det_rec = ensure_in_run(max_rounds=3, timeout=120.0)
+        log.info("恢复链：ok=%s detail=%s", _ok_rec, _det_rec)
+        if _ok_rec:
+            return True
+        log.warning("恢复链没把界面拉回局内 ⇒ 继续走 entry 入口流程")
+
     # ★★ 2026-11-30（作者裁定 A）：**unknown 状态 fail-closed** ——
     #   认不出界面时**不许点击**（入口链里点「指南」@固定坐标曾经把界面点成每日实训）。
     #   只等一小会儿看状态会不会自己稳定下来；仍 unknown 就明确报"认不出界面"，不乱动。
