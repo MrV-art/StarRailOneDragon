@@ -111,7 +111,7 @@ def _click_text(key: str, timeout: float = 8.0, interval: float = 0.8,
                 if auto._input is not None and hasattr(auto._input, "click_standard"):
                     auto._input.click_standard(cx, cy)
                 else:
-                    auto.click_element_with_pos((cx, cy))
+                    auto.click_element_with_pos(((cx, cy), (cx, cy)))
                 return True
         time.sleep(interval)
     log.warning("在 %.1fs 内没找到文本 %s", timeout, texts)
@@ -124,7 +124,7 @@ def _click_std(x: int, y: int, settle: float = 1.6) -> None:
     if auto._input is not None and hasattr(auto._input, "click_standard"):
         auto._input.click_standard(x, y)
     else:
-        auto.click_element_with_pos((x, y))
+        auto.click_element_with_pos(((x, y), (x, y)))
     time.sleep(settle)
 
 

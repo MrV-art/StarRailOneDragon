@@ -94,6 +94,13 @@ def main() -> int:
         print(f"[连续] 开始跑，预算 {args.minutes} 分钟，阶段={runner._stage_label()}", flush=True)
         ok = runner._our_loop(du, max_minutes=args.minutes)
         print(f"[连续] 结束 ok={ok} 阶段={runner._stage_label()}", flush=True)
+        if ok is None:
+            # ★ 2026-12-15：`_our_loop` 里一个裸 return 会让它返回 None（不是 True/False），
+            #   以前只打 `ok=None` 就按失败退出 —— 连续跑 11 分钟后静默结束没人看出是 bug。
+            #   见 docs/FMEA-主循环裸return.md。
+            print("[连续] ⚠️ 主循环返回 None（不是 True/False）—— 检查 `_our_loop` 的 while 里"
+                  "是不是有裸 return；闸门 ㊲「循环体内不许裸 return」会拦", flush=True)
+            return 4
         return 0 if ok else 1
     finally:
         b = bridge.current_input()

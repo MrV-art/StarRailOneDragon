@@ -9244,7 +9244,7 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
                 _decide("gate", which="event_page")
                 _handle_event_ui()
                 time.sleep(1.0)
-                return
+                continue      # ★ 2026-12-15：原来这里是裸 return（d3856717 批量把 continue 改成 return）→ _our_loop 返回 None → 连续跑提前结束
         except Exception as exc:             # noqa: BLE001
             log.warning("事件页处理异常：%s: %s", type(exc).__name__, exc)
 

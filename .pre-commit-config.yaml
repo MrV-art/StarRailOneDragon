@@ -301,6 +301,13 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      # ㊲ bool 函数的循环体里不许裸 return（2026-12-15 FMEA：_our_loop 裸 return → 连续跑静默结束）
+      - id: loop-bare-return
+        name: 循环体内不许裸 return（㊲）
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/loop_bare_return_gate.py
+        language: system
+        pass_filenames: false
+        always_run: true
       # ㉝ 判据调用图无环 + 分层（2026-12-15 FMEA）：防「_screen_kind → … → detect_state → …」递归
       - id: call-layer
         name: 判据调用图无环 + 分层（㉝）
