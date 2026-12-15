@@ -8645,6 +8645,16 @@ def _screen_kind(bgr=None) -> str:
         _rec_kind("supply_popup", bgr, _rows)
         return "supply_popup"
 
+    # ★ 2026-12-15（作者）：**欢愉假面 · 选择一张面具**（开局/新一局开头的面具页）。
+    #   必须在 in_run/choice 之前 —— 左上「差分宇宙」会被 stage/标题判据吃掉。
+    try:
+        from sr_od.app.div_uni.m7a_port import ui_flow as _UF_mk
+        if any(k in _JOIN for k in _UF_mk.MASK_KEYS):
+            _rec_kind("mask", bgr, _rows)
+            return "mask"
+    except Exception as _e_mk:                  # noqa: BLE001
+        log.debug("面具页判定失败（忽略）：%s", _e_mk)
+
     # ★ 2026-12-01（作者裁定 A）：**选择页**（奇物/祝福/方程/奇迹 三选一）。
     #   实机措辞：「选择你的奇迹」「愿力满盈」（见 choice.CHOICE_TITLES）。
     #   动作交给既有 `_handle_choice_page()`（内部用 choice.pick_card 的"黄标=图鉴未收集优先"）。
@@ -9847,6 +9857,17 @@ def _flow_step_once_raw(dry: bool = False) -> str:
         # ★ 2026-12-01（作者定稿）：选下一站 —— 按唯一优先级表挑卡 + 点确定
         _ok2, _why2 = _handle_station_select()
         return f"界面=station_select ⇒ {_why2}（成功={_ok2}，现在界面={_screen_kind()}）"
+    if kind == "mask":
+        # ★ 2026-12-15（作者）：欢愉假面 · 选择一张面具（开局面具页）
+        #   → 交给 `ui_flow` 的唯一实现 pick_mask（照 M7A：读名字→第一个；读不到→中间兜底）
+        from sr_od.app.div_uni.m7a_port import ui_flow as _UF_mk
+        _ok_mk = False
+        try:
+            _ok_mk = bool(_UF_mk._act(("pick_mask",)))
+        except Exception as _e_mk2:            # noqa: BLE001
+            log.warning("选面具异常：%s: %s", type(_e_mk2).__name__, _e_mk2)
+        return (f"界面=mask（欢愉假面·选择一张面具）⇒ 选面具 结果={_ok_mk}，"
+                f"现在界面={_screen_kind()}")
     if kind == "choice_page":
         # ★ 2026-12-01（作者裁定 A）：**复用**既有 `_handle_choice_page()`
         #   （选择页标题→按黄标优先级选卡→点确认→验证消失），不新写选卡逻辑。

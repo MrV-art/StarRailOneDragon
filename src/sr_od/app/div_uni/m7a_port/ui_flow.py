@@ -57,6 +57,32 @@ STATION_KEYS: tuple[str, ...] = ("选择一张站点卡", "选择站点卡", "�
 #:   值 = 动作类型（只允许 "settle_exit"，见下方 _act 的实现）。
 UNSUPPORTED_AREA_ACTIONS: dict[str, str] = {"冒险": "settle_exit"}
 
+#: ★ 2026-12-15（作者）：**欢愉假面 · 选择一张面具**（开局/新一局开头的面具页）。
+#:   必须判在 in_run 之前 —— 左上有「差分宇宙」标题，screen.is_in_run() 会先命中。
+MASK_KEYS: tuple[str, ...] = ("欢愉假面", "选择一张面具")
+#: 面具列表区（沿用 M7A 的 crop：x 396..568 / y 519..1004 @1920×1080 ⇒ 归一化）
+MASK_LIST_BOX = (0.206, 0.480, 0.090, 0.450)   # x, y, w, h（归一化）
+#: 一个名字都读不到时的兜底点击位置（M7A `mask_positions[1]` 中心）
+MASK_FALLBACK_XY = (0.2516, 0.6833)
+
+
+def mask_candidates(rows) -> list:
+    """从 OCR 行里挑面具列表候选：`[(name, rx, ry)]`（按 y 从上到下）。
+
+    判据：文字**以「面具」结尾**且 len>2，落在 MASK_LIST_BOX 内（照 M7A 的 mask_crop）。
+    """
+    x1, y1, w, h = MASK_LIST_BOX
+    out = []
+    for (txt, rx, ry) in rows or []:
+        t = (txt or '').strip()
+        if len(t) <= 2 or not t.endswith('面具'):
+            continue
+        if not (x1 <= rx <= x1 + w and y1 <= ry <= y1 + h):
+            continue
+        out.append((t, rx, ry))
+    out.sort(key=lambda r: r[2])
+    return out
+
 #: 灰度开关：0=只 BLOCKED 停手（现状） 1=只记日志「本应结算」 2=真去结算
 SETTLE_ON_ADVENTURE = int(os.environ.get("SETTLE_ON_ADVENTURE", "1") or 1)     #: 选择页行在表里的判据锚点（左上角常有「愿力满盈」）
 
@@ -122,6 +148,9 @@ EXIT: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
     ("enemy_info",  ("敌方信息", "敌人信息"),          ("close_enemy_info",),                   "in_run"),
     # 升级提示是**可选**的：没出现时下一轮直接判成 in_run，不会卡住
     ("popup_close", ("点击空白处关闭",),              ("click_blank",),                        "in_run"),
+    # ★ 2026-12-15（作者）：**欢愉假面 · 选择一张面具**（开局面具页）。
+    #   M7A 的做法：读左侧列「…面具」名字 → 点第一个；读不到 → 点中间固定位置。
+    ("mask",       MASK_KEYS,                        ("pick_mask",),                          "choice"),
     ("in_run",     ("位面",),                           ("pause_leave",),                        "world"),
     ("pause",      ("暂离",),                        ("text", "leave"),                       "world"),
     # ★ 2026-12-14（作者）：冒险等**未支持区域** ⇒ 退出并结算（表驱动，可拓展）。
@@ -279,6 +308,10 @@ def classify(texts: str) -> str:
     # ③.0 「敌方信息」面板（会遮住阶段行 ⇒ 必须判在 in_run 之前）
     if "敌方信息" in txt or "敌人信息" in txt:
         return "enemy_info"
+
+    # ②.95 「欢愉假面 · 选择一张面具」（开局面具页）—— 必须判在 in_run 之前
+    if any(k in txt for k in MASK_KEYS):
+        return "mask"
 
     # ③ 局内（左上阶段行 (5/13) / 位面-事件）
     if IN_RUN_RE.search(txt):
@@ -512,6 +545,40 @@ def _act(action: tuple) -> bool:
         x, y = action[2]
         log.info("图标「%s」未命中 → 退回固定坐标 %s", action[1], (x, y))
         return _click_std_phys(int(x), int(y))
+    if kind == "pick_mask":
+        # ★ 2026-12-15（作者裁决 C）：**照 M7A 的行为 + 把候选记下来**。
+        #   M7A：左侧列 crop 里读「…面具」名字 → 点**第一个**读到的；
+        #        一个都读不到 → 点**中间**那张固定位置（mask_positions[1]）。
+        #   实机（2026-12-15）：点中面具名 ⇒ 弹出详情面板（含「确定」@(0.822,0.888)）
+        #        → 点「确定」⇒ 「点击空白处关闭」弹窗（popup_close）⇒ 再走 EXIT 表。
+        from sr_od.app.div_uni.m7a_port import runner as _R_mk
+
+        rows_mk = _R_mk._ocr_frame_norm()
+        cands = mask_candidates(rows_mk)
+        log.info("[面具] 候选=%s", [c[0] for c in cands] if cands else "（没读到名字）")
+        pick = cands[0] if cands else None
+        try:
+            _R_mk._decide("mask", candidates=[c[0] for c in cands],
+                          pick=(pick[0] if pick else "fallback_middle"))
+        except Exception:                      # noqa: BLE001
+            pass
+        if pick is not None:
+            _R_mk._send_click_norm(pick[1], pick[2])
+        else:
+            log.info("[面具] 读不到名字 ⇒ 兜底点中间位置 %s", MASK_FALLBACK_XY)
+            _R_mk._send_click_norm(*MASK_FALLBACK_XY)
+        time.sleep(1.6)
+        rows2 = _R_mk._ocr_frame_norm()
+        conf = next(((rx, ry) for (t, rx, ry) in rows2 if "确定" in (t or "")), None)
+        if conf is None:
+            log.warning("[面具] 点完没看到「确定」⇒ 停手（交回上层重判）")
+            return False
+        _R_mk._send_click_norm(conf[0], conf[1])
+        time.sleep(1.8)
+        st_now = detect_state()
+        log.info("[面具] 点「确定」之后 界面=%s", st_now)
+        return st_now != "mask"
+
     if kind == "pick_choice":
         # 选卡 → 确认。**动作只在 ui_flow 这一处**（唯一实现）。
         # ★ 2026-12-11 00:50 实机（A 修复）：单次点卡是有效的（卡框变白 + 「确认」转白），
@@ -822,16 +889,22 @@ def self_check() -> list[str]:
 
 def detect_state() -> str:
     """当前状态：先信 ``screen.is_in_run()`` 的强判据，再用文字兜底。"""
-    # ★ 2026-12-14（v2 状态机）：**未支持区域 ⇒ 退出并结算** 必须排在 in_run 之前，
-    #   否则 `screen.is_in_run()` 一命中就再也看不到它。判据在 runner._unsupported_area_exit_needed()
-    #   （四层闸，见 docs/方案-冒险区退出并结算.md）。
+    # ★ 2026-12-14（v2 状态机）：**未支持区域 ⇒ 退出并结算** 必须排在 in_run 之前。
+    # ★ 2026-12-15（作者）：**欢愉假面 · 选择一张面具** 也必须排在 in_run 之前
+    #   （左上「差分宇宙」标题会让 screen.is_in_run() 先命中）。
+    _rows_ua = None
+    _f_ua = None
     try:
         from sr_od.app.div_uni.m7a_port import runner as _R_ua
 
         _f_ua = _R_ua._frame_grab()
+        if _f_ua is not None:
+            _rows_ua = _R_ua._ocr_frame_norm(_f_ua)
+            _txt_ua = "".join(t for (t, _x, _y) in _rows_ua)
+            if any(k in _txt_ua for k in MASK_KEYS):
+                return "mask"
         _st_ua = _R_ua._stage_text_from_frame(_f_ua) if _f_ua is not None else ""
-        if _R_ua._unsupported_area_exit_needed(rows=_R_ua._ocr_frame_norm(_f_ua) if _f_ua is not None else None,
-                                               frame=_f_ua, stage_text=_st_ua):
+        if _R_ua._unsupported_area_exit_needed(rows=_rows_ua, frame=_f_ua, stage_text=_st_ua):
             return "adventure_exit"
     except Exception:                          # noqa: BLE001
         pass
@@ -841,4 +914,3 @@ def detect_state() -> str:
     except Exception:  # noqa: BLE001
         pass
     return classify(_ocr_texts())
-
