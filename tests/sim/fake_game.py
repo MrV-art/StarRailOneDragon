@@ -94,6 +94,7 @@ TRANSITIONS: dict[tuple[str, str], str] = {
     ("kicked", "click:确认"): "login",
     ("login", "click:点击进入"): "main",
     ("main", "key:esc"): "login",
+    ("main", "open_menu"): "phone_menu",   # 大世界 ESC 打开手机菜单（G1 2026-12-15）
     ("login", "key:esc"): "in_run",
     ("du_home", "click:开始游戏"): "du_mode_select",      # 进到模式选择页
     ("du_mode_select", "click:继续进度"): "du_confirm",

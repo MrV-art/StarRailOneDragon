@@ -153,11 +153,41 @@ def is_in_run() -> bool:
     return False
 
 
+#: `_screen_kind()` 的「局内」状态（含覆盖层）→ `divergent_in_run`
+#:   （与 ui_flow.IN_AREA_STATES / LEGACY_STATE_ALIAS 同源；`_screen_kind` 的名字更细）
+_IN_RUN_KINDS = (
+    "in_run", "choice_page", "mask", "station_select", "event_panel", "reward_popup",
+    "reward_panel", "enemy_info", "item_desc", "supply_popup", "settle_report",
+    "adventure_exit", "pause",
+)
+#: 其余需要名字对照的状态（`_screen_kind()` → OneDragon 名）
+_KIND_TO_SCREEN = {
+    "du_home": "divergent_main",
+    "main": "main",
+    "world_entrance": "main",
+}
+
+
+def _mode_subpage() -> str:
+    """模式选择页的子页名（normal / cycle）——**只认模板**（`MODE_TEXT` 依赖这两个名字）。
+
+    不能从 `_screen_kind()` 拿：它只知道「模式选择」这一层（du_mode_select）。
+    """
+    for name in ("divergent_mode_select_cycle", "divergent_mode_select_normal"):
+        for tpl in SCREEN_TEMPLATES.get(name, []):
+            if auto.find_element(tpl, "image", SCREEN_THRESHOLD) is not None:
+                return name
+    return "divergent_mode_select"
+
+
 def current_screen(refresh: bool = True) -> str:
     """返回当前界面名；判断不出返回 ``"unknown"``。
 
-    顺序：局内标记 → 各界面模板（先具体后笼统）。
-    每次最多几次模板匹配，命中即返回（通常 1 次，实测 ~90 ms）。
+    ★ 2026-12-15（工程治理 G1，`docs/工程治理-屎山清理路线图.md`）：
+      以前这里**自己**跑 6 个模板 + 5 次 OCR 兜底，和 `runner._screen_kind()` 是**两套**
+      判定 ⇒ 同一个界面两边能给出不同答案（被顶下线弹窗：`_screen_kind='kicked'`，
+      这里 `unknown` ⇒ 恢复链按 ESC 白走）。现在唯一判定是 `runner._screen_kind()`，
+      这里只做「名字对照 + 缓存」；`_forced_screen`（测试注入）照旧优先。
     """
     if _forced_screen is not None:
         _CACHE["screen"] = _forced_screen
@@ -165,30 +195,26 @@ def current_screen(refresh: bool = True) -> str:
         return _forced_screen
     now = time.monotonic()
     if _CACHE["screen"] is not None:
-        # unknown 的判定很贵（6 模板 + 5 次 OCR ≈ 9 秒），所以给它更长的缓存；
-        # 已知界面用短缓存即可（要能及时发现界面变化）。
+        # 保留旧缓存语义：unknown 判得贵、缓存久一点；已知界面用短缓存。
         ttl = _CACHE["unknown_ttl"] if _CACHE["screen"] == "unknown" else _CACHE["ttl"]
         if (not refresh) and (now - _CACHE["ts"] < ttl):
             return _CACHE["screen"]
-    if "screen" in ("screen",):        # 占位，避免被误改成提前 return
-        pass
-    if is_in_run():
-        return "divergent_in_run"
-    for name in SCREEN_ORDER:
-        for tpl in SCREEN_TEMPLATES.get(name, []):
-            if auto.find_element(tpl, "image", SCREEN_THRESHOLD) is not None:
-                return name
+    name = "unknown"
+    try:
+        from sr_od.app.div_uni.m7a_port import runner as _R
 
-    # 模板全不中 → OCR 兜底（应对 UI 版本差异）
-    for name, (texts, crop) in OCR_FALLBACK.items():
-        for text in texts:
-            if auto.find_element(text, "ocr", 0.85, crop=crop) is not None:
-                log.debug("界面用 OCR 兜底判定为 %s（模板未命中）", name)
-                return name
-    _CACHE["screen"] = "unknown"
+        kind = _R._screen_kind()
+        if kind in _IN_RUN_KINDS:
+            name = "divergent_in_run"
+        elif kind == "du_mode_select":
+            name = _mode_subpage()
+        else:
+            name = _KIND_TO_SCREEN.get(kind, "unknown")
+    except Exception as exc:                          # noqa: BLE001
+        log.debug("current_screen 委托 _screen_kind 失败：%s", exc)
+    _CACHE["screen"] = name
     _CACHE["ts"] = time.monotonic()
-    return "unknown"
-
+    return name
 
 def wait_for_screen_change(name: str, timeout: float = 60.0, interval: float = 0.5) -> bool:
     """轮询等待界面变成 ``name``。超时返回 False（不抛错，交给调用方决定）。

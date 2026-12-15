@@ -8734,6 +8734,45 @@ def _rec_kind(kind: str, bgr=None, rows=None) -> None:
         pass
 
 
+# ---------------------------------------------------------------- 大世界（G1，2026-12-15）
+# 「两套界面判定共存」治理（docs/工程治理-屎山清理路线图.md G1）：
+#   `_screen_kind()` 以前没有「大世界」⇒ 回到大世界后一律 `unknown` ⇒
+#   `ensure_ready()` 的 unknown fail-closed 卡住（实机 23:47：恢复链已回到大世界却进不了）。
+#   判据与 OneDragon `screen.current_screen() == "main"` **同源**：同一个模板
+#   `assets/m7a/images/screen/main.png`、同一阈值 0.82（在 1920 宽帧上匹配）。
+#   实测：大世界帧 debug/shots/agent_enter_2345.png → 0.990；tests/data 37 张 fixture 最高 <0.60。
+_MAIN_SCREEN_T = 0.82
+_MAIN_SCREEN_TPL: dict = {}
+
+
+def _main_screen_score(frame) -> float:
+    """`main.png` 模板在给定帧（缩到 1920 宽）上的最高分；读不到返回 0.0。"""
+    if frame is None:
+        return 0.0
+    try:
+        import cv2
+        from pathlib import Path
+
+        img = frame
+        h0, w0 = img.shape[:2]
+        if w0 != 1920:
+            img = cv2.resize(img, (1920, int(round(h0 * 1920.0 / w0))),
+                             interpolation=cv2.INTER_AREA)
+        tpl = _MAIN_SCREEN_TPL.get("t")
+        if tpl is None:
+            pth = Path(__file__).resolve().parents[5] / "assets" / "m7a" / "images" / "screen" / "main.png"
+            tpl = cv2.imread(str(pth), cv2.IMREAD_COLOR)
+            if tpl is None:
+                return 0.0
+            _MAIN_SCREEN_TPL["t"] = tpl
+        if tpl.shape[0] >= img.shape[0] or tpl.shape[1] >= img.shape[1]:
+            return 0.0
+        return float(cv2.matchTemplate(img, tpl, cv2.TM_CCOEFF_NORMED).max())
+    except Exception as exc:                          # noqa: BLE001
+        log.debug("大世界模板匹配失败：%s", exc)
+        return 0.0
+
+
 def _screen_kind(bgr=None) -> str:
     """判定当前界面：``in_run`` / ``pause`` / ``du_home`` / ``terminal`` / ``unknown``。
 
@@ -8979,6 +9018,14 @@ def _screen_kind(bgr=None) -> str:
             return "world_entrance"
     except Exception as exc:                        # noqa: BLE001
         log.debug('_screen_kind 忽略异常', exc)
+    # ★ 2026-12-15（工程治理 G1）：「大世界」状态 `main`（以前这里直接 `unknown`）。
+    try:
+        _ms_frame = bgr if bgr is not None else _frame_grab()
+        if _main_screen_score(_ms_frame) >= _MAIN_SCREEN_T:
+            _rec_kind("main", bgr, _rows)
+            return "main"
+    except Exception as exc:                          # noqa: BLE001
+        log.debug("_screen_kind 大世界判定异常：%s", exc)
     return "unknown"
 def _click_reset_button(text: str, crop, exact: bool = True,
                         max_len: int | None = None,

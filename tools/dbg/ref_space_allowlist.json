@@ -65,6 +65,11 @@
       "file": "ui_flow.py",
       "line": "sx, sy = pw / 1920.0, ph / 1080.0",
       "reason": "标准坐标 → 物理坐标的**比例换算**：标准空间就是 1920x1080（entry.TEXTS 的归一化契约），这里的 1920/1080 是换算分母，不是布局字面量"
+    },
+    {
+      "file": "runner.py",
+      "line": "img = cv2.resize(img, (1920, int(round(h0 * 1920.0 / w0))),",
+      "reason": "大世界模板 main.png 是按 1920 宽帧标定的（与 OneDragon screen.current_screen 同口径），_main_screen_score 先把帧缩到 1920 再做 matchTemplate"
     }
   ]
 }
