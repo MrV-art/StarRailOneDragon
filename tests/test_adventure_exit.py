@@ -116,3 +116,18 @@ def test_record_for_other_stage_does_not_veto(monkeypatch):
     monkeypatch.setattr(R, "_load_last_selected_meta",
                         lambda: {"area": "战斗", "expect_cur": "5"}, raising=False)
     assert R._unsupported_area_exit_needed(rows=rows, frame="frame") == "冒险"
+
+def test_single_step_dispatches_adventure_exit():
+    """★ 2026-12-15 单步调试：`_flow_step_once_raw` 必须有 adventure_exit 分支。
+
+    之前没有 ⇒ 单步直接回「暂不处理（只记录）」（实测 12:57:40 的输出），
+    冒险区永远不会走 settle_exit。
+    """
+    from pathlib import Path
+    src = (Path(__file__).resolve().parent.parent
+           / "src/sr_od/app/div_uni/m7a_port/runner.py").read_text(encoding="utf-8")
+    assert 'if kind == "adventure_exit":' in src, "单步缺 adventure_exit 分支"
+    i = src.index('if kind == "adventure_exit":')
+    seg = src[i:i + 700]
+    assert 'settle_exit' in seg, "要调 ui_flow 的 settle_exit（唯一实现）"
+    assert "_act(" in seg

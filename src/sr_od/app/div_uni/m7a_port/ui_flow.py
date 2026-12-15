@@ -814,7 +814,10 @@ def detect_state() -> str:
     try:
         from sr_od.app.div_uni.m7a_port import runner as _R_ua
 
-        if _R_ua._unsupported_area_exit_needed():
+        _f_ua = _R_ua._frame_grab()
+        _st_ua = _R_ua._stage_text_from_frame(_f_ua) if _f_ua is not None else ""
+        if _R_ua._unsupported_area_exit_needed(rows=_R_ua._ocr_frame_norm(_f_ua) if _f_ua is not None else None,
+                                               frame=_f_ua, stage_text=_st_ua):
             return "adventure_exit"
     except Exception:                          # noqa: BLE001
         pass

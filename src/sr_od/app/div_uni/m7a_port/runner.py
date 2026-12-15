@@ -2552,20 +2552,26 @@ def _unsupported_area_exit_needed(rows=None, frame=None, stage_text=None) -> str
             if _k_u:
                 _area_rows = _k_u[3] or ""
             break
-    if not _hit_line:
-        return ""                      # 没有阶段行 ⇒ 不在局内（或战斗/面板）
-    if not _area_rows:
+    # ★ 2026-12-15：**rows 里没有带"位面"的行不等于不在局内** ——
+    #   实测 4K 帧全屏 OCR 把阶段行读成 `(2/13)`（"第一位面-冒险"整段丢了），
+    #   而 crop `_stage_text_from_frame` 读得出 `（2/13）第一位面-冒险`。
+    #   所以：rows 没命中时**允许第二源（stage_text）单独成立**；两源都有才要求一致。
+    _area_crop = ""
+    if stage_text is not None:
+        _k_c = _parse_stage(stage_text) if stage_text else None
+        _area_crop = (_k_c[3] if _k_c else "") or ""
+        if _k_u is None and _k_c is not None:
+            _k_u = _k_c
+    if not _hit_line and not _area_crop:
+        return ""                      # 两源都没有阶段行 ⇒ 不在局内（或战斗/面板）
+    if not _area_rows and _hit_line:
         # 阶段行 OCR 掉了数字（实测 `位面-冒险`）⇒ 仍按"位面 + 表内类型名"认
         for _nm_t in table:
             if _nm_t in _hit_line:
                 _area_rows = _nm_t
                 break
-    # 第二源：调用方传来的 stage_text，或（只在 rows 命中表时）裁剪 OCR
-    _area_crop = ""
-    if stage_text is not None:
-        _k_c = _parse_stage(stage_text) if stage_text else None
-        _area_crop = (_k_c[3] if _k_c else "") or ""
-    elif _area_rows:
+    # 第二源（另一路）：rows 没命中时，才去裁剪 OCR
+    if _area_crop == "" and _area_rows:
         try:
             _frame_u = frame if frame is not None else _frame_grab()
             _txt_u = _stage_text_from_frame(_frame_u) if _frame_u is not None else ""
@@ -9813,6 +9819,14 @@ def _flow_step_once_raw(dry: bool = False) -> str:
 
         ok = _UF_R._act(("text", "return_main"))      # noqa: SLF001
         return "界面=settle_report ⇒ 点「返回主界面」（结果=%r）" % (ok,)
+
+    if kind == "adventure_exit":
+        # ★ 2026-12-15（作者定案）：**冒险区等未支持区域 ⇒ 退出并结算**（单步也走）。
+        #   唯一实现 = ui_flow 的 EXIT 表 `adventure_exit` → ("settle_exit",)；
+        #   灰度 `SETTLE_ON_ADVENTURE`：0=停手 / 1=只记日志 / 2=真结算。
+        from sr_od.app.div_uni.m7a_port import ui_flow as _UF_R
+        ok = _UF_R._act(("settle_exit",))          # noqa: SLF001
+        return "界面=adventure_exit ⇒ 退出并结算（结果=%r）" % (ok,)
 
     if kind == "pause":
         ok = _click_reset_button("暂离", (0.60, 0.78, 0.24, 0.10))
