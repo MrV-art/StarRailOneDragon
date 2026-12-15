@@ -14,6 +14,15 @@ from sr_od.operations.sr_operation import SrOperation
 from sr_od.screen_state import common_screen_state
 
 
+#: ★ 2026-12-15：`_du_detect_state()` 返回这些状态 ⇒ 交给我们自己的状态机（ui_flow EXIT/STEPS 表）。
+#:   `du_home` 单独走大厅退出；`world`/`unknown` 不接（保持原有其它逻辑）。
+_DU_FLOW_STATES = frozenset({
+    'in_run', 'pause', 'adventure_exit', 'settle_report', 'choice', 'station',
+    'enemy_info', 'popup_close', 'du_mode_select', 'du_confirm', 'du_tab',
+    'fenxiang', 'guide', 'menu',
+})
+
+
 class BackToNormalWorldPlus(SrOperation):
 
     # ★ 2026-11-09（作者要求）：兜底「点右上角返回」最多**连续**点这么多次。
@@ -42,6 +51,21 @@ class BackToNormalWorldPlus(SrOperation):
         if not self._last_was_fallback:
             self._fallback_clicks = 0
         self._last_was_fallback = False
+
+        # ★ 2026-12-15（作者）：**先认「我们状态机的起始节点」** ——
+        #   `_du_detect_state()` 认出的差分宇宙状态（in_run / pause / adventure_exit /
+        #   选择页 / 站点页 / 结算报告 / 大厅 / 菜单 / 指南 …）**全部交给状态机**：
+        #   `div_uni_in_run()` / `div_uni_lobby()` → `entry.leave_to_world_via_zzz()`
+        #   → `ui_flow.leave_to_world()`（EXIT 表，唯一实现，按流程走到 world）。
+        #   旧代码把这支排在「模拟宇宙·大世界返回按钮」之后 ⇒ 差分宇宙局内永远先被
+        #   判成「模拟宇宙关卡」⇒ SimUniExit 打开菜单↔点击结算 死循环
+        #   （2026-12-15 04:06 / 06:12 各卡 1800s）。
+        _du_state = self._du_detect_state()
+        if _du_state in _DU_FLOW_STATES:
+            return self.div_uni_in_run()
+        if _du_state == 'du_home':
+            return self.div_uni_lobby()
+
 
         # 先看看左上角是否退出按钮
         result = self.round_by_find_area(screen, '模拟宇宙', '大世界返回按钮')
@@ -73,14 +97,6 @@ class BackToNormalWorldPlus(SrOperation):
         if result.is_success:
             self.round_by_click_area('菜单', '右上角返回')
             return self.round_wait(wait=1)
-
-        # ★ 2026-12-07：差分宇宙（3.4）走**表驱动**暂离 —— 局内 ESC→暂离、大厅 ESC。
-        #   以前这里认不出差分宇宙 ⇒ 落进「点右上角返回」兜底，15 次都点不动、整轮拖死。
-        _du_state = self._du_detect_state()
-        if _du_state in ('in_run', 'pause'):
-            return self.div_uni_in_run()
-        if _du_state == 'du_home':
-            return self.div_uni_lobby()
 
         # 模拟宇宙内的画面
         sim_uni_state = sim_uni_screen_state.get_sim_uni_screen_state(
