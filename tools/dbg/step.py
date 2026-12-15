@@ -53,8 +53,12 @@ def one_step(dry: bool = False) -> str:
     R = _runner()
     R._ensure_foreground()
     ui_before = F.detect_state()
+    # ★ 2026-12-15（待办 5）：以前这里只打 `detect_state()`，而「结论」里打的是 `_screen_kind`
+    #   （例如选择页：detect_state=in_run，_screen_kind=choice_page —— 判据不同、显示对不上）。
+    #   现在两个都打，并且「界面=」跟「结论」用同一个判据（_screen_kind，动作真正按它分发）。
+    kind_before = R._screen_kind()
     stage_before = R._stage_label()
-    print(f"[单步] 界面={ui_before} 阶段={stage_before}", flush=True)
+    print(f"[单步] 界面={kind_before}（ui_flow={ui_before}）阶段={stage_before}", flush=True)
     if dry:
         return "(dry-run：不执行)"
     entry = getattr(R, "STEP_ENTRY", None)
@@ -64,9 +68,10 @@ def one_step(dry: bool = False) -> str:
     conclusion = entry()
     dt = time.time() - t0
     ui_after = F.detect_state()
+    kind_after = R._screen_kind()
     stage_after = R._stage_label()
     print(f"[单步] 结论={conclusion}｜{dt:.1f}s", flush=True)
-    print(f"[单步] 之后：界面={ui_after} 阶段={stage_after}", flush=True)
+    print(f"[单步] 之后：界面={kind_after}（ui_flow={ui_after}）阶段={stage_after}", flush=True)
     return conclusion or ""
 
 
