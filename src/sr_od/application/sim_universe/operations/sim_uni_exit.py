@@ -42,10 +42,19 @@ class SimUniExit(SrOperation):
             self.ctx, screen,
             in_world=True,
             battle=True,
-            battle_fail=True
+            battle_fail=True,
+            empty_to_close=True,
         )
         if state == sim_uni_screen_state.ScreenState.NORMAL_IN_WORLD.value:  # 只有在大世界画面才继续
             return self.round_success()
+        elif state == sim_uni_screen_state.ScreenState.EMPTY_TO_CLOSE.value:
+            # ★ 2026-12-15（作者）：**小游戏介绍界面**（如「抓扑满挑战」）也走这个状态 ——
+            #   它底部写着「点击空白处关闭」，点旁边空白关掉，然后重新判画面。
+            #   以前这个分支不存在 ⇒ 画面被 `is_normal_in_world` 判成大世界 ⇒ 只会循环
+            #   打开菜单↔点击结算（一条龙 04:06 / 06:12 各卡 30 分钟、超时 1800s）。
+            _blank_area = sim_uni_screen_state.get_empty_to_close_area(self.ctx, screen)
+            self.round_by_click_area('模拟宇宙', _blank_area or '点击空白处关闭2')
+            return self.round_wait(wait=1)
         elif state == battle_screen_state.ScreenState.BATTLE_FAIL.value:  # 战斗失败
             return self.round_by_find_and_click_area(screen, '模拟宇宙', '点击空白处继续',
                                                      success_wait=2, retry_wait=1)

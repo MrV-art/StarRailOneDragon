@@ -294,6 +294,13 @@ repos:
       # ㉜ 死代码棘轮（作者 2026-12-14）：vulture 100% 置信度，只许减不许增。
       #    事故同类：`if False else False`（检测被永久关掉）×2、`return` 之后不可达 ×5
       #    （含「脱困转向」「兜底③」）—— 这些以前没有任何闸门能发现。
+      # ㊱ 不许硬编码截图 bbox（2026-12-15：4K 屏被裁成左上 1/4）
+      - id: grab-size
+        name: 不许硬编码截图 bbox（㊱）
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/grab_size_gate.py
+        language: system
+        pass_filenames: false
+        always_run: true
       # ㉝ 判据调用图无环 + 分层（2026-12-15 FMEA）：防「_screen_kind → … → detect_state → …」递归
       - id: call-layer
         name: 判据调用图无环 + 分层（㉝）

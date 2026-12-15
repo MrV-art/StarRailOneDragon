@@ -293,7 +293,8 @@ class SimUniEnterFight(SrOperation):
         elif state == sim_uni_screen_state.ScreenState.SIM_CURIOS.value:
             return self._choose_curio()
         elif state == sim_uni_screen_state.ScreenState.EMPTY_TO_CLOSE.value:
-            self.round_by_click_area('模拟宇宙', '点击空白处关闭')
+            _blank_area = sim_uni_screen_state.get_empty_to_close_area(self.ctx, screen)
+            self.round_by_click_area('模拟宇宙', _blank_area or '点击空白处关闭2')
             return self.round_wait(wait=1)
         elif state == battle_screen_state.ScreenState.BATTLE_FAIL.value:
             self.round_by_click_area('模拟宇宙', '点击空白处关闭')

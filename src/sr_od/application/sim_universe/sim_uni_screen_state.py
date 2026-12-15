@@ -94,14 +94,21 @@ def get_sim_uni_screen_state(
     :param sim_uni: 2.3版本新增 宇宙开始时选择祝福显示的是 模拟宇宙
     :return:
     """
+    # ★ 2026-12-15（作者）：**「点击空白处关闭」要排在「大世界」之前判** ——
+    #   实机：差分宇宙「冒险」区开小游戏，弹出「抓扑满挑战」介绍界面（底部写着
+    #   点击空白处关闭），但它**盖在大世界 HUD 上** ⇒ `is_normal_in_world` 仍为 True ⇒
+    #   判定成大世界 ⇒ `SimUniExit` 只会循环 打开菜单↔点击结算（一条龙 04:06/06:12 各卡 30 分钟）。
+    #   注意：仍受 `empty_to_close` 开关约束（不传的调用方行为不变）。
+    if empty_to_close and is_empty_to_close(ctx, screen):
+        return ScreenState.EMPTY_TO_CLOSE.value
+
     if in_world and common_screen_state.is_normal_in_world(ctx, screen):
         return ScreenState.NORMAL_IN_WORLD.value
+
 
     if battle_fail and battle_screen_state.is_battle_fail(ctx, screen):
         return battle_screen_state.ScreenState.BATTLE_FAIL.value
 
-    if empty_to_close and is_empty_to_close(ctx, screen):
-        return ScreenState.EMPTY_TO_CLOSE.value
 
     if reward and is_sim_uni_get_reward(ctx, screen):
         return ScreenState.SIM_REWARD.value
@@ -166,12 +173,23 @@ def is_empty_to_close(ctx: SrContext, screen: MatLike) -> bool:
     :param screen: 游戏画面
     :return:
     """
-    return (
-        screen_utils.find_area(ctx, screen, '模拟宇宙', '点击空白处关闭') == FindAreaResultEnum.TRUE
-        or
-        # 可能版本更新导致了有一个新的位置
-        screen_utils.find_area(ctx, screen, '模拟宇宙', '点击空白处关闭2') == FindAreaResultEnum.TRUE
-    )
+    return get_empty_to_close_area(ctx, screen) is not None
+
+
+def get_empty_to_close_area(ctx: SrContext, screen: MatLike) -> Optional[str]:
+    """返回**实际命中的那个**「点击空白处关闭」区域名（None = 没命中）。
+
+    ★ 2026-12-15：两个区域是**不同位置**，不能混着点 ——
+      `点击空白处关闭`  rect (876,878)-(1048,1026) 中心 (962,952)
+      `点击空白处关闭2` rect (848,720)-(1065,857)  中心 (956,788)
+      实测小游戏介绍（抓扑满挑战）里**只有 2 命中**（文字在 2 的框里）；
+      点 1 的中心会落在下面（人物/黑条）上，点不动。
+      所以点击方必须用本函数返回的这个名字。
+    """
+    for _name in ('点击空白处关闭', '点击空白处关闭2'):
+        if screen_utils.find_area(ctx, screen, '模拟宇宙', _name) == FindAreaResultEnum.TRUE:
+            return _name
+    return None
 
 
 def is_sim_uni_get_reward(ctx: SrContext, screen: MatLike) -> bool:
