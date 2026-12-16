@@ -69,3 +69,36 @@ def test_source_has_verify_block():
     src = (ROOT / "src/sr_od/app/div_uni/m7a_port/entry.py").read_text(encoding="utf-8")
     assert "点后复查" in src
     assert "verify_wait" in src
+
+
+def test_next_node_seen_counts_as_success_when_word_reappears(monkeypatch):
+    """实机 22:14（作者 A）：点「差分宇宙」成功换页 → 详情页**标题**里也有「差分宇宙」；
+    旧逻辑判「框漂」→ 按标题再点 → 入口失败。现在「预期下一个节点」（前往参与）出现 ⇒ 成功。"""
+    from sr_od.app.div_uni.m7a_port import entry as E
+
+    state = {"clicked": False}
+    clicks = []
+
+    def _find(text, kind="ocr", thr=0.85, **kw):
+        if text == "差分宇宙":
+            return _bx(211, 312) if state["clicked"] else _bx(364, 474)
+        if text == "前往参与":
+            return _bx(1490, 880) if state["clicked"] else None
+        return None
+
+    class _In:
+        def click_standard(self, x, y):
+            clicks.append((x, y))
+            state["clicked"] = True
+
+    monkeypatch.setattr(E.auto, "find_element", _find, raising=False)
+    monkeypatch.setattr(E.auto, "_input", _In(), raising=False)
+    assert E._click_text("divergent", timeout=3.0, interval=0.01, verify_wait=0.0) is True
+    assert clicks == [(364, 474)], "成功换页后不该再按标题框点"
+
+
+def test_next_seen_table_and_source():
+    src = (ROOT / "src/sr_od/app/div_uni/m7a_port/entry.py").read_text(encoding="utf-8")
+    assert "NEXT_SEEN" in src
+    assert '"divergent": ("participate",)' in src
+    assert "NEXT_SEEN.get(key" in src, "点后复查必须先看预期下一个节点"

@@ -74,6 +74,18 @@ TEXTS: dict[str, tuple[tuple[str, ...], Optional[tuple[float, float, float, floa
     "confirm_settle": (("确认结算",), (0.30, 0.82, 0.45, 0.14)),
 }
 
+#: 点后复查的「预期下一个节点」（作者 2026-12-16 选 A）：key → 点了它之后应当出现的 TEXTS 键。
+#: 任一个能在屏幕上看到 ⇒ 成功（与「原文字消失」并列，但优先）。
+#: 由来：实机 22:14 点「差分宇宙」成功换页后，详情页**标题**里也有「差分宇宙」——
+#:   旧逻辑「同一文字消失才成功 / 框移了=框漂」把标题框当成漂移 ⇒ 按 (211,312) 再点 ⇒ 入口失败。
+NEXT_SEEN: dict[str, tuple[str, ...]] = {
+    "divergent": ("participate",),            # 详情页出现「前往参与」
+    "participate": ("start", "continue"),      # 进大厅：开始游戏 / 继续进度
+    "start": ("mode_normal", "mode_cycle"),    # 进模式选择页
+    "mode_normal": ("challenge",),
+    "mode_cycle": ("challenge",),
+}
+
 #: 星球（旷宇纷争）页签的标准坐标 —— 图标无文字，只能固定点
 # ★ 2026-12-10 实机重标：4K 实测中心 (1153,407) ⇒ 标准坐标 (576,203)。
 #   旧值 (600,210) 换算 4K 是 (1200,420)，偏 47px（约半个图标宽）⇒ 会点空；
@@ -102,6 +114,8 @@ def _click_text(key: str, timeout: float = 8.0, interval: float = 0.8,
 
     ★ 2026-12-16 规范「**点后复查**」（实机 12:44 踩过：OCR 把「指南」框读偏到
       (1229,796)，按框中心点空、界面没动 —— 后面一路找「差分宇宙」白耗 10 秒才报错）：
+      ★ 2026-12-16 A：**先**看预期下一个节点（`NEXT_SEEN[key]` 任一个出现 ⇒ 成功），
+      没有才回退「原文字消失 / 框漂 / 点空」判据（同一文字可能在新页面再现，如标题）。
       1. 点完**必须**再看一眼：同一裁剪区再 OCR 一次同一文字；
       2. 文字消失 ⇒ 页面动了 ✓；框换位置 ⇒ 上次的框是漂的 ⇒ 按**新框**重点；
       3. 同一个框还在（界面没动）⇒ 判「点空」⇒ 再点；最多 ``max_clicks`` 次；
@@ -130,6 +144,12 @@ def _click_text(key: str, timeout: float = 8.0, interval: float = 0.8,
             auto.click_element_with_pos(((cx, cy), (cx, cy)))
         # ---- 点后复查 ----
         time.sleep(max(0.0, verify_wait))
+        # ★ 2026-12-16（作者 A）：**预期下一个节点**优先 —— 「点了它之后该出现的东西」出现 = 成功，
+        #   即使原文字还在别处（点「差分宇宙」成功后详情页标题也叫「差分宇宙」）。
+        _next = NEXT_SEEN.get(key, ())
+        if _next and any(_seen(_nk, timeout=0.0) for _nk in _next):
+            log.info("点后复查：预期下一个节点已出现（%s 之一）⇒ 成功", "/".join(_next))
+            return True
         still = None
         for _t in texts:
             still = auto.find_element(_t, "ocr", threshold, **kwargs)
