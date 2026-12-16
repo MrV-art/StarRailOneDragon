@@ -974,24 +974,13 @@ def _frame_grab_uncached():
             if arr.ndim == 3 and arr.shape[2] == 4:
                 arr = arr[:, :, :3]
             return arr
-        rect = FC.frame_rect(hwnd)
-        frame = FC.grab_bgr(rect)
-        if frame is None:
-            log.warning("抓帧失败：mss 返回空（rect=%s）", rect)
-            return None
-        FC.assert_frame(frame, rect, tag="frame_grab")
+        # ★ G3（2026-12-16）：原生抓帧走**唯一实现** frame_source.grab4k（契约校验+颜色校验都搬过去了）
+        from sr_od.app.div_uni.m7a_port import frame_source as _FS
 
-        global _COLOR_CHECKED
-        if not _COLOR_CHECKED:
-            _COLOR_CHECKED = True
-            d = FC.cross_check_color(rect)
-            if d is None:
-                log.warning("帧颜色交叉校验不可用（PIL/mss 有一路失败）")
-            elif d > FC.COLOR_DIFF_MAX:
-                log.error("帧颜色异常：mss 与 PIL 平均差 %.1f（上限 %.0f）⇒ 疑似通道顺序错误",
-                          d, FC.COLOR_DIFF_MAX)
-            else:
-                log.info("帧契约通过：%dx%d，双通道颜色差 %.1f", frame.shape[1], frame.shape[0], d)
+        frame = _FS.grab4k(hwnd)
+        if frame is None:
+            log.warning("抓帧失败：原生抓帧返回 None")
+            return None
         # ★ 2026-11-30（作者要求）：HUD 画在画面底部中间（远程也能看到），
         #   但**识别用的这份帧**必须把它抹掉，否则 OCR/模板/门检测都被污染。
         try:
@@ -1473,48 +1462,13 @@ DOOR_PINK_MIN_RATIO = 0.12
 _REL_PX_PER_DEG = 40.0
 
 def _game_hwnd():
-    """取**真正的**游戏窗口句柄。
+    """取**真正的**游戏窗口句柄（按客户区面积最大挑）。
 
-    ★ 2026-11-29 16:5x 实测：同标题会出现 5 个窗口（同一个 pid）：
-        hwnd=123538034  3840x2160   ← 真正渲染的那个
-        hwnd=2822474      131x36    ← 鬼窗口（像标题条）
-        hwnd=983334/20709660/33686912  0x0 ← 鬼窗口
-      旧实现取第一个匹配 ⇒ 前台被抢到**鬼窗口**上，游戏收不到任何输入
-      （SendInput 成功返回 1，但画面纹丝不动 —— 相位相关位移恒为 0）。
-      现在按**客户区面积最大**挑。
+    ★ G3（2026-12-16）：**唯一实现搬到 `frame_source.game_hwnd()`** —— 抓帧类逻辑只许一份。
     """
-    import ctypes
-    from ctypes import wintypes
+    from sr_od.app.div_uni.m7a_port import frame_source as _FS
 
-    u = ctypes.windll.user32
-    found = []
-
-    @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
-    def _cb(hwnd, _l):
-        try:
-            n = u.GetWindowTextLengthW(hwnd)
-            if not n:
-                return True
-            buf = ctypes.create_unicode_buffer(n + 1)
-            u.GetWindowTextW(hwnd, buf, n + 1)
-            if "星穹铁道" not in buf.value:
-                return True
-            if not u.IsWindowVisible(hwnd):
-                return True
-            r = wintypes.RECT()
-            u.GetWindowRect(hwnd, ctypes.byref(r))
-            w, h = r.right - r.left, r.bottom - r.top
-            if w >= 640 and h >= 360:
-                found.append((w * h, hwnd))
-        except Exception:                    # noqa: BLE001
-            pass
-        return True
-
-    u.EnumWindows(_cb, 0)
-    if not found:
-        return 0
-    found.sort(reverse=True)
-    return found[0][1]
+    return _FS.game_hwnd()
 
 
 def _ensure_foreground() -> bool:

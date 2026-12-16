@@ -233,41 +233,23 @@ class Screenshot:
 
     @staticmethod
     def capture_native(title):
-        """**按原生分辨率**截整窗（4K 就返回 3840×2160），作者 2026-11-29 要求不再归一化。
+        """**按原生分辨率**截整窗（4K 就返回 3840×2160），返回 ``(np.ndarray BGR, (w, h))`` 或 ``None``。
 
-        返回 ``(np.ndarray BGR, (w, h))`` 或 ``None``。
+        ★ G3（2026-12-16）：**唯一实现在 `m7a_port.frame_source.grab4k()`** ——
+          「找窗口 → DWM 物理矩形 → mss 抓帧 → 尺寸/颜色契约校验」只许有一份。
+          本方法只是视图（ignore title：窗口查找由 frame_source.game_hwnd 按标题「星穹铁道」做）。
         """
-        import numpy as np
-
-        Screenshot._make_dpi_aware()
-        window = Screenshot.get_window(title)
-        if not window:
-            return None
-        left, top, width, height = int(window.left), int(window.top), int(window.width), int(window.height)
-        if width <= 0 or height <= 0:
-            return None
-        region = {"left": left, "top": top, "width": width, "height": height}
-        img = None
         try:
-            import mss
+            from sr_od.app.div_uni.m7a_port import frame_source as _FS
 
-            with mss.mss() as sct:
-                shot = sct.grab(region)
-                arr = np.asarray(shot)          # BGRA
-                img = arr[:, :, :3].copy()      # BGR
-        except Exception:
-            img = None
-        if img is None:
-            try:
-                from PIL import ImageGrab
-
-                pil = ImageGrab.grab(bbox=(left, top, left + width, top + height), all_screens=True)
-                img = np.asarray(pil.convert("RGB"))[:, :, ::-1].copy()
-            except Exception:
+            img = _FS.grab4k()
+            if img is None:
                 return None
-        return img, (width, height)
+            return img, (img.shape[1], img.shape[0])
+        except Exception as exc:                 # noqa: BLE001
+            log.warning("capture_native 失败：%s: %s", type(exc).__name__, exc)
+            return None
 
-    @staticmethod
     def take_screenshot(title, crop=(0, 0, 1, 1), use_background_screenshot=None,
                         prefer_frame_screenshot=True, require_background=None):
         """截取游戏窗口。
