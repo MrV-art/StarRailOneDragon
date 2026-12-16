@@ -108,7 +108,7 @@ def test_log_names_expect_and_got():
                                max_unknown=3, log_fn=_log)
     assert ok is False and state.startswith("BLOCKED_UNEXPECTED_")
     msgs = [m for m in logs if "没到预期节点" in m]
-    assert msgs and "预期=B" in msgs[0] and "实际=C" in msgs[0], logs
+    assert msgs and "预期=B" in msgs[0] and "首读=C" in msgs[0], logs
 
 
 def test_source_has_postcondition():
@@ -119,3 +119,26 @@ def test_source_has_postcondition():
     body = src[i:i + 9000]
     assert "BLOCKED_UNEXPECTED_" in body
     assert "_expect = (nxt,)" in body
+    assert "_reread = observe()" in body
+
+
+def test_mismatch_rereads_once_and_reaches():
+    """作者 2026-12-16：「连续 2 次确认意义不大；**失败重读**可以」——
+    动作后首读没到预期 ⇒ 重读一次读到预期 ⇒ 视为到达（不按键、不计数）。"""
+    flow = _flow()
+    tbl = (("A", ("a",), ("act",), "B"),)
+    # 首读 C（误读/过渡），重读 B ⇒ 到达
+    ok, state = flow.run_table(tbl, done=lambda s: s == "B",
+                               observe=_seq_observe(["A", "C", "B"]),
+                               act=lambda a: True, settle=0.0, max_unknown=2)
+    assert ok is True and state == "B"
+
+
+def test_reread_unknown_is_transition():
+    """失败重读读到 unknown ⇒ 过渡帧，不计 off。"""
+    flow = _flow()
+    tbl = (("A", ("a",), ("act",), "B"),)
+    ok, state = flow.run_table(tbl, done=lambda s: s == "B",
+                               observe=_seq_observe(["A", "C", "unknown", "B"]),
+                               act=lambda a: True, settle=0.0, max_unknown=2)
+    assert ok is True and state == "B"

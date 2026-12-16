@@ -8735,7 +8735,11 @@ _NEXT_ACTION = {
 def _rec_kind(kind: str, bgr=None, rows=None) -> None:
     """录制一次界面判定（关闭录制时零成本），顺带更新状态页上下文。"""
     try:
-        _stage = _stage_text() or ""
+        # ★ 2026-12-16（ROI 级联）：只用**该帧的阶段行裁剪 OCR**读阶段，别调 `_stage_text()`——
+        #   它在非局内画面会回落全屏 OCR（~1.5~4s），ROI 省下的时间会被它吃掉。
+        _frame_rk = bgr if bgr is not None else _frame_grab()
+        _stage = (_norm_stage_text(_stage_text_from_frame(_frame_rk) or "")
+                  if _frame_rk is not None else "")
         _set_status_context(kind=kind, 阶段=(_stage or "无"))
     except Exception:                        # noqa: BLE001
         pass
@@ -8797,12 +8801,114 @@ def _main_screen_score(frame) -> float:
         return 0.0
 
 
+# ---------------------------------------------------------------------------
+# ★ 2026-12-16（作者：「每个区域的特征点所处的范围提取出来作为 ROI，大幅优化速度」）
+#   **ROI 级联快判**：先对「特征文字固定所在的小裁剪」做裁剪 OCR（每块 ~0.1~0.5s），
+#   命中即返回；**都不中才做全屏 OCR（~4.16s，P1 实测）走下面的完整判据链**（兜底不变）。
+#   理论依据（调研见 docs/方案-动作后验-预期下一节点.md 旁的讨论）：
+#     · 级联 / coarse-to-fine（Viola–Jones）：便宜的前级先筛，贵的后级只兜小部分
+#     · foveation / active vision（arXiv 2609.04088）：只对 ROI 做高分辨率处理
+#     · 两阶段解析（MinerU2.5 / PaddleOCR）：先粗定位、再对 box 原分辨率识别
+#     · GUI 选择性感知（arXiv 2609.02309）：把算力花在 ROI 上
+#   安全约定：
+#     ① 顺序**与完整链一致**（pause → enemy_info → 阶段行 → du_confirm → reward_popup →
+#        choice → station → du_home → guide），只覆盖「判据文字位置固定 + 帧/回归验过」的状态；
+#     ② 其余状态（event_panel / login / kicked / supply_popup / item_desc / reward_panel /
+#        phone_menu / du_mode_select / world_entrance / main / settle_report / mask / unknown）
+#        一律退回全屏判据链 —— 行为不变，只是慢；
+#     ③ 若 `_ocr_frame_norm` 被替换（单测/仿真注入 rows）→ **跳过 ROI**，保证注入用例语义不变。
+ROI_PAUSE = RESET_CROP_PAUSE              # 右下：「暂离」(实测 0.70,0.83)
+
+
+def _ocr_crop_rows(bgr, crop, *, upscale=1.0):
+    """对**一帧的 crop**（0~1 比例）做裁剪 OCR → ``[(text, rx, ry)]``（rx/ry 是整帧比例）。
+
+    与 ``_ocr_frame_norm`` 同一个 OCR 引擎；**不读实时屏**（离线用例只认传进来的帧）。
+    """
+    if bgr is None:
+        return []
+    try:
+        import cv2
+
+        from sr_od.app.div_uni.m7a_compat import auto
+
+        h, w = bgr.shape[:2]
+        x1, y1 = max(0, int(crop[0] * w)), max(0, int(crop[1] * h))
+        x2, y2 = min(w, int((crop[0] + crop[2]) * w)), min(h, int((crop[1] + crop[3]) * h))
+        sub = bgr[y1:y2, x1:x2]
+        if sub.size == 0:
+            return []
+        if upscale and upscale != 1.0:
+            sub = cv2.resize(sub, (int(sub.shape[1] * upscale), int(sub.shape[0] * upscale)),
+                             interpolation=cv2.INTER_CUBIC)
+        res = auto._ocr.recognize(sub) or []       # noqa: SLF001
+    except Exception as exc:                       # noqa: BLE001
+        log.debug("_ocr_crop_rows 失败 %s: %s", type(exc).__name__, exc)
+        return []
+    out = []
+    for box, (txt, _sc) in res:
+        try:
+            xs = [float(p[0]) for p in box]
+            ys = [float(p[1]) for p in box]
+        except Exception:                          # noqa: BLE001
+            continue
+        out.append(((txt or "").strip(), (x1 + (min(xs) + max(xs)) / 2.0) / w,
+                    (y1 + (min(ys) + max(ys)) / 2.0) / h))
+    return out
+
+
+def _screen_kind_roi(bgr=None):
+    """ROI 快判（2026-12-16）：只做**最热、最便宜**的两个 —— 暂停面板 / 局内阶段行。
+
+    ★ 为什么只两个（实测，2026-12-16 16:57~16:59）：
+      · 4K 实机帧全屏 OCR ~1.8~2.0s（P1 记的 4.16s 是峰值帧）；裁一块小区域 OCR 0.2~0.3s；
+      · **级联很多块会把非快判界面的成本叠起来**：event_panel 2.8s → 4.9s、item_desc 1.4s → 3.8s
+        （它们每个都要先把 6~7 块 crop 跑完再回落全屏）⇒ 不能全局铺开；
+      ⇒ 只保留命中率最高、判断最便宜的：① pause（右下「暂离」，0.2s；原先全屏 2s）
+         ② in_run / adventure_exit（左上阶段行裁剪，0.27s）。其余状态**照旧全屏链**（行为不变、不倒退）。
+    """
+    frame = bgr if bgr is not None else _frame_grab()
+    if frame is None:
+        return None, None
+
+    # ① pause（完整链第 1 位）：crop 里「暂离」（2026-12-16：大厅的「结束并结算」不算）
+    rows = _ocr_crop_rows(frame, ROI_PAUSE)
+    if _frame_region_has(ROI_PAUSE, _UK.PAUSE_LEAVE, rows=rows):
+        return "pause", rows
+
+    # ② 阶段行（完整链第 3 位）：in_run / adventure_exit（crop 内部 2× 放大，和 _stage_text_from_frame 同源）
+    try:
+        stage = _stage_text_from_frame(frame)
+    except Exception:                              # noqa: BLE001
+        stage = ""
+    if stage and "/" in stage and any(ch.isdigit() for ch in stage):
+        try:
+            if _unsupported_area_exit_needed(rows=[], frame=frame, stage_text=stage):
+                return "adventure_exit", []
+        except Exception:                          # noqa: BLE001
+            pass
+        return "in_run", []
+    return None, None
+
+#: ★ ROI 快判只在 `_ocr_frame_norm` 没被替换时启用（单测/仿真注入 rows 时跳过）
+_OCR_FRAME_NORM_ORIG = _ocr_frame_norm
+
+
 def _screen_kind(bgr=None) -> str:
     """判定当前界面：``in_run`` / ``pause`` / ``du_home`` / ``terminal`` / ``unknown``。
 
-    ★ 闭环的基础：**先认清自己在哪，再决定按什么**。每个判据都是小裁剪 OCR，
-      ~150-250ms；三个裁剪加起来也比一次全屏 OCR 快。
+    ★ 2026-12-16：先走 **ROI 级联快判**（`_screen_kind_roi`，小裁剪 OCR）；没命中才做
+      全屏 OCR 走下面的完整判据链（兜底，判据不变）。
     """
+    if _ocr_frame_norm is _OCR_FRAME_NORM_ORIG:
+        try:
+            _roi_kind, _roi_rows = _screen_kind_roi(bgr)
+        except Exception as _e_roi:                # noqa: BLE001
+            log.debug("_screen_kind ROI 快判失败（走全屏兜底）：%s", _e_roi)
+            _roi_kind, _roi_rows = None, None
+        if _roi_kind is not None:
+            _rec_kind(_roi_kind, bgr, _roi_rows)
+            return _roi_kind
     # ★★ 2026-11-29 22:4x（作者裁定 C）：**暂停面板必须先判**。
     #   差分宇宙的「週期演算」overlay 是半透明遮罩，**左上阶段行依然可见** ——
     #   原来先判阶段行 ⇒ 永远返回 in_run ⇒ 永远不去点「暂离」，只会反复按 ESC。

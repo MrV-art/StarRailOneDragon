@@ -894,11 +894,27 @@ def run_table(table, *, done, max_steps: int = 40, settle: float = 1.4,
             elif new_state in _expect:
                 off = 0
             else:
-                off += 1
-                log_fn("[表驱动] 动作后没到预期节点：预期=%s 实际=%s（旧=%s 动作=%s sent=%s，第 %d 次）",
-                       nxt, new_state, state, action[0], sent, off)
-                if off >= max_unknown:
-                    return False, "BLOCKED_UNEXPECTED_%s" % new_state
+                # ★ 2026-12-16（作者）：「连续 2 次确认意义不大（大概率同一画面）；**失败重读**可以」。
+                #   没到预期节点 ⇒ 先**重读一次**（不按键、新抓一帧再判）：读到预期就算到；
+                #   重读还是 unknown ⇒ 过渡帧，不计；仍不是预期 ⇒ 才 off+1。
+                time.sleep(settle)
+                _reread = observe()
+                if _reread in _expect:
+                    log_fn("[表驱动] 失败重读：预期=%s 读到 %s（重读前=%s）⇒ 视为到达",
+                           nxt, _reread, new_state)
+                    new_state = _reread
+                    off = 0
+                elif _reread == "unknown":
+                    log_fn("[表驱动] 失败重读读到过渡帧 unknown（预期=%s）→ 再观察", nxt)
+                    new_state = "unknown"
+                else:
+                    off += 1
+                    log_fn("[表驱动] 动作后没到预期节点：预期=%s 实际=%s（首读=%s，旧=%s 动作=%s sent=%s，第 %d 次）",
+                           nxt, _reread, new_state, state, action[0], sent, off)
+                    new_state = _reread
+                    if off >= max_unknown:
+                        return False, "BLOCKED_UNEXPECTED_%s" % new_state
+                history[-1] = new_state
 
         # 来回震荡：a,b,a,b,a,b
         if len(history) >= 6:

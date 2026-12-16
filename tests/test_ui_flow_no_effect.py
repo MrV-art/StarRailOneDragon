@@ -46,15 +46,20 @@ def test_no_effect_fails_fast():
 
 def test_oscillation_detected():
     flow = _flow()
-    seq = iter(["world", "menu", "world", "menu", "world", "menu", "world", "menu"])
+    # ★ 2026-12-16：`run_table` 加了「失败重读」（没到预期节点会再 observe 一次）——
+    #   原来的固定序列 iter([...]) 假设「每步只观察一次」，被重读吃乱 ⇒ 改成**稳定世界**：
+    #   观察永远返回当前状态，act 在 world↔menu 之间切换（真实游戏里两次读同一帧是同一状态）。
+    world = {"s": "world"}
+
     def observe():
-        try:
-            return next(seq)
-        except StopIteration:
-            return "menu"
+        return world["s"]
+
+    def act(_action):
+        world["s"] = "menu" if world["s"] == "world" else "world"
+        return True
 
     ok, state = flow.run_table(flow.STEPS, done=lambda s: s == "guide",
-                               observe=observe, act=lambda a: True,
+                               observe=observe, act=act,
                                settle=0.0, max_unknown=99, max_steps=20)
     assert ok is False
     assert state.startswith("BLOCKED_OSCILLATION"), state
