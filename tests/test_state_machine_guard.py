@@ -31,12 +31,6 @@ def _ui():
     return ui_flow
 
 
-def _du():
-    import div_uni_auto
-
-    return div_uni_auto
-
-
 def test_in_area_states_is_the_five_agreed():
     """作者裁决「甲」：5 个局内界面。改这张表要作者同意。"""
     assert _ui().IN_AREA_STATES == ("in_run", "choice", "station", "popup_close", "pause")
@@ -82,27 +76,3 @@ def test_alias_values_all_exist_in_tables():
         assert target in known, f"{legacy} → {target} 不是 STEPS/EXIT 里的状态名"
 
 
-def test_legacy_helper_uses_state_machine():
-    """旧路径必须通过 `_in_area_now()` 问状态机，不许自己判。"""
-    DU = _du()
-    assert DU._in_area_now("in_area") is True
-    assert DU._in_area_now("phone_menu") is False
-
-
-def test_switch_can_restore_old_behaviour():
-    """开关 `USE_STATE_MACHINE_GUARD=0` 时退回旧行为（永远清区域）。"""
-    DU = _du()
-    old = DU.USE_STATE_MACHINE_GUARD
-    try:
-        DU.USE_STATE_MACHINE_GUARD = False
-        assert DU._in_area_now("phone_menu") is True
-    finally:
-        DU.USE_STATE_MACHINE_GUARD = old
-
-
-def test_gate_25_passes():
-    """闸门 ㉕ 本体必须通过（clear_area 有守卫 / 动作函数不自己判界面 / 状态名真实）。"""
-    gate = _ROOT / "tools" / "dbg" / "state_machine_gate.py"
-    r = subprocess.run([sys.executable, str(gate)], capture_output=True, text=True,
-                       encoding="utf-8", errors="replace")
-    assert r.returncode == 0, (r.stdout or "") + (r.stderr or "")

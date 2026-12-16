@@ -38,9 +38,6 @@ def main() -> int:
     ap.add_argument("--minutes", type=float, default=10.0, help="时间预算（分钟）")
     ap.add_argument("--log", default="", help="日志文件（默认只打到控制台）")
     ap.add_argument("--no-enter", action="store_true", help="不自动进场（已经在局内时用）")
-    # ★ 2026-12-14（C3）：一键回到旧路径（C1 之前的 clear_area + 旧战斗段），用于对照/回退。
-    ap.add_argument("--legacy", action="store_true",
-                    help="走旧路径（clear_area + 旧战斗段），默认走新决策链")
     args = ap.parse_args()
 
     if args.log:
@@ -63,23 +60,6 @@ def main() -> int:
     entry.install_entry_hook()
 
     print("[连续] 起始界面=%r 局内=%r" % (screen.current_screen(refresh=True), screen.is_in_run()), flush=True)
-
-    if args.legacy:
-        # ★ 2026-12-14（C3）：`--legacy` = 整体走**旧路径**（`div_uni_auto.run()` +
-        #   clear_area + 旧战斗段）。这里直接交回旧入口，而不是在半新半旧的链上跑。
-        from sr_od.app.div_uni import div_uni_auto as DU
-
-        print("[连续] --legacy ⇒ 旧路径（clear_area + 旧战斗段），预算 %.0f 分钟"
-              % args.minutes, flush=True)
-        try:
-            DU.set_legacy_mode(True)
-            return int(DU.run(max_areas=14, skip_entry=args.no_enter) or 0)
-        finally:
-            b = bridge.current_input()
-            if b:
-                b.release_all_keys("连续跑(legacy)收尾")
-            print("[连续] 已释放所有按键（legacy）", flush=True)
-            bridge.uninstall_bridge()
 
     if not runner.ensure_ready(ctl, enter_run=not args.no_enter):
         print("[连续] ensure_ready 失败（没进到局内）", flush=True)

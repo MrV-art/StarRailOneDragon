@@ -97,7 +97,7 @@ def _snapshot(tag: str, note: str, action: str = "") -> dict:
     d = _session_dir()
     frame = None
     try:
-        from sr_od.app.div_uni.div_uni_auto import screenshot
+        from sr_od.app.div_uni.m7a_compat.frame_ops import screenshot
 
         frame = screenshot()
     except Exception as e:  # noqa: BLE001
@@ -164,7 +164,7 @@ def cmd_click(args) -> int:
         note = args[args.index("--note") + 1]
     print(f"[click] ({x},{y}) {note}")
     _ensure_fg()
-    from sr_od.app.div_uni.div_uni_auto import click_phys
+    from sr_od.app.div_uni.m7a_compat.frame_ops import click_phys
 
     click_phys(x, y, settle=1.8)
     time.sleep(0.8)
@@ -182,7 +182,7 @@ def cmd_clicktext(args) -> int:
         note = args[args.index("--note") + 1]
     print(f"[clicktext] 「{target}」 {note}")
     _ensure_fg()
-    from sr_od.app.div_uni import div_uni_auto as DU
+    from sr_od.app.div_uni.m7a_compat import frame_ops as DU
 
     hit = None
     for _ in range(3):

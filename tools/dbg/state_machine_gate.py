@@ -118,8 +118,11 @@ def check() -> list[str]:
                 f"{UI_FLOW}: IN_AREA_STATES 里的 {name!r} 不在 EXIT 表（局内状态应在退场表）")
 
     # ---- ① clear_area 调用必须有状态机守卫 ----
+    # ★ G6-3（2026-12-16）：旧路径 `div_uni_auto.py` 已退役（app 切 _our_loop）。
+    #   文件还在 → 照旧检查 ①②；文件删了 → 只留 ③④（ui_flow 状态表），不再因缺文件报错。
     if not os.path.isfile(LEGACY):
-        return problems + [f"缺文件：{LEGACY}"]
+        return problems
+
     legacy_src = _read(LEGACY)
     lines = legacy_src.splitlines()
     hits = 0

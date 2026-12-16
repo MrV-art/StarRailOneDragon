@@ -41,7 +41,7 @@ def main() -> int:
     jsonl = out / "screens.jsonl"
 
     # 复用项目里已有的截图/OCR（工作规矩：别另写第二个实现）
-    from sr_od.app.div_uni import div_uni_auto as D
+    from sr_od.app.div_uni.m7a_compat import frame_ops as D
 
     last_key = None
     n = 0

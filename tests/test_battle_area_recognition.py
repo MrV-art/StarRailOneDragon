@@ -37,10 +37,9 @@ def _runner():
 
 
 def _ocr_texts(img):
-    pytest.importorskip("div_uni_auto")
-    import div_uni_auto as DU
+    from sr_od.app.div_uni.m7a_compat import frame_ops as FO
 
-    return DU._texts(DU.ocr_items(img))
+    return FO._texts(FO.ocr_items(img))
 
 
 # ---------------------------------------------------------------- 素材存在性

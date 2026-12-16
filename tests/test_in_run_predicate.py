@@ -47,25 +47,3 @@ def test_in_run_re_accepts_real_stage_line():
         assert _uf().IN_RUN_RE.search(txt) is not None, txt
 
 
-def test_is_world_no_longer_uses_bare_weimian():
-    """旧路径的 is_world 不许再用裸 `'位面' in txt`。"""
-    src = (_ROOT / "src/sr_od/app/div_uni/div_uni_auto.py").read_text(encoding="utf-8")
-    assert "return ('位面' in txt) or ('状态效果' in txt)" not in src, \
-        "is_world 仍是裸「位面」判据 ⇒ 模式选择页会被误判成局内"
-    assert "IN_RUN_RE.search(txt)" in src, "is_world 没有复用 ui_flow 的唯一正则"
-
-
-def test_wait_battle_back_in_area_uses_is_world():
-    """wait_battle 的「已回到区域」也要走 is_world（同一判据）。"""
-    src = (_ROOT / "src/sr_od/app/div_uni/div_uni_auto.py").read_text(encoding="utf-8")
-    assert "and ('位面' in txt or '状态效果' in txt)" not in src, \
-        "wait_battle 里仍是裸「位面」判据"
-    assert "if not in_battle(items) and is_world(items):" in src
-
-
-def test_legacy_classify_table_not_bare():
-    """旧 detect_state 的 in_area 特征表也不该只靠「位面」（说明性检查）。"""
-    src = (_ROOT / "src/sr_od/app/div_uni/div_uni_auto.py").read_text(encoding="utf-8")
-    # 允许历史上其他地方的 '位面-' 形态，但 '位面' in txt 这种裸判据不许再新增
-    bad = src.count("'位面' in txt")
-    assert bad == 0, f"还有 {bad} 处裸「位面」判据"

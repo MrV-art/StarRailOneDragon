@@ -25,14 +25,6 @@ def test_badge_template_exists():
     assert tpl.stat().st_size > 1000, "模板文件太小，可能是空图"
 
 
-def test_div_uni_auto_uses_badges_module():
-    src = (_ROOT / "src" / "sr_od" / "app" / "div_uni" / "div_uni_auto.py").read_text(encoding="utf-8")
-    assert "def _badge_column(" in src, "缺收口函数 _badge_column"
-    # 只检查**真正的调用形态**（文档/注释里提到名字不算）
-    bad_call = "find_template(os.path.join(TPL_DIR, 'badge_book.png')"
-    assert bad_call not in src, "还有直接 find_template('badge_book.png') 调用"
-
-
 def test_badge_detection_works_on_real_frame():
     """有书标的帧必须命中；坐标换算到 4K 后应落在卡片列附近。"""
     cv2 = pytest.importorskip("cv2")

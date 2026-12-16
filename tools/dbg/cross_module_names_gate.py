@@ -78,7 +78,9 @@ def _collect_modules() -> dict[str, set[str]]:
 
 
 def _iter_sources():
-    yield LEGACY
+    # ★ G6-3：旧路径退役后 LEGACY 可不存在（G6-4 删）⇒ 只有存在才扫
+    if os.path.isfile(LEGACY):
+        yield LEGACY
     for fn in sorted(os.listdir(PORT)):
         if fn.endswith(".py"):
             yield os.path.join(PORT, fn)

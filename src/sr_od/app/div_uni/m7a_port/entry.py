@@ -96,24 +96,60 @@ MODE_TEXT = {
 # 基础动作
 # ---------------------------------------------------------------------------
 def _click_text(key: str, timeout: float = 8.0, interval: float = 0.8,
-                threshold: float = 0.85) -> bool:
-    """按 ``TEXTS[key]`` 找文本并点击（走桥接层，标准坐标 → 真实坐标）。"""
+                threshold: float = 0.85, verify_wait: float = 0.8,
+                max_clicks: int = 3) -> bool:
+    """按 ``TEXTS[key]`` 找文本并点击（走桥接层，标准坐标 → 真实坐标）。
+
+    ★ 2026-12-16 规范「**点后复查**」（实机 12:44 踩过：OCR 把「指南」框读偏到
+      (1229,796)，按框中心点空、界面没动 —— 后面一路找「差分宇宙」白耗 10 秒才报错）：
+      1. 点完**必须**再看一眼：同一裁剪区再 OCR 一次同一文字；
+      2. 文字消失 ⇒ 页面动了 ✓；框换位置 ⇒ 上次的框是漂的 ⇒ 按**新框**重点；
+      3. 同一个框还在（界面没动）⇒ 判「点空」⇒ 再点；最多 ``max_clicks`` 次；
+      4. 还是点不动 ⇒ warning + 返回 False（**不许静默当成功**）。
+    """
     texts, crop = TEXTS[key]
+    kwargs = {"crop": crop} if crop else {}
     deadline = time.monotonic() + max(0.0, timeout)
+    clicks = 0
     while time.monotonic() < deadline:
-        kwargs = {"crop": crop} if crop else {}
+        text, box = None, None
         for text in texts:
             box = auto.find_element(text, "ocr", threshold, **kwargs)
             if box:
-                (x1, y1), (x2, y2) = box
-                cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
-                log.info("点击「%s」@(%d,%d)", text, cx, cy)
-                if auto._input is not None and hasattr(auto._input, "click_standard"):
-                    auto._input.click_standard(cx, cy)
-                else:
-                    auto.click_element_with_pos(((cx, cy), (cx, cy)))
-                return True
-        time.sleep(interval)
+                break
+        if not box:
+            time.sleep(interval)
+            continue
+        (x1, y1), (x2, y2) = box
+        cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+        clicks += 1
+        log.info("点击「%s」@(%d,%d)（第 %d 次）", text, cx, cy, clicks)
+        if auto._input is not None and hasattr(auto._input, "click_standard"):
+            auto._input.click_standard(cx, cy)
+        else:
+            auto.click_element_with_pos(((cx, cy), (cx, cy)))
+        # ---- 点后复查 ----
+        time.sleep(max(0.0, verify_wait))
+        still = None
+        for _t in texts:
+            still = auto.find_element(_t, "ocr", threshold, **kwargs)
+            if still:
+                break
+        if not still:
+            return True                      # 文字消失 ⇒ 页面动了 ✓
+        scx = (still[0][0] + still[1][0]) // 2
+        scy = (still[0][1] + still[1][1]) // 2
+        if abs(scx - cx) > 24 or abs(scy - cy) > 24:
+            log.info("点后复查：文字还在但框移了 (%d,%d)→(%d,%d) ⇒ 框漂，按新框再点",
+                     cx, cy, scx, scy)
+            if clicks >= max_clicks:
+                log.warning("点后复查失败：点 %d 次「%s」框一直漂（最后 (%d,%d)）", clicks, text, scx, scy)
+                return False
+            continue                          # 下一轮重新找 = 用新框点
+        log.info("点后复查：文字仍在原位 (%d,%d) ⇒ 这次点击没生效", cx, cy)
+        if clicks >= max_clicks:
+            log.warning("点后复查失败：点 %d 次「%s」界面没变（最后 (%d,%d)）", clicks, text, cx, cy)
+            return False
     log.warning("在 %.1fs 内没找到文本 %s", timeout, texts)
     return False
 
