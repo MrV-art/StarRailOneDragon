@@ -3689,6 +3689,10 @@ DOOR_EYES_MIN_W_1080 = 50
 
 #: 眼球模板法开关（2026-11-28 21:x 起为 **主判据**）
 EYE_TEMPLATE_ENABLE = True
+#: ★ 2026-12-16（作者 D1）：**锚点兜底的峰阈值**（原来写死在 `_find_door_by_eye_anchor` 里）。
+#:   半分辨率预扫最高分若连它的 85% 都不到 ⇒ 4K 全分辨率也够不着 ⇒ 不跑锚点（省 ~4.2s/无门帧）。
+EYE_ANCHOR_MIN = 0.45
+EYE_ANCHOR_PRESCAN_MIN = EYE_ANCHOR_MIN * 0.85
 
 
 def _pink_door_box(bgr=None):
@@ -3817,9 +3821,33 @@ def _find_door_by_eye_anchor(bgr=None):
     if tpl is None:
         return None, 0.0, 0.0
 
+    # ★ 2026-12-16（作者 D2'）：**半分辨率预扫**（和 `_find_eyes_by_template` 同一套）。
+    #   兜底原来在 4K 上把 27 档全扫（实测 4.2s）；半分辨率 31ms/档 ⇒ 27 档 ≈0.84s，
+    #   回 4K 只精扫最高档 ±1（3 档）⇒ ~1.3s。27 档粗扫照旧全扫（不漏档），阈值留 15% 余量。
+    _hw, _hh = max(1, fw // 2), max(1, fh // 2)
+    gray_half = cv2.resize(gray, (_hw, _hh), interpolation=cv2.INTER_AREA)
+    _pre_best = 0.0
+    _pre_scores: list[float] = []          # 每档的半分辨率最高分（与 EYE_SCALES 对齐）
+    for _base in EYE_SCALES:
+        _side = int(round(tpl.shape[1] * _base * frame_rel * 0.5))
+        _mx = 0.0
+        if 8 <= _side < min(_hh, _hw):
+            _tt = cv2.resize(tpl, (_side, _side), interpolation=cv2.INTER_AREA)
+            _mx = float(cv2.minMaxLoc(cv2.matchTemplate(gray_half, _tt, cv2.TM_CCOEFF_NORMED))[1])
+        _pre_scores.append(_mx)
+        if _mx > _pre_best:
+            _pre_best = _mx
+    if _pre_best < EYE_ANCHOR_MIN * 0.85:
+        return None, 0.0, 0.0
+    # ★ 候选档位不能只取「预扫第一名 ±1」：实测 turn_move_only 的预扫前三是 0.772(小档误峰)/0.759/
+    #   **0.756(真正的门眼档 idx13)** ⇒ ±1 会把它漏掉、斜视角回归直接丢门。
+    #   取「预扫分 ≥ max(0.45×0.85, 0.95×最高)」的档位（即几乎并列的档都精扫），最多 6 档。
+    _cand_scales = [EYE_SCALES[i] for i, _s in sorted(enumerate(_pre_scores), key=lambda t: -t[1])
+                    if _s >= max(EYE_ANCHOR_MIN * 0.85, _pre_best * 0.95)][:6]
+
     # ① 收集所有峰（按分数降序，带 side）
     peaks = []
-    for base in EYE_SCALES:
+    for base in _cand_scales:
         side = int(round(tpl.shape[1] * base * frame_rel))
         if side < 12 or side >= min(fh, fw):
             continue
@@ -3828,7 +3856,7 @@ def _find_door_by_eye_anchor(bgr=None):
         work = res.copy()
         for _ in range(3):
             _, mx, _, loc = cv2.minMaxLoc(work)
-            if mx < 0.45:
+            if mx < EYE_ANCHOR_MIN:
                 break
             peaks.append((float(mx), loc[0] + side / 2.0, loc[1] + side / 2.0, side))
             x0 = max(0, loc[0] - side // 2); x1 = min(work.shape[1], loc[0] + side // 2)
@@ -4021,7 +4049,8 @@ def _find_eyes_by_template(bgr=None):
                     continue
                 best = (sc, ((x1b, y1b), (x2b, y2b)), ed)
     if best[1] is None:
-        return None, 0.0, 0.0
+        # ★ 2026-12-16（D1）：配对失败也把**预扫最高分**带出去（`_find_door_by_eyes` 据此决定要不要跑锚点）
+        return None, 0.0, _prescan[0]
     return best[1], best[2], best[0]
 
 
@@ -4203,12 +4232,18 @@ def _find_door_by_eyes(bgr=None, min_d: int = 0, max_d: int = 0):
             _tb, _td, _ts = _find_eyes_by_template(bgr=bgr)
             if _tb is not None:
                 return _tb
-            # 2026-11-29 15:5x（作者选的 B 方案）：严格配对失败 ⇒ 锚点眼+相似变换+门缝验证再捞一次
-            _ab, _ad, _as = _find_door_by_eye_anchor(bgr=bgr)
-            if _ab is not None:
-                log.info("门：严格配对未过 ⇒ 锚点眼+相似变换命中（分 %.3f, ed=%.1f）", _as, _ad)
-                _decide("door_eye_anchor", score=round(_as, 3), ed=round(_ad, 1))
-                return _ab
+            # ★ 2026-12-16（作者 D1）：**预扫最高分不够就不跑锚点兜底**（级联/coarse-to-fine）。
+            #   锚点自己放宽到 EYE_ANCHOR_MIN=0.45 才收峰；半分辨率预扫留 15% 余量都够不着它的 85%
+            #   ⇒ 4K 全分辨率也够不着 ⇒ 白扫 27 档（实测 4.2~4.6s/无门帧，作者 17:57 定 D1）。
+            if _ts < EYE_ANCHOR_PRESCAN_MIN:
+                log.debug("门：预扫最高分 %.3f < %.3f ⇒ 跳过锚点兜底", _ts, EYE_ANCHOR_PRESCAN_MIN)
+            else:
+                # 2026-11-29 15:5x（作者选的 B 方案）：严格配对失败 ⇒ 锚点眼+相似变换+门缝验证再捞一次
+                _ab, _ad, _as = _find_door_by_eye_anchor(bgr=bgr)
+                if _ab is not None:
+                    log.info("门：严格配对未过 ⇒ 锚点眼+相似变换命中（分 %.3f, ed=%.1f）", _as, _ad)
+                    _decide("door_eye_anchor", score=round(_as, 3), ed=round(_ad, 1))
+                    return _ab
         except Exception as exc:                    # noqa: BLE001
             log.debug('_find_door_by_eyes 忽略异常', exc)
 

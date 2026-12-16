@@ -25,6 +25,37 @@ def _func_body(src: str, name: str) -> str:
     return src[i:j]
 
 
+def test_d2_anchor_has_half_res_prescan():
+    """D2'（2026-12-16 作者 D2）：锚点兜底也走「半分辨率预扫 → 近并列档 4K 精扫」。
+
+    兜底原来在 4K 上全扫 27 档（实测 4.2s）；现在先 1/2 分辨率扫 27 档（~0.84s），
+    再对「预扫分 ≥ max(0.45×0.85, 0.95×最高)」的档位（最多 6 档）回 4K 精扫。
+    注意不能只取「第一名 ±1」——turn_move_only 的真门眼档排第 3（0.756 vs 第一名 0.772）会丢门。
+    """
+    src = RUN.read_text(encoding="utf-8")
+    body = _func_body(src, "_find_door_by_eye_anchor")
+    assert "gray_half" in body and "EYE_ANCHOR_MIN * 0.85" in body
+    assert "for base in EYE_SCALES:" not in body, "锚点又回 4K 全 27 档扫了（4.2s）"
+    assert "_pre_best * 0.95" in body, "候选档位退化成只看预扫第一名（斜视角会丢门）"
+
+
+def test_d2_anchor_tilt_frames_still_hit():
+    """D2' 行为：斜视角回归帧必须仍由**锚点兜底**命中（pi_result / turn_move_only）。"""
+    import cv2
+    import numpy as np
+
+    from sr_od.app.div_uni.m7a_port import runner as R
+
+    for name in ("pi_result.png", "turn_move_only.png"):
+        p = ROOT / "debug" / "shots" / name
+        if not p.is_file():
+            continue
+        img = cv2.imdecode(np.frombuffer(p.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+        box, _ed, score = R._find_door_by_eye_anchor(bgr=img)
+        assert box is not None, f"{name} 斜视角锚点兜底丢失（半分辨率预扫改了档位？）"
+        assert score >= 0.6, f"{name} 锚点分掉太多：{score}"
+
+
 def test_a_door_lock_state_calls_find_door_by_eyes_once():
     """A：`_door_lock_state` 里 `_find_door_by_eyes` 只许调一次（删掉重复调用，防被加回来）。"""
     body = _func_body(RUN.read_text(encoding="utf-8"), "_door_lock_state")
