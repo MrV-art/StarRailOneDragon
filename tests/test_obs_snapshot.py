@@ -79,3 +79,50 @@ def test_flow_step_wraps_obs_and_actions_invalidate():
         assert "_obs_invalidate()" in seg, f"{prim} 之后必须作废快照"
     auto = (ROOT / "src/sr_od/app/div_uni/m7a_compat/automation.py").read_text(encoding="utf-8")
     assert "_ACTION_HOOKS" in auto and "_notify_action()" in auto
+
+
+def test_click_phys_invalidates_obs_snapshot(monkeypatch):
+    """★ 2026-12-16「A」根因：frame_ops.click_phys 走 pyautogui、原来没通知动作钩子
+    ⇒ 一步内点完卡/确认，detect_state() 读到的仍是点之前的缓存帧
+    （实机 14:53/14:59/15:03 三次选择页 BLOCKED_NO_SELECTION；下一步才看到已变成选站）。
+    """
+    from sr_od.app.div_uni.m7a_compat import frame_ops as F
+
+    class FakePY:
+        @staticmethod
+        def size():
+            return (3840, 2160)
+
+        @staticmethod
+        def moveTo(*a, **k):
+            pass
+
+        @staticmethod
+        def click(*a, **k):
+            pass
+
+    monkeypatch.setattr(F, "pyautogui", FakePY, raising=False)
+    calls = {"n": 0}
+
+    def fake_grab():
+        calls["n"] += 1
+        return "FRAME%d" % calls["n"]
+
+    monkeypatch.setattr(R, "_frame_grab_uncached", fake_grab)
+    R._obs_begin()
+    try:
+        assert R._frame_grab() == "FRAME1"
+        F.click_phys(1920, 1080, hover=0.0, settle=0.0)
+        assert R._OBS["bgr"] is None, "click_phys 之后必须作废观测快照（否则读到旧帧）"
+        assert R._frame_grab() == "FRAME2"
+    finally:
+        R._obs_end()
+        R._OBS["bgr"] = None
+        R._OBS["rows"] = None
+
+
+def test_click_phys_source_notifies_action_hook():
+    src = (ROOT / "src/sr_od/app/div_uni/m7a_compat/frame_ops.py").read_text(encoding="utf-8")
+    i = src.index("def click_phys(")
+    seg = src[i:i + 2600]
+    assert "_notify_action()" in seg, "click_phys 里必须通知动作钩子（P1 快照作废）"

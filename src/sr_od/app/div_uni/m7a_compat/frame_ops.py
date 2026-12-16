@@ -148,4 +148,13 @@ def click_phys(x, y, hover=0.5, settle=0.5, guard_world=False):
     pyautogui.moveTo(x, y, duration=hover)
     time.sleep(settle)
     pyautogui.click()
+    # ★ 2026-12-16（作者「A」）：P1 观测快照的作废钩子 —— 这里走 pyautogui（不是 runner 的动作原语），
+    #   原来**没通知** ⇒ 一步内点完卡/确认后 `detect_state()` 读到的还是**点之前**的缓存帧
+    #   ⇒ `_left_choice` 永远看到 choice ⇒ 三条路径全"无效" ⇒ BLOCKED_NO_SELECTION
+    #   （实机 14:53 / 14:59 / 15:03 三次都这样；下一步 `_obs_begin()` 清缓存后才看到已是选站）。
+    try:
+        from sr_od.app.div_uni.m7a_compat import automation as _automation
+        _automation._notify_action()
+    except Exception:                     # noqa: BLE001
+        pass
     return None
