@@ -104,7 +104,7 @@ def report_templates() -> str:
 def _grab() -> np.ndarray | None:
     """整屏 4K 截图（延迟导入 div_uni_auto，避免循环导入）。"""
     try:
-        from sr_od.app.div_uni import div_uni_auto as DU
+        from sr_od.app.div_uni.m7a_compat import frame_ops as DU   # G6-1：原 div_uni_auto
 
         return DU.screenshot()
     except Exception:  # noqa: BLE001

@@ -130,7 +130,7 @@ def _texts_in(roi, bw):
     from sr_od.app.div_uni.m7a_port import ocr_text
 
     try:
-        import div_uni_auto as _DU
+        from sr_od.app.div_uni.m7a_compat import frame_ops as _DU
 
         x, y, w, h, _ = bw
         pad = int(h * 0.20)

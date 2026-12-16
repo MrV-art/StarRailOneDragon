@@ -91,65 +91,17 @@ def log(msg):
 #   → 前台锁修好后仍然点不中 ✓ 因为位置就是错的 ✓
 #   现在一律：**OCR 找文字 → 取文字中心 → 点** ✓✓
 
-_OCR = None
-
-
-def get_ocr():
-    """懒加载一条龙自带的 PP-OCRv5（项目里有现成模型 ✓）。"""
-    global _OCR
-    if _OCR is not None:
-        return _OCR
-    root = r'D:\_GAME_miHoYo_StarRail_OneDragon'
-    sys.path.insert(0, os.path.join(root, 'src'))
-    base = os.path.join(root, 'assets', 'models', 'onnx_ocr', 'ppocrv5')
-    from onnxocr.onnx_paddleocr import ONNXPaddleOcr
-    _OCR = ONNXPaddleOcr(
-        det_model_dir=os.path.join(base, 'det.onnx'),
-        rec_model_dir=os.path.join(base, 'rec.onnx'),
-        cls_model_dir=os.path.join(base, 'cls.onnx'),
-        rec_char_dict_path=os.path.join(base, 'ppocrv5_dict.txt'),
-        use_gpu=False,
-        use_angle_cls=False,
-    )
-    return _OCR
-
-
-def ocr_items(img=None):
-    """把屏幕（1920 逻辑分辨率）OCR 一遍，返回 [(text, score, cx, cy), ...]（坐标是 1920 空间）。"""
-    import numpy as np
-    import cv2
-    if img is None:
-        img = np.array(pyautogui.screenshot())[:, :, ::-1]     # RGB->BGR
-    res = get_ocr().ocr(img)
-    out = []
-    if isinstance(res, list) and res and isinstance(res[0], list):
-        for item in res[0]:
-            try:
-                box, (txt, score) = item[0], item[1]
-                xs = [float(p[0]) for p in box]
-                ys = [float(p[1]) for p in box]
-                out.append((txt, float(score), sum(xs) / len(xs), sum(ys) / len(ys)))
-            except Exception:
-                continue
-    return out
-
-
-def ocr_find(text, must_contain=True, min_score=0.6, tries=10, interval=1.2):
-    """在屏幕上找文字，返回**物理**坐标 (x, y) 或 None。"""
-    for k in range(tries):
-        try:
-            beat('ocr_find')
-        except Exception:
-            pass
-        for txt, score, cx, cy in ocr_items():
-            if score < min_score:
-                continue
-            hit = (text in txt) if must_contain else (txt.strip() == text)
-            if hit:
-                # ★ 不乘 2 ✓ —— pyautogui.screenshot() 给的就是物理分辨率（3840x2160）✓
-                return int(cx), int(cy)
-        time.sleep(interval)
-    return None
+# ★ G6-1（2026-12-16）：帧/OCR 原语搬到 `m7a_compat.frame_ops`（唯一实现），这里 re-export 同名，
+#   旧代码/旧测试照旧用（`get_ocr` / `ocr_items` / `_texts` / `ocr_find` / `screenshot` / `click_phys`）。
+from sr_od.app.div_uni.m7a_compat import frame_ops as _frame_ops  # noqa: E402
+from sr_od.app.div_uni.m7a_compat.frame_ops import (  # noqa: E402
+    _texts,
+    click_phys,
+    get_ocr,
+    ocr_find,
+    ocr_items,
+    screenshot,
+)
 
 
 def click_text(text, min_score=0.6, tries=10, interval=1.2, settle=1.2):
@@ -167,20 +119,6 @@ def click_text(text, min_score=0.6, tries=10, interval=1.2, settle=1.2):
 # 参考：一条龙 screen_utils.find_template_coord_in_area / BetterGI 的"识别当前界面 → 交给对应 handler"
 # 原则：**先用 OCR 读文字判定当前在哪个界面** ✓，再用**模板匹配**找按钮/图标 ✓，最后才点 ✓
 #       —— 绝不"盲点"✗（今天所有事故都是盲点造成的）
-
-_SHOT_LOCK = threading.Lock()
-
-
-def screenshot():
-    """物理分辨率截图（3840x2160，BGR）。
-
-    ★ 2026-11-10 多线程：pyautogui 的截图**不是线程安全的**，
-      检测线程和主线程都会截图，所以这里加锁串行（单次 ~75ms，可接受）。
-    """
-    import numpy as np
-    with _SHOT_LOCK:
-        return np.array(pyautogui.screenshot())[:, :, ::-1]
-
 
 def find_template(tpl_path, threshold=0.75, area=None, img=None):
     """模板匹配，返回**物理**坐标中心或 None。
@@ -1074,10 +1012,6 @@ EVENT_IGNORE = ('差分宇宙', '事件', '模拟宇宙', '查看祝福与方程
 # 站点类型优先级（作者 2026-11-07 定：商店/空白最省事，事件/铸造最耗操作）
 AREA_RANK = {'商店': 0, '空白': 1, '战斗': 2, '财富': 3,
              '铸造': 4, '事件': 5, '精英': 6, '冒险': 7}
-
-
-def _texts(items, min_score=0.55):
-    return [t.strip() for t, s, _, _ in items if s >= min_score and t.strip()]
 
 
 # 交互提示框的**固定屏幕位置**（实测 2026-11-07）：
@@ -7031,33 +6965,6 @@ def capture_material(img=None, tag='', force=False):
         pass
 
 
-def click_phys(x, y, hover=0.5, settle=0.5, guard_world=False):
-    """平滑移动到物理坐标再点 ✓（一次性 SetCursorPos 会被吞 ✗）。
-
-    ★★★ 2026-11-15 作者：「**你为什么会点鼠标左键呢**」
-    星铁世界里左键 = **攻击/位移**，而脚本有十几处"OCR 失败就点固定坐标"的兜底，
-    一旦落在大世界画面上，角色就会自己跑或打空气 ✗
-    ⇒ 这里统一守卫：当前是 `in_area`（世界画面）时**拒绝点击**；
-       确实需要点世界时调用方显式传 `allow_world=True`。
-    """
-    # 只有**盲点兜底**那几处才传 guard_world=True（世界画面里点固定坐标会把角色打跑）
-    if guard_world:
-        try:
-            _st = detect_state(verbose=False)[0]
-        except Exception:
-            _st = None
-        if _st == 'in_area':
-            log('      · [点击守卫] 世界画面 + 盲点坐标 ⇒ 拒绝点击 (%d,%d)' % (int(x), int(y)))
-            return False
-    sw, sh = pyautogui.size()
-    x = max(1, min(int(x), sw - 2))
-    y = max(1, min(int(y), sh - 2))
-    pyautogui.moveTo(max(1, x - 120), max(1, y - 100), duration=0.3)
-    pyautogui.moveTo(x, y, duration=hover)
-    time.sleep(settle)
-    pyautogui.click()
-
-
 def walk(seconds):
     pyautogui.keyDown('w')
     time.sleep(seconds)
@@ -8292,3 +8199,7 @@ def main(argv=None):
 
 if __name__ == '__main__':
     sys.exit(main())
+
+# ---- G6-1：把旧路径的两个钩子接回 frame_ops（新路径不设它们）----
+_frame_ops.beat_hook = beat
+_frame_ops.state_probe = detect_state

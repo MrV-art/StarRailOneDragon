@@ -259,7 +259,7 @@ def _ocr_texts() -> str:
         try:
             DU = _du_module()
         except Exception:                                # noqa: BLE001
-            import div_uni_auto as DU                     # 兜底：runner 把 app 目录放进 sys.path 时
+            from sr_od.app.div_uni.m7a_compat import frame_ops as DU                     # 兜底：runner 把 app 目录放进 sys.path 时
         # 与 div_uni_auto 内部同款调用：ocr_items() 自己会截图，别再传 img（传错会 TypeError）
         # ★ _texts() 返回的是 **list**（每项一个文本），这里必须 join 成串再判状态
         return normalize("|".join(DU._texts(DU.ocr_items())))      # noqa: SLF001
@@ -354,7 +354,7 @@ def _du_module():
     单独抽成函数是为了**可测**：测试可以把它替换成假模块，
     验证「无裁剪区的键不会退回全屏点击」这类不变量（见 tests/test_ui_flow_click_guard.py）。
     """
-    from sr_od.app.div_uni import div_uni_auto as DU
+    from sr_od.app.div_uni.m7a_compat import frame_ops as DU   # G6-1：原 div_uni_auto
 
     return DU
 
@@ -488,7 +488,7 @@ BLANK_XY: tuple[int, int] = (400, 1700)
 
 def _click_button_text(names: tuple[str, ...], min_y_ratio: float = 0.75) -> bool:
     """按**按钮文字**点底部按钮（确认/确定）。只在画面最下方找，绝不点正文。"""
-    from sr_od.app.div_uni import div_uni_auto as DU
+    from sr_od.app.div_uni.m7a_compat import frame_ops as DU   # G6-1：原 div_uni_auto
 
     for name in names:
         for _ in range(3):
@@ -585,7 +585,7 @@ def _act(action: tuple) -> bool:
         #   失败是**重试逻辑**造成的：确认后只等 1.0 秒就判定失败，然后第 2 次又点一次卡
         #   ⇒ 把选中**取消**了 ⇒ 确认禁用 ⇒ 必然失败。
         #   现在：① 确认后轮询最多 ~4 秒；② 重试先再点确认，确认两次无效才重点卡（点两次）。
-        from sr_od.app.div_uni import div_uni_auto as DU
+        from sr_od.app.div_uni.m7a_compat import frame_ops as DU   # G6-1：原 div_uni_auto
         from sr_od.app.div_uni.m7a_port import choice as CH
 
         def _left_choice(seconds: float = 4.0) -> str:
@@ -652,7 +652,7 @@ def _act(action: tuple) -> bool:
         #   （指定1个区域附加随机信标 / 升级 / 删除），那一页**没有卡要选**，
         #   直接确定即可。作者原话：「懒得分辨，识别右下角的这个确定点就行」。
         #   顺序：点确定 → 界面变了就结束；没变才走选卡（普通站点页需要先选卡）。
-        from sr_od.app.div_uni import div_uni_auto as DU
+        from sr_od.app.div_uni.m7a_compat import frame_ops as DU   # G6-1：原 div_uni_auto
 
         if _click_button_text(("确定", "确认")):
             time.sleep(1.0)
@@ -692,7 +692,7 @@ def _act(action: tuple) -> bool:
         # 弹窗关闭：**先 ESC，再点空白**。
         # ★ 2026-12-10 实测：「方程展开」弹窗点空白(400,1700) 完全无效，ESC 一下即关；
         #   而「站点卡升级」那种点空白有效 ⇒ 两种都试，ESC 优先（成本更低、无副作用）。
-        from sr_od.app.div_uni import div_uni_auto as DU
+        from sr_od.app.div_uni.m7a_compat import frame_ops as DU   # G6-1：原 div_uni_auto
 
         auto.press_key("esc")
         time.sleep(1.6)
@@ -709,7 +709,7 @@ def _act(action: tuple) -> bool:
         if SETTLE_ON_ADVENTURE == 1:
             log.info("[退出区] 识别到未支持区域（冒险）⇒ **本应点「结束并结算」**（开关=1 只记日志）")
             return True
-        from sr_od.app.div_uni import div_uni_auto as DU
+        from sr_od.app.div_uni.m7a_compat import frame_ops as DU   # G6-1：原 div_uni_auto
 
         # ⓪ ★ 2026-12-15（单步实测）：**先关掉「点击空白处关闭」类浮层**（小游戏介绍等）。
         #   实测：2/13 冒险·抓扑满挑战 的介绍浮层在时，按 ESC **打不开暂停面板**

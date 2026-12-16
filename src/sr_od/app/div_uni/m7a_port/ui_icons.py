@@ -68,7 +68,7 @@ def find_icon(
     if tmpl is None:
         return None
     if screen_bgr is None:
-        from sr_od.app.div_uni.div_uni_auto import screenshot  # 延迟导入，避免循环
+        from sr_od.app.div_uni.m7a_compat.frame_ops import screenshot  # G6-1：原 div_uni_auto
 
         screen_bgr = screenshot()
     if screen_bgr is None:
