@@ -8984,13 +8984,13 @@ def _screen_kind(bgr=None) -> str:
     #   实机正在「敌方信息」面板时，**9 个离线 fixture 用例 + 20261201 回放基线**全被判成
     #   enemy_info（"离线判定必须只看传进来的那一帧" 的老规矩被这条实屏判据破坏了）。
     #   现在：有帧 ⇒ 用该帧 OCR 行里找；没帧（实机）⇒ 照旧用 `_enemy_info_open()`。
+    # ★ 2026-12-17（实机 22:14 / 23:55 怪坐标根因）：**不再在 _screen_kind 里调 `_enemy_info_open()`**
+    #   （它内部 `auto.take_screenshot()` 会把共享 auto 的 screenshot_pos 重置成 (0,0)，
+    #   与入口线程的 `auto.find_element(crop)` 竞态 ⇒ 偏移丢失 ⇒ 点到裁剪内相对坐标）。
+    #   一律用**我们自己的帧**的 OCR 行（`_rows`，bgr=None 时也是 `_frame_grab()` 的帧）判顶部 30%。
     try:
-        if bgr is not None:
-            _ei_txt = "".join(t for (t, _x, _y) in _rows if (_y or 0.0) <= 0.30)
-            _ei_hit = ("敌方信息" in _ei_txt) or ("敌人信息" in _ei_txt)
-        else:
-            _ei_hit = _enemy_info_open()
-        if _ei_hit:
+        _ei_txt = "".join(t for (t, _x, _y) in _rows if (_y or 0.0) <= 0.30)
+        if ("敌方信息" in _ei_txt) or ("敌人信息" in _ei_txt):
             _rec_kind("enemy_info", bgr, _rows)
             return "enemy_info"
     except Exception as _e_ei:                  # noqa: BLE001

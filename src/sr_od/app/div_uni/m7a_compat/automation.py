@@ -407,6 +407,8 @@ class Automation:
         # —— M7A 同名属性 ——
         self.screenshot = None            # PIL.Image（RGB），M7A 里也是 PIL
         self.screenshot_pos = (0, 0, 0, 0)  # (left, top, width, height)
+        self._ocr_pos = None       # ★ 2026-12-17：OCR 结果所属截图的 pos（竞态修复）
+        self._ocr_factor = None
         self.screenshot_scale_factor = 1.0
         self.ocr_result: list = []
         self.matched_text: str | None = None
@@ -850,8 +852,18 @@ class Automation:
     # OCR
     # ==================================================================
     def perform_ocr(self, *, raise_on_error=False) -> None:
-        """刷新 ``ocr_result``（M7A 同名）。异常时置空并记录，不吞成假成功。"""
+        """刷新 ``ocr_result``（M7A 同名）。异常时置空并记录，不吞成假成功。
+
+        ★ 2026-12-17（实机 22:14 / 23:55 怪坐标根因）：把「**这张图**对应的 offset/scale」
+        记在 OCR 结果身上（`_ocr_pos` / `_ocr_factor`）。`calculate_text_position` 一律用它们，
+        不用「算的时候」的 `screenshot_pos` —— 入口线程 OCR 那 0.3~0.6s 里，主线程
+        `_screen_kind()` 的 `_enemy_info_open()` → `auto.take_screenshot()` 会把
+        `screenshot_pos` 重置成 (0,0)：22:14 (211,312)=真实(364,474)−crop原点(153,162)、
+        23:55 (151,201)=真实(1341,795)−(1190,594)，两次恰好等于各自的 crop 原点（偏移丢失）。
+        """
         try:
+            self._ocr_pos = tuple(self.screenshot_pos)
+            self._ocr_factor = self.screenshot_scale_factor
             # 截图是 PIL RGB，OCR 走 BGR（cv2.imread 习惯）
             self.ocr_result = self._ocr.recognize(self._bgr()) or []
             if not self.ocr_result:
@@ -863,11 +875,19 @@ class Automation:
             log.error("OCR识别失败：%s", exc)
 
     def calculate_text_position(self, box, relative):
-        """OCR 框 -> ``(top_left, bottom_right)``（M7A 同名）。"""
-        factor = self.screenshot_scale_factor if not relative else 1
+        """OCR 框 -> ``(top_left, bottom_right)``（M7A 同名）。
+
+        ★ 2026-12-17：偏移/缩放用 perform_ocr 当时记下的 `_ocr_pos` / `_ocr_factor`
+        （没有记录时才退回当前值，兼容直接调用的老路径）。
+        """
+        _pos = getattr(self, "_ocr_pos", None) or self.screenshot_pos
+        _fac = getattr(self, "_ocr_factor", None)
+        if _fac is None:
+            _fac = self.screenshot_scale_factor
+        factor = _fac if not relative else 1
         factor = factor or 1
-        offset_x = self.screenshot_pos[0] * (not relative)
-        offset_y = self.screenshot_pos[1] * (not relative)
+        offset_x = _pos[0] * (not relative)
+        offset_y = _pos[1] * (not relative)
         top_left = (int(box[0][0] / factor) + offset_x, int(box[0][1] / factor) + offset_y)
         bottom_right = (int(box[2][0] / factor) + offset_x, int(box[2][1] / factor) + offset_y)
         return top_left, bottom_right

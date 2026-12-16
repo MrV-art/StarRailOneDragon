@@ -42,7 +42,9 @@ def test_ensure_ready_kicked_goes_through_recovery_chain(monkeypatch):
     monkeypatch.setattr(R, "_dismiss_event_panel", lambda *a, **k: None)
     monkeypatch.setattr(R, "_leave_pause_if_any", lambda *a, **k: None)
     monkeypatch.setattr(R, "_screen_kind", lambda *a, **k: "kicked")
-
+    # ★ 2026-12-17：`screen.is_in_run()` 会看实时屏（先于 kicked 判定）⇒ 游戏恰好在局内时本用例假失败；钉死它。
+    from sr_od.app.div_uni.m7a_compat import screen as _S
+    monkeypatch.setattr(_S, "is_in_run", lambda *a, **k: False)
     def fake_rec(*_a, **_k):
         calls["rec"] += 1
         return True, "kicked→login→in_run"
