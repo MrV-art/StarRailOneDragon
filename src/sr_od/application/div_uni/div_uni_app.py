@@ -8,15 +8,15 @@
     里（含 OCR 判界面、SendInput 转向、门模板 + 时间一致性、奇迹/站点卡策略等，实测通关过）。
 
     所以这里**不重写流程**，只把它挂进应用框架：
-      · 起一个 daemon 线程跑 `div_uni_auto.run()`；
+      · 起一个 daemon 线程跑**新外层循环** `runner._our_loop()`（G6-2，2026-12-16 起；旧 `div_uni_auto.run()` 已退役）；
       · operation node 每 2 秒回来看一眼线程活没活，上报「运行中」；
       · 线程结束后按返回值判 round_success / round_fail。
 
     好处：框架的界面、停止按钮、通知、运行记录都还能正常工作，
     不会被一个十几分钟的阻塞调用卡死。
 
-⚠️ 该流程内部自己截图、自己发按键（pyautogui/SendInput），不走 ctx.controller ——
-   这是它能在独立脚本里跑通的原因，保持原样，别在这里改成 ctx.controller 的调用。
+⚠️ 新循环通过 `m7a_compat.one_dragon_bridge` 挂到 `ctx.controller`（帧/输入的唯一桥）；
+   G6-1 之后 `m7a_port` 不再 import div_uni_auto。
 """
 
 import threading
@@ -88,21 +88,57 @@ class DivUniApp(SrApplication):
                  % (self.config.max_areas, self.config.skip_entry))
 
     def _worker(self) -> None:
+        """★ G6-2（2026-12-16）：一条龙入口改走**新外层循环** `runner._our_loop`。
+
+        以前这里调旧 `div_uni_auto.run()`（7000 行旧模块的外层循环，只有"区域段"委托了新单步）。
+        现在与单步 / 连续跑**同一个决策链**（㉑ 闸门保证）：
+          bridge.install_bridge(ctx.controller) → entry.install_entry_hook()
+          → runner.ensure_ready(enter_run=not skip_entry) → runner._our_loop(du)
+        """
+        import types
+
+        from sr_od.app.div_uni.m7a_compat import one_dragon_bridge as bridge
+        from sr_od.app.div_uni.m7a_port import entry, runner
+        from sr_od.app.div_uni.m7a_port.divergent_universe import DivergentUniverse
+
+        ctl = getattr(self.ctx, "controller", None)
+        if ctl is None:
+            self._error = "ctx.controller 不可用"
+            self._result = -1
+            return
+        installed = False
         try:
-            # 延迟导入：div_uni_auto 会拉起 cv2 / onnxruntime / 模板等，
-            # 不在应用注册阶段导入，避免拖慢一条龙启动与插件扫描。
-            from sr_od.app.div_uni import div_uni_auto
-            self._result = div_uni_auto.run(
-                max_areas=self.config.max_areas,
-                dry=False,
-                skip_entry=self.config.skip_entry,
-            )
+            bridge.install_bridge(ctl)
+            installed = True
+            entry.install_entry_hook()
+            if not runner.ensure_ready(ctl, enter_run=not self.config.skip_entry):
+                log.warning('差分宇宙：ensure_ready 失败（没进到局内）')
+                self._result = 3
+                return
+            du = DivergentUniverse()
+            du.process_re_enter = types.MethodType(runner._our_re_enter, du)
+            du.process_battle_stage = types.MethodType(runner._our_battle_stage, du)
+            du.process_battle_stage_finish = types.MethodType(runner._our_stage_finish, du)
+            ok = runner._our_loop(du, max_minutes=FLOW_TIMEOUT_SECONDS / 60.0)
+            if ok is None:
+                log.error('差分宇宙：主循环返回 None（不是 True/False）——见 docs/FMEA-主循环裸return.md')
+            self._result = 0 if ok else 1
         except Exception as e:                      # noqa: BLE001 保底，别让线程静默死掉
             import traceback
             self._error = '%s: %s' % (type(e).__name__, e)
             log.error('差分宇宙流程异常：%s' % self._error)
             log.error(traceback.format_exc())
             self._result = -1
+        finally:
+            # ★ G6-2：收尾必须释放按键 + 卸载桥（桥是进程级全局，不卸会污染下一个 app）
+            try:
+                if installed:
+                    b = bridge.current_input()
+                    if b is not None:
+                        b.release_all_keys('div_uni_app 收尾')
+                    bridge.uninstall_bridge()
+            except Exception as _e:                 # noqa: BLE001
+                log.debug('差分宇宙收尾忽略异常：%s' % _e)
 
     def _elapsed(self) -> float:
         import time as _time
