@@ -198,3 +198,31 @@ def test_dry_run_never_clicks(monkeypatch):
     ok, detail = W.claim_weekly_rewards(dry=True)
     assert ok is True and "[dry]" in detail
     assert ui.clicks == []
+
+def test_wait_for_invalidates_obs_each_poll(monkeypatch):
+    """★ 2026-12-16 B 根因：轮询必须每轮作废 P1 快照（否则 detect_state 一直读同一帧 ⇒ 永远 False）。"""
+    W = _WC()
+    from sr_od.app.div_uni.m7a_port import runner as R
+
+    calls = {"inv": 0, "pred": 0}
+
+    def fake_inv():
+        calls["inv"] += 1
+
+    def pred():
+        calls["pred"] += 1
+        return calls["pred"] >= 2
+
+    monkeypatch.setattr(R, "_obs_invalidate", fake_inv)
+    ok = W._wait_for(pred, timeout=5.0, interval=0.01)
+    assert ok is True
+    assert calls["inv"] >= 2, "每轮都要 _obs_invalidate（否则快照一直是第一帧）：%s" % (calls,)
+    assert calls["pred"] == calls["inv"], "每次 pred 之前必须作废一次：%s" % (calls,)
+
+
+def test_wait_for_source_invalidates_snapshot():
+    src = (_ROOT / "src/sr_od/app/div_uni/m7a_port/weekly_claim.py").read_text(encoding="utf-8")
+    i = src.index("def _wait_for(")
+    body = src[i:i + 1700]
+    assert "_obs_invalidate()" in body
+

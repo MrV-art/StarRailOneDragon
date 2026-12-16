@@ -84,10 +84,22 @@ def _kind() -> str:
 
 
 def _wait_for(pred, timeout=6.0, interval=0.6) -> bool:
-    """等一个判据成立（最多 timeout 秒）。"""
+    """等一个判据成立（最多 timeout 秒）。
+
+    ★ 2026-12-16（B · BLOCKED_WEEKLY_NO_PANEL 根因）：**每轮先作废 P1 观测快照**。
+    投完「本周积分」徽章后等「积分奖励」页：`_rows()` → `runner._ocr_frame_norm()` →
+    `_frame_grab()`，而 P1 的 `_OBS` 一步内复用同一帧（只有输入动作才作废）。
+    点完徽章那一下作废过一次 ⇒ **第一轮**抓到「面板还没弹出」的帧并被缓存 ⇒
+    后面每一轮都读这同一帧 ⇒ 永远 False ⇒ 6 秒后 BLOCKED_WEEKLY_NO_PANEL。
+    实机 15:12：`点徽章 15:12:02.86 → 判 15:12:09.50`（= 6.0 秒超时 + 一次 OCR）。
+    （P1 之前没有快照、每轮都新抓 ⇒ 12-14 那次能过；12-15 引入 P1 后成了回归。）
+    """
+    from sr_od.app.div_uni.m7a_port import runner as _R
+
     t0 = time.monotonic()
     while time.monotonic() - t0 < timeout:
         try:
+            _R._obs_invalidate()   # noqa: SLF001 — ★ 每轮重抓一帧（否则一直读同一张快照）
             if pred():
                 return True
         except Exception as exc:             # noqa: BLE001

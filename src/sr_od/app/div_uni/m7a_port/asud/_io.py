@@ -79,6 +79,7 @@ def rel_move(dx: int, dy: int) -> None:
         item.union.mi = _MOUSEINPUT(dx=mx, dy=my, mouseData=0,
                                     dwFlags=MOUSEEVENTF_MOVE, time=0, dwExtraInfo=None)
         _send(item)
+    _notify_action()
 
 
 #: 虚拟键码（只列 ASU 用到的）
@@ -98,6 +99,7 @@ def key_down(key: str) -> None:
     item.union.ki = _KEYBDINPUT(wVk=vk, wScan=0, dwFlags=0, time=0, dwExtraInfo=None)
     _send(item)
     _down.add(key)
+    _notify_action()
 
 
 def key_up(key: str) -> None:
@@ -108,6 +110,7 @@ def key_up(key: str) -> None:
     item.union.ki = _KEYBDINPUT(wVk=vk, wScan=0, dwFlags=KEYEVENTF_KEYUP, time=0, dwExtraInfo=None)
     _send(item)
     _down.discard(key)
+    _notify_action()
 
 
 def release_all() -> list[str]:
@@ -124,6 +127,7 @@ def click() -> None:
     user32.mouse_event(0x0002, 0, 0, 0, 0)      # LEFTDOWN
     time.sleep(0.02)
     user32.mouse_event(0x0004, 0, 0, 0, 0)      # LEFTUP
+    _notify_action()
 
 
 def capture_bgr():
@@ -181,3 +185,18 @@ def window_rect() -> tuple[int, int, int, int]:
     sx, sy = win32gui.ClientToScreen(hwnd, (l, t))
     ex, ey = win32gui.ClientToScreen(hwnd, (r, b))
     return (sx, sy, ex, ey)
+
+
+def _notify_action() -> None:
+    """★ 2026-12-16（作者「统一」）：任何输入动作后通知 P1 观测快照作废。
+
+    asud 的原语（mouse_event / SendInput）也得挂到同一个钩子（`automation._ACTION_HOOKS`）——
+    否则一步内动作完，下一步同帧读到的还是动作之前的缓存帧
+    （2026-12-16 选择页 BLOCKED_NO_SELECTION 的根因就是这类漏挂）。
+    """
+    try:
+        from sr_od.app.div_uni.m7a_compat import automation as _auto
+
+        _auto._notify_action()
+    except Exception:                      # noqa: BLE001
+        pass

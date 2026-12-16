@@ -126,3 +126,42 @@ def test_click_phys_source_notifies_action_hook():
     i = src.index("def click_phys(")
     seg = src[i:i + 2600]
     assert "_notify_action()" in seg, "click_phys 里必须通知动作钩子（P1 快照作废）"
+
+
+def test_asud_io_primitives_notify_action_hook():
+    """★ 2026-12-16（作者「统一」）：asud 的输入原语（SendInput / mouse_event）也要通知快照作废。"""
+    src = (ROOT / "src/sr_od/app/div_uni/m7a_port/asud/_io.py").read_text(encoding="utf-8")
+    assert "def _notify_action()" in src
+    for fn in ("rel_move", "key_down", "key_up", "click"):
+        i = src.index("def %s(" % fn)
+        seg = src[i:src.index("\ndef ", i + 5)]
+        assert "_notify_action()" in seg, "%s 里必须调 _notify_action()" % fn
+
+
+def test_no_direct_pyautogui_actions_outside_frame_ops():
+    """输入动作只准走 frame_ops.click_phys / asud._io 原语（两者都挂钩子）。
+
+    例外：asud/utils.py 的一处 pyautogui.drag（旧移植代码，drag 后紧跟 _io._notify_action()）。
+    """
+    import ast as _ast
+
+    acts = {"click", "moveTo", "moveRel", "drag", "dragTo", "press",
+            "keyDown", "keyUp", "typewrite", "write", "scroll"}
+    root = ROOT / "src/sr_od/app/div_uni"
+    bad = []
+    for p in sorted(root.rglob("*.py")):
+        rel = str(p.relative_to(root)).replace("\\", "/")
+        try:
+            tree = _ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError:
+            continue
+        for node in _ast.walk(tree):
+            if isinstance(node, _ast.Call) and isinstance(node.func, _ast.Attribute):
+                v = node.func.value
+                if isinstance(v, _ast.Name) and v.id == "pyautogui" and node.func.attr in acts:
+                    if rel == "m7a_compat/frame_ops.py":
+                        continue
+                    if rel == "m7a_port/asud/utils.py" and node.func.attr == "drag":
+                        continue
+                    bad.append("%s:%d %s" % (rel, node.lineno, node.func.attr))
+    assert not bad, "直接调 pyautogui 的输入动作（必须走统一入口 + 挂钩子）：\n" + "\n".join(bad)

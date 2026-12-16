@@ -23,6 +23,7 @@ from . import _data
 from .config import config
 from .keyops import KeyController
 from .utils import UniverseUtils, set_forground, notif
+from . import _io
 from .log import log, set_debug
 from .log import my_print as print
 from .log import print_exc
@@ -533,7 +534,7 @@ class DivergentUniverse(UniverseUtils):
             # 战术退出后进门先左移或者右移
             position_fix = 'a' if ((self.position_reloaded - 1) % 2 == 1) else 'd'
             self.press(position_fix, 0.2 * (self.position_reloaded - 1) / 2)
-            pyautogui.click()
+            _io.click()
             time.sleep(0.2)
         aimed = 1
         static = 0
@@ -843,7 +844,7 @@ class DivergentUniverse(UniverseUtils):
                 time.sleep(0.5)
 
             if click:
-                pyautogui.click()
+                _io.click()
                 self.check_pop()
 
             self.forward_until(['事件', '奖励', '遭遇', '交易'], timeout=2.5, moving=0, chaos=1)
@@ -1143,10 +1144,10 @@ class DivergentUniverse(UniverseUtils):
                         self.skill(1)
                     time.sleep(1.5)
                 else:
-                    pyautogui.click()
+                    _io.click()
                     # 部分场景怪身后有罐子, 需要a两次
                     time.sleep(1)
-                    pyautogui.click()
+                    _io.click()
                 self.state_inited = True
             else:
                 if not ((self.quan or self.bai_e) and self.allow_e):
@@ -1157,7 +1158,7 @@ class DivergentUniverse(UniverseUtils):
         elif area_now == '财富':
             res = self.forward_until(text_list=['战利品', '药箱'], timeout=3, moving=0)
             if res:
-                pyautogui.click()
+                _io.click()
                 return
             self.state_inited = True
             self.portal_opening_days('财富房间')
@@ -1165,7 +1166,7 @@ class DivergentUniverse(UniverseUtils):
 
         elif area_now == '位面':
             log.error('找不到任何东西, 退出重试!!!(不打冒险)')
-            pyautogui.click()
+            _io.click()
             time.sleep(2)
             self.close_and_exit()
         else:

@@ -320,7 +320,7 @@ class UniverseUtils:
         if self._stop == 0:
             win32api.SetCursorPos((x, y))
             if click:
-                pyautogui.click()
+                _io.click()
         else:
             raise ValueError("正在退出")
         time.sleep(0.3)
@@ -342,6 +342,7 @@ class UniverseUtils:
         # pyautogui.mouseDown(button="primary", logScreenshot=False, _pause=False)
         # time.sleep(0.3)
         pyautogui.drag(x2 - x1, y2 - y1, 0.4)
+        _io._notify_action()   # 拖动也是输入动作（2026-12-16 统一）
         time.sleep(0.3)
 
     # 点击与模板匹配的点，flag=True表示必须匹配，不匹配就会一直寻找直到出现匹配
@@ -1032,22 +1033,22 @@ class UniverseUtils:
             if type == 1:
                 if not self.quan:
                     if self._stop == 0:
-                        pyautogui.click()
+                        _io.click()
                     time.sleep(1.1)
                     self.press("s")
                     if self._stop == 0:
-                        pyautogui.click()
+                        _io.click()
                     time.sleep(0.8)
                     if len(self.target) <= 2:
                         time.sleep(0.3)
                         self.press("s")
-                        pyautogui.click()
+                        _io.click()
                         time.sleep(0.6)
                         self.press("s", 0.5)
-                        pyautogui.click()
+                        _io.click()
                         time.sleep(0.5)
                         self.press("w", 1.6)
-                        pyautogui.click()
+                        _io.click()
                 else:
                     keyops.keyUp("w")
                     for ii in range(2):
@@ -1356,7 +1357,7 @@ class UniverseUtils:
         if self.mini_state==1 and self.floor in [4,8,11]:
             time.sleep(0.5)
             self.press('w',0.55)
-            pyautogui.click()
+            _io.click()
             time.sleep(1.2)
             self.press('w')
             time.sleep(0.4)
@@ -1498,7 +1499,7 @@ class UniverseUtils:
                                 time.sleep(0.8)
                                 keyops.keyDown("w")
                         else:
-                            pyautogui.click()
+                            _io.click()
                         if iters + self.quan == 2:
                             time.sleep(0.9)
                             self.press('d',0.85)
@@ -1539,7 +1540,7 @@ class UniverseUtils:
                         return
                 self.press(i, 0.25)
                 time.sleep(0.4)
-            pyautogui.click()
+            _io.click()
 
     def solve_snack(self):
         self.get_screen()

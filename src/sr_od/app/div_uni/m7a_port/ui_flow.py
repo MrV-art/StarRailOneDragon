@@ -614,10 +614,13 @@ def _act(action: tuple) -> bool:
 
         def _left_choice(seconds: float = 4.0) -> str:
             """点完确认后轮询：返回离开 choice 之后的界面（仍在 choice 则返回 "choice"）。"""
+            from sr_od.app.div_uni.m7a_port import runner as _R_lt
+
             waited = 0.0
             while waited < seconds:
                 time.sleep(0.8)
                 waited += 0.8
+                _R_lt._obs_invalidate()   # noqa: SLF001 — ★ 每轮重抓（B 同类：P1 快照否则一直读同一帧）
                 st = detect_state()
                 if st != "choice":
                     return st

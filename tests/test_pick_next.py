@@ -81,3 +81,16 @@ def test_pick_choice_allowed_and_unexpected(monkeypatch):
 
     monkeypatch.setattr(ui_flow, "detect_state", lambda: "world")
     assert ui_flow._act(("pick_choice",)) is False
+
+
+def test_left_choice_reinvalidates_snapshot():
+    """★ pick_choice 的 _left_choice 每轮也要作废 P1 快照（转场慢 >0.8s 时否则一直读旧帧）。"""
+    from sr_od.app.div_uni.m7a_port import ui_flow
+
+    src = ui_flow.__file__
+    import io as _io
+    body = _io.open(src, encoding="utf-8").read()
+    i = body.index("def _left_choice(")
+    seg = body[i:i + 900]
+    assert "_obs_invalidate()" in seg
+
