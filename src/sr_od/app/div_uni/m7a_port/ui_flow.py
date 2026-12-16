@@ -798,6 +798,7 @@ def run_table(table, *, done, max_steps: int = 40, settle: float = 1.4,
     act = act or _act
     state = observe()
     stuck = 0
+    off = 0          # ★ 2026-12-16：连续「没到预期节点」计数
     history: list[str] = [state]
     for step in range(max_steps):
         if done(state):
@@ -824,6 +825,14 @@ def run_table(table, *, done, max_steps: int = 40, settle: float = 1.4,
         new_state = observe()
         history.append(new_state)
 
+        # ★ 2026-12-16（作者）：「点后复查 = 状态机上的**预期下一个节点**是什么，真跳到它就对，
+        #   反之就错」。表第 4 列 `nxt` 就是 oracle（此前只比「状态变没变」= 否定式）。
+        #   参考 docs/方案-动作后验-预期下一节点.md（MBT oracle / VST / VeriGUI / MAPE-K）。
+        #   · `nxt` 可写 str（单值）或 tuple（合法允许集，必须显式写进表、经作者审）
+        #   · `unknown` 是过渡帧，不算「到」也不算「没到」
+        #   · 没到预期节点 ⇒ off+1，连续 max_unknown 次 ⇒ BLOCKED_UNEXPECTED_<实际>
+        _expect = (nxt,) if isinstance(nxt, str) else tuple(nxt or ())
+
         if new_state == state:
             # 动作发了但画面没变：可能是动画/加载；连续多次就是"点了没用"
             stuck += 1
@@ -832,6 +841,16 @@ def run_table(table, *, done, max_steps: int = 40, settle: float = 1.4,
                 return False, FAIL_NO_EFFECT % state
         else:
             stuck = 0
+            if new_state == "unknown":
+                log_fn("[表驱动] 动作后是过渡帧 unknown（旧=%s，预期=%s）→ 再观察", state, nxt)
+            elif new_state in _expect:
+                off = 0
+            else:
+                off += 1
+                log_fn("[表驱动] 动作后没到预期节点：预期=%s 实际=%s（旧=%s 动作=%s sent=%s，第 %d 次）",
+                       nxt, new_state, state, action[0], sent, off)
+                if off >= max_unknown:
+                    return False, "BLOCKED_UNEXPECTED_%s" % new_state
 
         # 来回震荡：a,b,a,b,a,b
         if len(history) >= 6:
