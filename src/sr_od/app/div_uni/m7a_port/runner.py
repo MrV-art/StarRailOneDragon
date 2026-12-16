@@ -9125,7 +9125,14 @@ def _screen_kind(bgr=None) -> str:
     )
     # ★ 2026-12-01：登录页有「开始游戏 / 星穹列车」两个按钮，其中 **「星穹列车」只在登录页出现**
     #   （差分宇宙主界面没有）。用它当强信号，压住 du_home 的「开始游戏」误命中。
-    _train_hit = any("星穹列车" in t for (t, _rx, _ry) in _rows)
+    # ★ 2026-12-16（实机 22:47）：**「星穹列车」必须是精确文本、且在下半屏** ——
+    #   任务/货币战争页里有一行「星穹列车-派对车厢」（任意子串命中 ⇒ +2 ⇒ 误判 login，
+    #   探针 23:29 因此白耗 ~50 秒「点『点击进入』15 秒超时」×3 + ESC 3 次）。
+    #   真登录页：精确「星穹列车」在 (0.499, 0.842)；且它不靠这条也够 2 分（右侧图标 4 + 版本号）。
+    _train_hit = any(
+        (t or "").strip() == "星穹列车" and (_ry or 0.0) >= 0.75
+        for (t, _rx, _ry) in _rows
+    )
     _login_score = int(_right_hits >= 2) + int(_bottom_hit) + int(_ver_hit)
     if _train_hit:
         _login_score += 2

@@ -72,8 +72,9 @@ def test_source_has_verify_block():
 
 
 def test_next_node_seen_counts_as_success_when_word_reappears(monkeypatch):
-    """实机 22:14（作者 A）：点「差分宇宙」成功换页 → 详情页**标题**里也有「差分宇宙」；
-    旧逻辑判「框漂」→ 按标题再点 → 入口失败。现在「预期下一个节点」（前往参与）出现 ⇒ 成功。"""
+    """实机 22:14（作者 A）+ 22:46 修正（作者「先查」）：点「差分宇宙」成功换页 → 详情页**标题**里也有
+    「差分宇宙」；旧逻辑判「框漂」→ 按标题再点 → 入口失败。预期下一个节点 = du_detail（「前往模拟宇宙」）；
+    不能用「前往参与」——旷宇纷争页默认选中货币战争时，右下「前往参与」一直都在（探针 23:30 实拍）。"""
     from sr_od.app.div_uni.m7a_port import entry as E
 
     state = {"clicked": False}
@@ -82,8 +83,8 @@ def test_next_node_seen_counts_as_success_when_word_reappears(monkeypatch):
     def _find(text, kind="ocr", thr=0.85, **kw):
         if text == "差分宇宙":
             return _bx(211, 312) if state["clicked"] else _bx(364, 474)
-        if text == "前往参与":
-            return _bx(1490, 880) if state["clicked"] else None
+        if text == "前往模拟宇宙":
+            return _bx(790, 370) if state["clicked"] else None
         return None
 
     class _In:
@@ -100,5 +101,15 @@ def test_next_node_seen_counts_as_success_when_word_reappears(monkeypatch):
 def test_next_seen_table_and_source():
     src = (ROOT / "src/sr_od/app/div_uni/m7a_port/entry.py").read_text(encoding="utf-8")
     assert "NEXT_SEEN" in src
-    assert '"divergent": ("participate",)' in src
+    assert '"divergent": ("du_detail",)' in src
+    assert '"du_detail": (("前往模拟宇宙",)' in src
     assert "NEXT_SEEN.get(key" in src, "点后复查必须先看预期下一个节点"
+
+
+def test_out_of_range_box_rejected_without_click(monkeypatch):
+    """★ 2026-12-16 实机 22:46：点「差分宇宙」的框中心竟是 (1323,1165)（y>1080，1920 屏外）。
+    越界坐标不许点 —— 只 warning + 存帧 + 返回 False（不猜）。"""
+    box = ((297, 456), (2349, 1874))          # 中心 = (1323, 1165)  ← 22:46 日志里的那对数
+    E, clicks = _env(monkeypatch, [box] * 8)
+    assert E._click_text("divergent", timeout=1.0, interval=0.01, verify_wait=0.0) is False
+    assert clicks == [], "越界坐标绝不能点"

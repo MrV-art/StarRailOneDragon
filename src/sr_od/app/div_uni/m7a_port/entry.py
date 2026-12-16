@@ -45,6 +45,10 @@ TEXTS: dict[str, tuple[tuple[str, ...], Optional[tuple[float, float, float, floa
     # ★ 2026-11-22 实机：左边列表项在 x≈0.175，裁剪区左边界必须 < 0.17，
     #   否则「差分宇宙」被裁掉（实测 0.20 就漏了）。
     "divergent": (("差分宇宙",), (0.08, 0.15, 0.87, 0.70)),
+    # ★ 2026-12-16（实机 22:46 + 探针 23:37）：点「差分宇宙」成功后右侧详情切到差分宇宙 ⇒ 出现
+    #   「前往模拟宇宙」+「乐园漫记」（此时左侧仍有「差分宇宙」）；而没选中时（默认选中货币战争）
+    #   右侧是「入画奇航 / 未解锁」，右下「前往参与」**一直都在** ⇒ 不能拿 participate 当"下一个节点"。
+    "du_detail": (("前往模拟宇宙",), (0.08, 0.15, 0.87, 0.70)),
     # 详情页**右下角**的「前往参与」（实机标准坐标约 (1490,880) ⇒ 0.78,0.81）
     "participate": (("前往参与",), (0.60, 0.68, 0.39, 0.27)),
     # 差分宇宙主界面（开始游戏在左下、继续进度在中间）
@@ -79,7 +83,7 @@ TEXTS: dict[str, tuple[tuple[str, ...], Optional[tuple[float, float, float, floa
 #: 由来：实机 22:14 点「差分宇宙」成功换页后，详情页**标题**里也有「差分宇宙」——
 #:   旧逻辑「同一文字消失才成功 / 框移了=框漂」把标题框当成漂移 ⇒ 按 (211,312) 再点 ⇒ 入口失败。
 NEXT_SEEN: dict[str, tuple[str, ...]] = {
-    "divergent": ("participate",),            # 详情页出现「前往参与」
+    "divergent": ("du_detail",),              # 详情切到差分宇宙：出现「前往模拟宇宙」（不是「前往参与」——它在货币战争页也在）
     "participate": ("start", "continue"),      # 进大厅：开始游戏 / 继续进度
     "start": ("mode_normal", "mode_cycle"),    # 进模式选择页
     "mode_normal": ("challenge",),
@@ -136,6 +140,25 @@ def _click_text(key: str, timeout: float = 8.0, interval: float = 0.8,
             continue
         (x1, y1), (x2, y2) = box
         cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+        # ★ 2026-12-16（实机 22:46 出现怪坐标 (1323,1165)；探针 23:37 同一路径却是正常 (363,474)，未复现）：
+        #   **越界坐标不点** —— 框中心必须在 1920×1080 内；不在 ⇒ warning + 存一帧证据 + 返回 False
+        #   （不猜、不点、不谎报成功）。
+        if not (0 <= cx <= 1920 and 0 <= cy <= 1080):
+            log.warning("点击坐标越界 (%d,%d)（文本=%r 框=%r）⇒ 拒绝点击、存帧留证", cx, cy, text, box)
+            try:
+                import cv2 as _cv2
+                from pathlib import Path as _Path
+                from sr_od.app.div_uni.m7a_port import runner as _R_bad
+                _fr = _R_bad._frame_grab()
+                if _fr is not None:
+                    _dir = _Path(__file__).resolve().parents[5] / "debug" / "shots"
+                    _dir.mkdir(parents=True, exist_ok=True)
+                    _bp = _dir / ("entry_badbox_%s.jpg" % time.strftime("%H%M%S"))
+                    _cv2.imwrite(str(_bp), _fr)
+                    log.warning("越界坐标：已存帧 %s", _bp)
+            except Exception as exc:                 # noqa: BLE001
+                log.debug("越界存帧失败：%s", exc)
+            return False
         clicks += 1
         log.info("点击「%s」@(%d,%d)（第 %d 次）", text, cx, cy, clicks)
         if auto._input is not None and hasattr(auto._input, "click_standard"):
