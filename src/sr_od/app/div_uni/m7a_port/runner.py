@@ -6789,7 +6789,14 @@ def _handle_station_select() -> tuple[bool, str]:
     if not ok_click:
         return False, f"选了 {best}，但没找到「确定」按钮"
     time.sleep(1.2)
-    gone = _screen_kind() != "station_select"
+    _k_after = _screen_kind()
+    gone = _k_after != "station_select"
+    # ★ 2026-12-16（作者）：「动作后验 = 状态机上的**预期下一个节点**」（见方案-动作后验-预期下一节点.md）：
+    #   选完站后应到 in_run（进下一区域）/ popup_close / reward_popup；unknown 算过渡（不判失败、照旧放行）。
+    #   去了别的状态 ⇒ 不谎报成功（以前只看 `!= station_select`，什么状态都算成功）。
+    if gone and _k_after not in ("in_run", "popup_close", "reward_popup", "unknown"):
+        log.warning("选择下一站：动作后没到预期节点：预期=in_run/popup_close/reward_popup 实际=%s ⇒ 不谎报成功", _k_after)
+        return False, "动作后没到预期节点（实际=%s）" % _k_after
     # ★ 2026-12-14（FMEA M3）：**选卡后置断言** —— 下一区类型必须在清单里。
     #   事故：盲点选卡 → 抽到「冒险」（当时 ALL_STATIONS 里都没有它）→ 进去没人会处理 → 烧 70 分钟。
     #   现在：一旦发现进了清单外的区域，直接 BLOCKED_UNSUPPORTED_AREA（不再硬走）。

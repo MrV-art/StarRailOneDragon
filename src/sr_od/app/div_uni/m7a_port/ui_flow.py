@@ -515,6 +515,26 @@ def _in_battle() -> bool:
         return False
 
 
+#: 动作后「预期下一个节点」允许集（2026-12-16 作者：「点后复查 = 状态机上的预期下一个节点是什么」）。
+#:   `pick_*` 由 `_flow_step_once_raw` 直接调 `_act`（不走 run_table），所以后验写在各自分支里：
+#:   到了允许集里的任一节点 ⇒ 成功；还在原状态 ⇒ 没效果；**去了别的状态 ⇒ 不合格（记 warning，不谎报成功）**。
+#:   允许集必须经作者审；不是在表里「猜」下一状态。
+PICK_NEXT_ALLOW: dict[str, tuple[str, ...]] = {
+    "pick_choice": ("station", "popup_close", "reward_popup", "in_run"),
+    "pick_station": ("in_run", "popup_close", "reward_popup"),
+    "pick_mask": ("choice", "popup_close", "reward_popup", "in_run"),
+}
+
+
+def _next_state_fail(kind: str, st: str) -> bool:
+    """动作后验：st 不在允许集（且不是原状态）⇒ 记 warning，返回 True（调用方应 return False）。"""
+    exp = PICK_NEXT_ALLOW.get(kind, ())
+    if st and st not in exp:
+        log.warning("[动作后验] %s：动作后没到预期节点：预期=%s 实际=%s ⇒ 不谎报成功", kind, exp, st)
+        return True
+    return False
+
+
 def _act(action: tuple) -> bool:
     """执行一个动作。返回 True = 已发出（不代表一定生效，生效由下一轮观测判定）。"""
     kind = action[0]
@@ -577,7 +597,11 @@ def _act(action: tuple) -> bool:
         time.sleep(1.8)
         st_now = detect_state()
         log.info("[面具] 点「确定」之后 界面=%s", st_now)
-        return st_now != "mask"
+        if st_now in PICK_NEXT_ALLOW["pick_mask"]:
+            return True
+        if st_now != "mask":
+            _next_state_fail("pick_mask", st_now)
+        return False
 
     if kind == "pick_choice":
         # 选卡 → 确认。**动作只在 ui_flow 这一处**（唯一实现）。
@@ -617,17 +641,23 @@ def _act(action: tuple) -> bool:
             log.warning("[选择页] 文字定位「确认」失败 → 退回 confirm_point (%d,%d)", int(qx), int(qy))
             DU.click_phys(int(qx), int(qy), settle=1.5)
         st = _left_choice(4.0)
-        if st != "choice":
-            log.info("[选择页] 界面已变成 %s ⇒ 选中并确认生效", st)
+        if st in PICK_NEXT_ALLOW["pick_choice"]:
+            log.info("[选择页] 界面已变成 %s ⇒ 选中并确认生效（预期节点内）", st)
             return True
+        if st != "choice":
+            _next_state_fail("pick_choice", st)
+            return False
 
         # 第 2 次：只**再点一次确认**（卡大概率还选中，重点卡会取消选中！）
         log.warning("[选择页] 确认后仍在 choice ⇒ 再点一次「确认」（不重卡，避免取消选中）")
         _click_button_text(("确认", "确定"))
         st = _left_choice(4.0)
-        if st != "choice":
-            log.info("[选择页] 第二次确认生效 ⇒ 界面 %s", st)
+        if st in PICK_NEXT_ALLOW["pick_choice"]:
+            log.info("[选择页] 第二次确认生效 ⇒ 界面 %s（预期节点内）", st)
             return True
+        if st != "choice":
+            _next_state_fail("pick_choice", st)
+            return False
 
         # 第 3 次：可能是卡真的没选中 ⇒ 点两次卡（第一下可能是取消，第二下选回）→ 再确认
         log.warning("[选择页] 两次确认都无效 ⇒ 重新点卡（点两次，防取消）→ 确认")
@@ -639,9 +669,12 @@ def _act(action: tuple) -> bool:
         time.sleep(0.4)
         _click_button_text(("确认", "确定"))
         st = _left_choice(4.0)
-        if st != "choice":
-            log.info("[选择页] 重点卡后生效 ⇒ 界面 %s", st)
+        if st in PICK_NEXT_ALLOW["pick_choice"]:
+            log.info("[选择页] 重点卡后生效 ⇒ 界面 %s（预期节点内）", st)
             return True
+        if st != "choice":
+            _next_state_fail("pick_choice", st)
+            return False
 
         log.error("[选择页] 三条路径都试过仍未离开 choice ⇒ BLOCKED_NO_SELECTION（不谎报成功）")
         return False
@@ -656,9 +689,13 @@ def _act(action: tuple) -> bool:
 
         if _click_button_text(("确定", "确认")):
             time.sleep(1.0)
-            if detect_state() != "station":
+            _st_ps = detect_state()
+            if _st_ps in PICK_NEXT_ALLOW["pick_station"]:
                 log.info("[站点页] 直接点「确定」即离开（改造/信标页）⇒ 完成")
                 return True
+            if _st_ps != "station":
+                _next_state_fail("pick_station", _st_ps)
+                return False
             log.info("[站点页] 点了「确定」但仍在站点页 ⇒ 先选卡再确定")
         from sr_od.app.div_uni.m7a_port import station_policy as SP
 
@@ -678,7 +715,18 @@ def _act(action: tuple) -> bool:
         DU.click_phys(int(x), int(STATION_CARD_Y), settle=1.2)
         time.sleep(0.4)
         if _click_button_text(("确定", "确认")):
-            return True
+            time.sleep(1.0)
+            _st_ps2 = detect_state()
+            if _st_ps2 in PICK_NEXT_ALLOW["pick_station"]:
+                return True
+            if _st_ps2 == "unknown":
+                log.info("[站点页] 点「确定」后是过渡帧 unknown ⇒ 交回上层重判")
+                return False
+            if _st_ps2 != "station":
+                _next_state_fail("pick_station", _st_ps2)
+                return False
+            log.warning("[站点页] 点「确定」后仍在 %s ⇒ 不算成功", _st_ps2)
+            return False
         log.warning("[站点页] 没找到「确定」按钮")
         return False
     if kind == "close_enemy_info":
