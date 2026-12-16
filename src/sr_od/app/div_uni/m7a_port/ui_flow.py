@@ -888,7 +888,7 @@ def self_check() -> list[str]:
 
 
 def detect_state() -> str:
-    """当前状态：先信 ``screen.is_in_run()`` 的强判据，再用文字兜底。"""
+    """当前状态：文字分类（这一帧的 OCR rows）先行，``screen.is_in_run()`` 兜底（G5 起）。"""
     # ★ 2026-12-14（v2 状态机）：**未支持区域 ⇒ 退出并结算** 必须排在 in_run 之前。
     # ★ 2026-12-15（作者）：**欢愉假面 · 选择一张面具** 也必须排在 in_run 之前
     #   （左上「差分宇宙」标题会让 screen.is_in_run() 先命中）。
@@ -906,6 +906,19 @@ def detect_state() -> str:
         _st_ua = _R_ua._stage_text_from_frame(_f_ua) if _f_ua is not None else ""
         if _R_ua._unsupported_area_exit_needed(rows=_rows_ua, frame=_f_ua, stage_text=_st_ua):
             return "adventure_exit"
+        # ★ G5（2026-12-16，路线图）：**文字分类先行**。
+        #   以前这里直接 `screen.is_in_run()`，而 `is_in_run()` 对 choice/station/popup_close/
+        #   pause **都返回 True**（`screen.is_in_run` 的 IN_RUN_TITLES / `_screen_kind` 委托）
+        #   ⇒ `detect_state()` 永远返回 `in_run` ⇒
+        #     · `_left_choice()` 的「离开 choice」轮询**恒真**（点完确认立刻报“生效”）；
+        #     · runner 的 `BATTLE_VETO_UI`（choice/pause/popup_close/station）永远命中不了；
+        #     · `HANDOFF_UI_STATES`（过区判据 ②“界面已切换”）也永远命中不了。
+        #   现在：用**这一帧已经 OCR 出来的 rows** 做 classify（不额外再 OCR），
+        #   得出非 in_run / unknown 的状态就返回；其余才交给 is_in_run 兜底。
+        if _rows_ua:
+            _st_txt = classify("|".join(t for (t, _x, _y) in _rows_ua))
+            if _st_txt not in ("in_run", "unknown"):
+                return _st_txt
     except Exception:                          # noqa: BLE001
         pass
     try:
