@@ -1117,11 +1117,17 @@ class DivergentUniverse:
             elif auto.matched_text == "愿力满盈":
                 self.process_wish()
             elif auto.matched_text == "选择下一站":
+                # ★ 2026-12-16（G2）：统一走 `_handle_station_select()`（读卡名+优先级+**重抽**+后置断言）
                 self.stage_finish = True
-                self.process_next_station()
+                from sr_od.app.div_uni.m7a_port import runner as _R_next
+                _R_next._handle_station_select()
             elif auto.matched_text == "事件":
-                self.process_event()
+                # ★ 2026-12-16（G2）：统一走 `_handle_event_ui()`（翻页/选项/确定/领奖）
+                from sr_od.app.div_uni.m7a_port import runner as _R_ev
+                _R_ev._handle_event_ui()
             elif auto.matched_text == "选择站点卡":
+                # 保留 M7A：这是「删除 / 使其变为【空白】区域」页（图之/囧之面具、奇迹效果、铸造）
+                # 新 `_handle_station_select()` 没有「删除」判据 ⇒ **不委托**（G2 范围决定，2026-12-16）
                 self.stage_finish = True
                 self.process_station_card()
             elif auto.matched_text == "存档管理":

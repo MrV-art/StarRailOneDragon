@@ -6720,6 +6720,25 @@ def _find_confirm_point_ref(bgr=None):
     return int(rx * REF_W), int(ry * REF_H)
 
 
+def _station_wants_redraw(names) -> bool:
+    """**要不要重抽**（作者 2026-12-16 定）。
+
+    「如果没有**战斗类以及更高优先级**的站点卡，那就重抽；重抽次数用尽了就按我们的优先级选」。
+
+    · 战斗类 = 战斗 / 精英；更高优先级 = 空白 / 商店  ⇒ 可接受集合 = STATION_PRIORITY[:4]
+    · 固定区（首领 / 休整）出现就只能选 ⇒ 不重抽
+    · 候选读不到 ⇒ 不重抽（让上层按失败处理）
+    """
+    names = [n for n in (names or []) if (n or "").strip()]
+    if not names:
+        return False
+    from sr_od.app.div_uni.m7a_port import station_policy as _SP
+
+    if any(_SP.is_fixed(n) for n in names):
+        return False
+    return not any(n in set(_SP.STATION_PRIORITY[:4]) for n in names)
+
+
 def _handle_station_select() -> tuple[bool, str]:
     """**选择下一站（站点卡）**：按唯一优先级表挑卡 → 点「确定」→ 验界面消失。
 
@@ -6752,6 +6771,50 @@ def _handle_station_select() -> tuple[bool, str]:
     best = _SP.best_of(names)
     if best is None:
         return False, f"挑不出最优站点（候选={names}）"
+    # ---- 重抽（作者 2026-12-16）：没有战斗类/更高优先级 ⇒ 重抽；次数用尽 ⇒ 按优先级选 ----
+    for _rd_i in range(5):
+        if not _station_wants_redraw(names):
+            break
+        # 「重抽N」按钮所在条（M7A 实测几何：crop 560/1920,940/1080,374/1920,56/1080）
+        _nob = [t for (t, rx, ry) in rows
+                if 0.29 <= rx <= 0.50 and 0.85 <= ry <= 0.95]
+        if any("重抽" in (t or "").replace(" ", "")
+               and (t or "").replace(" ", "").endswith("0") for t in _nob):
+            log.info("选择下一站：候选=%s 都不是战斗类/更高优先级，但**重抽次数已用尽** ⇒ 按优先级选", names)
+            break
+        log.info("选择下一站：候选=%s 都不是战斗类/更高优先级 ⇒ 重抽（第 %d 次）", names, _rd_i + 1)
+        try:
+            _decide("station", phase="redraw", candidates=names, attempt=_rd_i + 1)
+        except Exception:                           # noqa: BLE001
+            pass
+        _send_click_norm(0.389, 0.896)              # 「重抽」= 上面那块的中心
+        time.sleep(0.6)
+        try:
+            _rows_rd = _ocr_frame_norm(_frame_grab())
+        except Exception:                           # noqa: BLE001
+            _rows_rd = []
+        if any("无法重抽" in (t or "") for (t, _rx, _ry) in _rows_rd):
+            log.info("选择下一站：弹「当前无法重抽」⇒ 次数用尽，按优先级选")
+            break
+        try:
+            from sr_od.app.div_uni.m7a_compat import auto as _auto_rd
+            _auto_rd.click_element("./assets/images/zh_CN/base/confirm.png", "image", 0.9)
+        except Exception as exc:                    # noqa: BLE001
+            log.debug("重抽确认按钮：%s", exc)
+        time.sleep(1.6)
+        try:
+            rows = _ocr_frame_norm(_frame_grab())
+            _cards3 = _station_cards_from_rows(rows)
+            cards = [(nm, rx) for (nm, rx, _ry) in _cards3]
+            names = [n for (n, _rx) in cards]
+        except Exception:                           # noqa: BLE001
+            break
+        if not names:
+            # ★ 2026-12-16：重抽后读不到卡 ⇒ 不能继续用旧 cards/best（下面 next() 会 StopIteration）
+            return False, "重抽后没识别到站点卡类型（OCR 没抓到 空白/商店/…）"
+        best = _SP.best_of(names)
+        if best is None:
+            return False, f"重抽后挑不出最优站点（候选={names}）"
     b_rx = next(rx for (n, rx) in cards if n == best)
     log.info("选择下一站：候选=%s ⇒ 选 %s（rank=%d）", names, best, _SP.rank(best))
     # ① 点卡（卡面中心 y≈0.55）

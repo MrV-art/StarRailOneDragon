@@ -149,3 +149,249 @@ def test_stage_key_exception_is_handled(monkeypatch):
     monkeypatch.setattr(R, "_stage_key", _boom, raising=False)
     ok, _why = R._handle_station_select()
     assert ok is True, "读不到阶段行时不应影响「界面已离开」的结论"
+
+
+# ---------------------------------------------------------------- 重抽（作者 2026-12-16）
+#   「没有战斗类以及更高优先级的站点卡 ⇒ 重抽；重抽次数用尽 ⇒ 按优先级选」
+
+
+def test_redraw_when_no_battle_tier_then_pick_new_card(monkeypatch):
+    """候选只有奇遇/铸造 ⇒ 点重抽 ⇒ 新卡有 空白/战斗 ⇒ 放弃重抽按优先级选 空白。"""
+    R = _R()
+    clicks = []
+    seq = [
+        [("奇遇", 0.30, 0.70), ("铸造", 0.55, 0.70)],
+        [("当前没有可重抽次数", 0.5, 0.5)] if False else [],
+        [("空白", 0.30, 0.70), ("战斗", 0.55, 0.70)],
+        [("确定", 0.60, 0.894)],
+    ]
+    it = iter(seq)
+    monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: "frame", raising=False)
+    monkeypatch.setattr(R, "_ocr_frame_norm", lambda *a, **k: list(next(it)), raising=False)
+    monkeypatch.setattr(R, "_send_click_norm", lambda x, y: clicks.append((x, y)), raising=False)
+    monkeypatch.setattr(R, "_screen_kind", lambda *a, **k: "in_run", raising=False)
+    monkeypatch.setattr(R, "_stage_key", lambda *a, **k: ("1", "13", "?", "战斗"), raising=False)
+    monkeypatch.setattr(R, "_is_known_area", lambda s: True, raising=False)
+    monkeypatch.setattr(R, "_decide", lambda *a, **k: None, raising=False)
+    monkeypatch.setattr(R, "_save_last_selected_area", lambda *a, **k: None, raising=False)
+    monkeypatch.setattr(R, "_runtime_state_path", lambda: __import__('pathlib').Path(__import__('tempfile').gettempdir()) / 'dsh_test_runtime_state_redraw.json', raising=False)
+    from sr_od.app.div_uni.m7a_compat import auto
+    monkeypatch.setattr(auto, "click_element", lambda *a, **k: True, raising=False)
+    ok, why = R._handle_station_select()
+    assert ok is True, why
+    assert clicks[0] == (0.389, 0.896), "第一下必须是点「重抽」"
+    assert clicks[1] == (0.30, 0.55), "重抽后选的是 空白 那张（优先级最高）"
+    assert len(clicks) == 3, "重抽 → 点卡 → 确定"
+
+
+def test_redraw_times_used_up_breaks_loop(monkeypatch):
+    """「重抽0」在准星里 ⇒ 次数用尽 → 不点重抽，直接按优先级选。"""
+    R, clicks = _stub_env(monkeypatch, [("奇遇", 0.30), ("铸造", 0.55)], click_confirm=True)
+    rows = [("奇遇", 0.30, 0.70), ("铸造", 0.55, 0.70), ("重抽0", 0.39, 0.90), ("确定", 0.60, 0.894)]
+    monkeypatch.setattr(R, "_ocr_frame_norm", lambda *a, **k: list(rows), raising=False)
+    ok, why = R._handle_station_select()
+    assert ok is True, why
+    assert (0.389, 0.896) not in clicks, "次数用尽不点重抽"
+
+
+def test_redraw_cannot_redraw_popup_breaks(monkeypatch):
+    """点重抽后 OCR 读到「当前无法重抽」⇒ 停，直接按优先级选（只点了重抽一下）。"""
+    R = _R()
+    clicks = []
+    seq = [
+        [("奇遇", 0.30, 0.70), ("铸造", 0.55, 0.70)],
+        [("当前无法重抽", 0.5, 0.5)],
+        [("确定", 0.60, 0.894)],
+    ]
+    it = iter(seq)
+    monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: "frame", raising=False)
+    monkeypatch.setattr(R, "_ocr_frame_norm", lambda *a, **k: list(next(it)), raising=False)
+    monkeypatch.setattr(R, "_send_click_norm", lambda x, y: clicks.append((x, y)), raising=False)
+    monkeypatch.setattr(R, "_screen_kind", lambda *a, **k: "in_run", raising=False)
+    monkeypatch.setattr(R, "_stage_key", lambda *a, **k: ("1", "13", "?", "战斗"), raising=False)
+    monkeypatch.setattr(R, "_is_known_area", lambda s: True, raising=False)
+    monkeypatch.setattr(R, "_decide", lambda *a, **k: None, raising=False)
+    monkeypatch.setattr(R, "_save_last_selected_area", lambda *a, **k: None, raising=False)
+    from sr_od.app.div_uni.m7a_compat import auto
+    monkeypatch.setattr(auto, "click_element", lambda *a, **k: True, raising=False)
+    ok, why = R._handle_station_select()
+    assert ok is True, why
+    assert clicks[0] == (0.389, 0.896), "点了重抽"
+    assert clicks[1][1] == 0.55, "然后选了铸造（重抽前的候选里最优）"
+
+
+def test_redraw_finds_no_cards_returns_false_no_crash(monkeypatch):
+    """重抽之后读不到卡 ⇒ 返回 False（旧写法会 next() 抛 StopIteration）。"""
+    R = _R()
+    clicks = []
+    seq = [
+        [("奇遇", 0.30, 0.70)],
+        [],
+        [],
+    ]
+    it = iter(seq)
+    monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: "frame", raising=False)
+    monkeypatch.setattr(R, "_ocr_frame_norm", lambda *a, **k: list(next(it)), raising=False)
+    monkeypatch.setattr(R, "_send_click_norm", lambda x, y: clicks.append((x, y)), raising=False)
+    monkeypatch.setattr(R, "_decide", lambda *a, **k: None, raising=False)
+    from sr_od.app.div_uni.m7a_compat import auto
+    monkeypatch.setattr(auto, "click_element", lambda *a, **k: True, raising=False)
+    ok, why = R._handle_station_select()
+    assert ok is False and "重抽后没识别到站点卡类型" in why
+
+
+def test_redraw_new_ocr_exception_breaks(monkeypatch):
+    """重抽后 OCR 抛异常 ⇒ 循环 break，不死循环，回落到旧候选继续点卡/确定。"""
+    R = _R()
+    clicks = []
+    n = {"i": 0}
+    def _ocr(*a, **k):
+        n["i"] += 1
+        if n["i"] == 1:
+            return [("奇遇", 0.30, 0.70), ("铸造", 0.55, 0.70)]
+        if n["i"] == 2:
+            return []
+        if n["i"] == 3:
+            raise RuntimeError("ocr boom")
+        return [("确定", 0.60, 0.894)]
+    monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: "frame", raising=False)
+    monkeypatch.setattr(R, "_ocr_frame_norm", _ocr, raising=False)
+    monkeypatch.setattr(R, "_send_click_norm", lambda x, y: clicks.append((x, y)), raising=False)
+    monkeypatch.setattr(R, "_screen_kind", lambda *a, **k: "in_run", raising=False)
+    monkeypatch.setattr(R, "_stage_key", lambda *a, **k: ("1", "13", "?", "战斗"), raising=False)
+    monkeypatch.setattr(R, "_is_known_area", lambda s: True, raising=False)
+    monkeypatch.setattr(R, "_decide", lambda *a, **k: None, raising=False)
+    monkeypatch.setattr(R, "_save_last_selected_area", lambda *a, **k: None, raising=False)
+    from sr_od.app.div_uni.m7a_compat import auto
+    monkeypatch.setattr(auto, "click_element", lambda *a, **k: True, raising=False)
+    ok, why = R._handle_station_select()
+    assert ok is True, why
+
+
+def _redraw_env(monkeypatch, seq, *, decide_boom=False, auto_boom=False, save_boom=False,
+                best_of=None):
+    """重抽循环用的通用打桩：OCR 按 seq 依次返回；返回 (R, clicks)。"""
+    R = _R()
+    clicks = []
+    it = iter(seq)
+
+    def _ocr(*a, **k):
+        return list(next(it, []))
+
+    monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: "frame", raising=False)
+    monkeypatch.setattr(R, "_ocr_frame_norm", _ocr, raising=False)
+    monkeypatch.setattr(R, "_send_click_norm", lambda x, y: clicks.append((x, y)), raising=False)
+    monkeypatch.setattr(R, "_screen_kind", lambda *a, **k: "in_run", raising=False)
+    monkeypatch.setattr(R, "_stage_key", lambda *a, **k: ("1", "13", "?", "战斗"), raising=False)
+    monkeypatch.setattr(R, "_is_known_area", lambda s: True, raising=False)
+    if decide_boom:
+        def _fb(*a, **k):
+            raise RuntimeError("decide boom")
+        monkeypatch.setattr(R, "_decide", _fb, raising=False)
+    else:
+        monkeypatch.setattr(R, "_decide", lambda *a, **k: None, raising=False)
+    if save_boom:
+        def _fs(*a, **k):
+            raise RuntimeError("save boom")
+        monkeypatch.setattr(R, "_save_last_selected_area", _fs, raising=False)
+    else:
+        monkeypatch.setattr(R, "_save_last_selected_area", lambda *a, **k: None, raising=False)
+    from sr_od.app.div_uni.m7a_compat import auto
+    if auto_boom:
+        def _fa(*a, **k):
+            raise RuntimeError("auto boom")
+        monkeypatch.setattr(auto, "click_element", _fa, raising=False)
+    else:
+        monkeypatch.setattr(auto, "click_element", lambda *a, **k: True, raising=False)
+    if best_of is not None:
+        from sr_od.app.div_uni.m7a_port import station_policy as _SP
+        monkeypatch.setattr(_SP, "best_of", best_of, raising=False)
+    return R, clicks
+
+
+def test_best_none_initial_returns_false(monkeypatch):
+    """初始 best_of 返回 None ⇒ False「挑不出最优站点」（覆盖 6773 行）。"""
+    R, _c = _redraw_env(monkeypatch, [[("战斗", 0.60, 0.70)]],
+                        best_of=lambda c: None)
+    ok, why = R._handle_station_select()
+    assert ok is False and "挑不出最优站点" in why
+
+
+def test_redraw_best_none_after_returns_false(monkeypatch):
+    """重抽后 best_of 返回 None ⇒ False「重抽后挑不出最优站点」（覆盖 6817 行）。"""
+    calls = {"n": 0}
+    def _bo(c):
+        calls["n"] += 1
+        return None if calls["n"] >= 2 else "铸造"
+    R, _c = _redraw_env(monkeypatch, [
+        [("奇遇", 0.30, 0.70), ("铸造", 0.55, 0.70)],
+        [],
+        [("奇遇", 0.30, 0.70)],
+    ], best_of=_bo)
+    ok, why = R._handle_station_select()
+    assert ok is False and "重抽后挑不出最优站点" in why
+
+
+def test_redraw_decide_exception_does_not_break_flow(monkeypatch):
+    """_decide 抛异常 ⇒ 被 except 吞掉，重抽照常（覆盖 6788-6789 行）。"""
+    R, clicks = _redraw_env(monkeypatch, [
+        [("奇遇", 0.30, 0.70)],
+        [],
+        [("空白", 0.30, 0.70)],
+        [("确定", 0.60, 0.894)],
+    ], decide_boom=True)
+    ok, why = R._handle_station_select()
+    assert ok is True, why
+    assert clicks[0] == (0.389, 0.896)
+
+
+def test_redraw_second_ocr_exception_treated_as_no_block(monkeypatch):
+    """重抽后第一次 OCR（查无法重抽）抛异常 ⇒ `_rows_rd=[]`，继续确认+重读（覆盖 6794-6795）。"""
+    R = _R()
+    clicks = []
+    n = {"i": 0}
+    def _ocr(*a, **k):
+        n["i"] += 1
+        if n["i"] == 1:
+            return [("奇遇", 0.30, 0.70)]
+        if n["i"] == 2:
+            raise RuntimeError("ocr boom")
+        if n["i"] == 3:
+            return [("空白", 0.30, 0.70)]
+        return [("确定", 0.60, 0.894)]
+    monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: "frame", raising=False)
+    monkeypatch.setattr(R, "_ocr_frame_norm", _ocr, raising=False)
+    monkeypatch.setattr(R, "_send_click_norm", lambda x, y: clicks.append((x, y)), raising=False)
+    monkeypatch.setattr(R, "_screen_kind", lambda *a, **k: "in_run", raising=False)
+    monkeypatch.setattr(R, "_stage_key", lambda *a, **k: ("1", "13", "?", "战斗"), raising=False)
+    monkeypatch.setattr(R, "_is_known_area", lambda s: True, raising=False)
+    monkeypatch.setattr(R, "_decide", lambda *a, **k: None, raising=False)
+    monkeypatch.setattr(R, "_save_last_selected_area", lambda *a, **k: None, raising=False)
+    from sr_od.app.div_uni.m7a_compat import auto
+    monkeypatch.setattr(auto, "click_element", lambda *a, **k: True, raising=False)
+    ok, why = R._handle_station_select()
+    assert ok is True, why
+    assert clicks[0] == (0.389, 0.896)
+
+
+def test_redraw_confirm_click_exception_swallowed(monkeypatch):
+    """auto.click_element(confirm) 抛异常 ⇒ log.debug 后继续重读（覆盖 6802-6803）。"""
+    R, clicks = _redraw_env(monkeypatch, [
+        [("奇遇", 0.30, 0.70)],
+        [],
+        [("空白", 0.30, 0.70)],
+        [("确定", 0.60, 0.894)],
+    ], auto_boom=True)
+    ok, why = R._handle_station_select()
+    assert ok is True, why
+    assert clicks[-1] == (0.60, 0.894)
+
+
+def test_save_last_selected_area_exception_swallowed(monkeypatch):
+    """写 last_selected_area 抛异常 ⇒ 被 except 吞掉（覆盖 6858-6859）。"""
+    R, _c = _redraw_env(monkeypatch, [
+        [("空白", 0.30, 0.70)],
+        [("确定", 0.60, 0.894)],
+    ], save_boom=True)
+    ok, why = R._handle_station_select()
+    assert ok is True, why
