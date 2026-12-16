@@ -8800,7 +8800,12 @@ def _screen_kind(bgr=None) -> str:
     #   差分宇宙的「週期演算」overlay 是半透明遮罩，**左上阶段行依然可见** ——
     #   原来先判阶段行 ⇒ 永远返回 in_run ⇒ 永远不去点「暂离」，只会反复按 ESC。
     _rows = _ocr_frame_norm(bgr)            # ★ 用我们自己的帧（OneDragon 通道看不到面板）
-    if _frame_region_has(RESET_CROP_PAUSE_WIDE, _UK.PAUSE_LEAVE + _UK.SETTLE_FORBIDDEN, rows=_rows):
+    # ★ 2026-12-16（实机 14:36 撞出来的）：**暂停面板只认「暂离」**。
+    #   原来判据是 `PAUSE_LEAVE + SETTLE_FORBIDDEN`（「暂离」**或**「结束并结算」）——
+    #   可「结束并结算」在差分宇宙大厅的周期演算卡上也有（探索进度 9/13 那页，
+    #   旁边就是「继续进度」）⇒ 大厅被误判成 pause ⇒ flow 去点「暂离」点空 / 卡住。
+    #   真正的暂停面板固定有「暂离」（RESET_CROP_PAUSE 实测 @1349,895）——只认它。
+    if _frame_region_has(RESET_CROP_PAUSE_WIDE, _UK.PAUSE_LEAVE, rows=_rows):
         _rec_kind("pause", bgr, _rows)
         return "pause"
     # ★ 2026-12-14：**「敌方信息」面板**必须先判 —— 它遮住左上阶段行，
