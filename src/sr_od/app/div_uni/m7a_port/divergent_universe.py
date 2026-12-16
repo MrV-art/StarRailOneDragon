@@ -27,6 +27,12 @@ from sr_od.app.div_uni.m7a_compat.misc import Power
 from sr_od.app.div_uni.m7a_compat.misc import wait_for_weekly_reward
 
 
+# ★ G4-2（2026-12-16，作者裁定 A）：这些标题已委托给状态机（ui_flow / flow 的 kind 分支）。
+# `_our_loop` 调 `check_title(only_legacy=True)` 时**跳过**它们（不许 loop 抢先处理）；
+# 其余旧标题（选择站点卡=删除页 / 丢弃奇物 / 奇物损毁 / 存档管理 / 混沌药箱 / 人才管理阶段）照旧。
+_SM_HANDLED_TITLES = ("欢愉假面", "选择方程", "选择祝福", "选择奇物", "愿力满盈", "选择下一站", "事件")
+
+
 class DivergentUniverse:
     def __init__(self):
         self.screenshot = None  # 任务截图
@@ -1095,13 +1101,16 @@ class DivergentUniverse:
                 # auto.press_key_up("shift")
         return False
 
-    def check_title(self):
+    def check_title(self, only_legacy: bool = False):
         """
         检查当前界面标题，并根据不同标题执行对应的处理函数
         """
         title_crop = (96 / 1920, 63 / 1080, 142 / 1920, 34 / 1080)
         if auto.find_element(("欢愉假面", "选择方程", "选择祝福", "选择奇物", "丢弃奇物", "奇物损毁", "愿力满盈", "选择下一站", "事件", "选择站点卡", "存档管理", "混沌药箱", "人才管理阶段"), 'text', crop=title_crop, include=True):
             log.info(f"检测到 “{auto.matched_text}” 界面")
+            if only_legacy and auto.matched_text in _SM_HANDLED_TITLES:
+                # ★ G4-2：已委托状态机的标题 ⇒ 交回 flow 的 kind 分支（loop 不抢跑）
+                return False
             if auto.matched_text == "欢愉假面":
                 self.process_mask()
             elif auto.matched_text == "选择方程":

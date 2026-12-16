@@ -70,3 +70,5 @@
 > 注意：事件页 gate 的**动态**回归（仿真里真的走一步 `_our_loop`）还没做——
 > 现在是静态断言（该分支必须 `continue`）+ 闸门 ㊲。要做动态的得在仿真里把
 > `_stage_text()/` 事件页判据都打桩，成本较高，留作后续。
+- 2026-12-16 G4-1：那条 ①.7 事件页 gate 已**删除**（事件页改由 `_flow_step_once_raw` 的 `event_panel` 分支处理；无阶段行也分发单步）。
+  裸 return 的口径（AST ㊲ / `test_loop_bare_return.py`）保留。

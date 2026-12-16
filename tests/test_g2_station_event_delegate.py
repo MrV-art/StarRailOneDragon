@@ -61,7 +61,7 @@ def test_station_select_has_redraw_loop():
 
 def test_check_title_delegates_station_and_event():
     src = DIVU.read_text(encoding="utf-8")
-    i = src.index("def check_title(self):")
+    i = src.index("def check_title(self, only_legacy")
     j = src.index("\n    def ", i + 10)
     body = src[i:j]
     assert "_R_next._handle_station_select()" in body, "选择下一站 → 新实现"

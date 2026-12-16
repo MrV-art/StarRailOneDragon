@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """闸门 ㊲ + 事件页 gate 回归（2026-12-15 失效分析：_our_loop 的裸 return）。
+（注：那条 ①.7 gate 已在 G4-1 删除，交给 flow 的 event_panel 分支；裸 return 口径由下面的 AST 断言守。）
 
 事故：`runner._our_loop` 的「①.7 事件页」分支结尾是裸 `return`
 （来自 `d3856717` 把 3 处 `continue` 批量改成 `return`）⇒ 返回 None
@@ -15,16 +16,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "src" / "sr_od" / "app" / "div_uni" / "m7a_port" / "runner.py"
 GATE = ROOT / "tools" / "dbg" / "loop_bare_return_gate.py"
-
-
-def test_event_gate_uses_continue_not_return():
-    """事件页分支必须 `continue`（留在主循环里），不能 `return`。"""
-    lines = RUNNER.read_text(encoding="utf-8").splitlines()
-    i = next(k for k, l in enumerate(lines) if l.strip() == "_handle_event_ui()")
-    tail = "\n".join(lines[i:i + 4])
-    assert "continue" in tail, "事件页分支应该 continue（留在主循环）"
-    assert not any(l.strip() == "return" for l in lines[i + 1:i + 4]), \
-        "事件页分支不许有裸 return（会让 _our_loop 返回 None → 连续跑提前结束）"
 
 
 def test_no_bare_return_in_bool_function_loop():

@@ -9453,7 +9453,7 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
         try:
             if _dismiss_panel_verified(self, "main_loop"):
                 panel_name = "点击空白处关闭"
-            elif self.check_title():
+            elif self.check_title(only_legacy=True):
                 panel_name = "标题界面"
             elif self.check_auto_battle():
                 panel_name = "自动战斗"
@@ -9486,16 +9486,9 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
         #   它在 `flow_step_once` 之前抢跑，用的还是盲点版 `_pick_station` ⇒ 2/13 进冒险。
         #   现在唯一入口是 `_flow_step_once_raw` 里的 `_handle_station_select()`（读卡名+优先级）。
 
-        # ---- ①.7 事件分页界面（阶段行会消失）----
-        try:
-            if not _stage_text() and _is_event_page():
-                log.hr("检测到「模拟宇宙 · 事件」页 ⇒ 翻页处理", 2)
-                _decide("gate", which="event_page")
-                _handle_event_ui()
-                time.sleep(1.0)
-                continue      # ★ 2026-12-15：原来这里是裸 return（d3856717 批量把 continue 改成 return）→ _our_loop 返回 None → 连续跑提前结束
-        except Exception as exc:             # noqa: BLE001
-            log.warning("事件页处理异常：%s: %s", type(exc).__name__, exc)
+        # ---- ①.7 事件页 gate 已删（G4-1，2026-12-16 作者裁定 A）----
+        #   原来这里 `if not _stage_text() and _is_event_page(): _handle_event_ui(); continue`
+        #   抢在 flow 前面；现在阶段行缺失也交给 ⑤ 的 `flow_step_once()`（event_panel 分支）。
 
         # ---- ② 观测 ----
         text = _stage_text()
@@ -9582,6 +9575,16 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
             quiet += 1
             if quiet % 20 == 0:
                 log.info("看不到阶段行（界面=%r，静默 %d 轮），继续等待", screen.current_screen(), quiet)
+            # ★ G4-1（2026-12-16，作者裁定 A）：**阶段行缺失也要分发单步**。
+            #   以前这里直接 continue ⇒ 无阶段行的界面（选择页/站点/面具/事件/面板）
+            #   永远到不了 `_flow_step_once_raw` 的 kind 分支，被 ① 面板链抢先处理
+            #   ⇒ 单步与连续跑不是同一套（G2 的委托在连续跑里白做）。
+            #   flow 自己会 fail-closed（unknown ⇒ 不动作）；异常照旧记日志、sleep 2 秒再继续。
+            try:
+                _out_none = flow_step_once()
+                log.info("连续跑·单步（无阶段行）：%s", _out_none)
+            except Exception as exc:             # noqa: BLE001
+                log.warning("单步决策异常（无阶段行）：%s: %s", type(exc).__name__, exc)
             time.sleep(2.0)
             continue
 
