@@ -912,6 +912,7 @@ def _obs_end() -> None:
 
 def _obs_invalidate() -> None:
     """发过输入 ⇒ 画面变了：丢掉帧与 OCR 缓存，下一次 `_frame_grab()` 重新抓。"""
+    _STAGE_FRAME_CACHE[0] = None; _STAGE_FRAME_CACHE[1] = ""   # 2026-12-16：阶段行帧缓存也作废
     if _OBS["active"]:
         _OBS["bgr"] = None
         _OBS["rows"] = None
@@ -4120,11 +4121,9 @@ def _door_lock_state(bgr=None, box=None):
         _by_eyes = None
     if _by_eyes is not None:
         return "open", _by_eyes
-    if box is None:
-        try:
-            box = _find_door_by_eyes(bgr=bgr)
-        except Exception:                    # noqa: BLE001
-            box = None
+    # ★ 2026-12-16（作者：做 A）：**删掉对 _find_door_by_eyes 的第二次调用**。
+    #   上面 `_by_eyes` 已经是 None（非 None 早已 return open）—— 同一帧、同一函数、同一个结果，
+    #   原来这一调在**无门帧**要白花 5.7s（实测 `_door_lock_state` 11~12s vs 有门 1.5s）。
     if box is None:
         # 闭眼门过不了眼睛判据 ⇒ 用粉色本体定位（只为判断"门在哪/锁没锁"）
         try:
@@ -5508,8 +5507,15 @@ def _in_battle_now() -> bool:
     为什么不看阶段行：战斗中阶段行会被隐藏，『空阶段行』也可能是加载/过场，
     而战斗 HUD 词只在战斗中才出现。
     """
+    # ★ 2026-12-16（作者：做 B）：只对战斗 HUD 所在的那块（右下 0.55~1.0 × 0.75~1.0）做 crop OCR。
+    #   原来用全屏 OCR（实测 3.4~5.8s/次，`_flow_step_once_raw` 每步都调）；这块实测 ~1.3s，
+    #   且能读到「我方行动中」(0.93,0.92)。`_ocr_frame_norm` 被替换（单测/仿真注入 rows）时照旧全屏。
     try:
-        rows = _ocr_frame_norm()
+        if _ocr_frame_norm is _OCR_FRAME_NORM_ORIG:
+            _bgr_ib = _frame_grab()
+            rows = _ocr_crop_rows(_bgr_ib, BATTLE_HUD_CROP) if _bgr_ib is not None else []
+        else:
+            rows = _ocr_frame_norm()
     except Exception:                                  # noqa: BLE001
         return False
     # 2026-12-01（作者裁定）：**只认「战技点」，且只认屏幕下方那条战斗 HUD**。
@@ -5555,6 +5561,9 @@ BATTLE_HUD_ANCHOR = (0.85, 0.85, 1.0, 1.0)
 
 #: 「战技点」允许的右下区域（技能栏附近，比锚点稍宽）。
 BATTLE_HUD_SKILL = (0.55, 0.75, 1.0, 1.0)
+
+#: ★ 2026-12-16：`_in_battle_now` 的 crop OCR 区域 = ANCHOR ∪ SKILL（xyxy (0.55,0.75)-(1.0,1.0)）。
+BATTLE_HUD_CROP = (0.55, 0.75, 0.45, 0.25)
 
 #: 这些界面在场时**一律不算战斗中**（选卡/暂停/弹窗/选站点）—— 用既有 detect_state 定。
 BATTLE_VETO_UI = ("choice", "pause", "popup_close", "station")
@@ -8614,6 +8623,10 @@ def _ocr_frame_norm(bgr=None):
     return out
 
 
+#: `_stage_text_from_frame` 的按帧身份缓存（[frame, text]；P1 同款：`_obs_invalidate` 时清）
+_STAGE_FRAME_CACHE: list = [None, ""]
+
+
 def _stage_text_from_frame(bgr) -> str:
     """从**指定帧**读左上阶段行（裁剪 `screen.IN_RUN_LINE_CROP` 后 2× 放大再 OCR）。
 
@@ -8625,6 +8638,11 @@ def _stage_text_from_frame(bgr) -> str:
     """
     if bgr is None:
         return ""
+    # ★ 2026-12-16（作者：做 C）：**按帧对象身份缓存**（P1 同款）—— 同一帧上
+    #   `_screen_kind_roi` / `_rec_kind` / `_stage_text` 都会读它，之前每次都重做 0.2~0.3s 的 crop OCR。
+    _fc = _STAGE_FRAME_CACHE
+    if _fc[0] is bgr:
+        return _fc[1]
     try:
         import cv2
 
@@ -8641,7 +8659,9 @@ def _stage_text_from_frame(bgr) -> str:
     except Exception as exc:                        # noqa: BLE001
         log.debug("_stage_text_from_frame 失败 %s: %s", type(exc).__name__, exc)
         return ""
-    return " ".join((txt or "").strip() for _box, (txt, _sc) in res).strip()
+    _out = " ".join((txt or "").strip() for _box, (txt, _sc) in res).strip()
+    _fc[0] = bgr; _fc[1] = _out
+    return _out
 
 
 def _frame_region_has(crop, keywords, rows=None) -> bool:

@@ -63,3 +63,19 @@
    在 `_screen_kind` 上省的 0.45s 只是小头。
 2. 把模板/颜色/几何判据（不调 OCR）当「前级筛选」：便宜到 ms 级，命中率高再上 OCR。
 3. `_rec_kind` 的固定 0.45~0.8s：确认录制开关默认值（录 jpg 的话可考虑只在调试时开）。
+
+---
+
+## 实测 3（2026-12-16 17:35，作者「做」）：A/B/C 三处少算（判据不变）
+
+| 改动 | 改前 | 改后 | 备注 |
+|---|---|---|---|
+| A `_door_lock_state` 删掉第二次 `_find_door_by_eyes` | 无门帧 **11.0~12.3s** | **6.28~6.55s** | 同帧同函数结果已知（`_by_eyes is None`）；有门帧不变（1.44~1.50s）|
+| B `_in_battle_now` 全屏 OCR → HUD crop（0.55~1.0 × 0.75~1.0）| **3.38~5.83s** | **0.66s**（战斗帧）/ 0.59s（走路帧）| 仍能读到「我方行动中」(0.93,0.92)；`_ocr_frame_norm` 被替换时照旧全屏 |
+| C `_stage_text_from_frame` 按帧身份缓存 | 0.22~0.48s/次 | 同帧第 2 次 **0.00s** | P1 同款；`_obs_invalidate()` 时作废 |
+
+测试 `tests/test_perf_abc.py` 6 条（A 静态守卫 / B crop+HUD 并集+fallback 行为 / C 身份缓存+invalidate 清缓存）；
+相关 40 passed（perf_abc / roi_cascade / battle_hud_anchor / battle_predicate_frames / passed_by_interaction / ui_flow_no_effect / obs_snapshot）。
+
+**没动**：`_find_door_by_eyes` 内部（D，模板/锚点搜索 5.7s，风险高）；`_see_enemy` 本来就 0.62~0.68s。
+残余大头：无门帧的 `_find_door_by_eyes`（5.7s）仍在 `_door_lock_state` 里，下一步若要再压得动它（D）。
