@@ -1515,6 +1515,11 @@ def _rel_move(dx_px: int, dy_px: int = 0, steps: int = 30) -> None:
     import ctypes
     from ctypes import wintypes
 
+    # ★ 2026-12-17（run28 2/13 商店「门居中两轮 err 一模一样」的根因）：
+    #   **相对鼠标移动 = 转视角 = 输入动作**，必须像其他入口那样作废 P1 快照（_obs_invalidate）。
+    #   原来这里直接 SendInput、不通知 ⇒ `_rotate_feature_to_center` 的下一轮 `_frame_grab()`
+    #   仍返回同一帧 ⇒ 门框/err 不变 ⇒ 判「转向无效」⇒ 居中超时 ⇒ 走重置。
+    _obs_invalidate()
     try:                                     # L9：发输入前必须确认前台
         _ensure_foreground()
     except Exception:                        # noqa: BLE001
@@ -1556,6 +1561,11 @@ def _rel_drag(dx_px: int, dy_px: int = 0, steps: int = 30) -> None:
       "顶着墙/花坛、走不到出口"的**根本原因**。
       换成相对位移后立刻见效（dx=+400 ⇒ 事件框 cx 443 → 241）。
     """
+    # ★ 2026-12-17（run28 2/13 商店「门居中两轮 err 一模一样」的根因）：
+    #   **相对鼠标移动 = 转视角 = 输入动作**，必须像其他入口那样作废 P1 快照（_obs_invalidate）。
+    #   原来这里直接 SendInput、不通知 ⇒ `_rotate_feature_to_center` 的下一轮 `_frame_grab()`
+    #   仍返回同一帧 ⇒ 门框/err 不变 ⇒ 判「转向无效」⇒ 居中超时 ⇒ 走重置。
+    _obs_invalidate()
     try:                                 # L9：发输入前必须确认前台
         _ensure_foreground()
     except Exception:                    # noqa: BLE001
@@ -9364,6 +9374,7 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
     _inrun_esc_at = 0.0         # ★ 2026-12-17：上一次按 ESC 的时刻（2s 内 kind 没变 ⇒ 解锁重发）
     _leave_clicks = 0           # ★ 2026-12-17（run20 16:17）：点过几次「暂离」
     _leave_retry = 0            # ★ 2026-12-17：因「暂离」没生效而重开暂停面板重点的次数（≤2）
+    _last_leave_shot = None     # ★ 2026-12-17：点「暂离」那一瞬间的帧（没生效时落盘取证）
     _menu_esc_done = 0          # 修 1：phone_menu 只按有限次
     _menu_esc_pending = False   # 上一次 ESC 还没看到界面变化 ⇒ 不许再按
 
@@ -9434,6 +9445,19 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
                 _leave_retry += 1
                 log.warning("重置：点过「暂离」（%d 次）仍停在 in_run ⇒ 重开暂停面板再点（第 %d 次）",
                             _leave_clicks, _leave_retry)
+                try:
+                    import cv2 as _cv2
+                    import pathlib as _pl
+                    _shot_dir = _pl.Path(__file__).resolve().parents[5] / "debug" / "shots"
+                    _shot_dir.mkdir(parents=True, exist_ok=True)
+                    _shot_p = _shot_dir / ("leave_noeffect_%s.jpg" % _t.strftime("%Y%m%d-%H%M%S"))
+                    if _last_leave_shot is not None:
+                        _cv2.imwrite(str(_shot_p), _last_leave_shot)
+                        log.warning("重置：暂离点了没生效 ⇒ 存帧 %s（点走的是它）", _shot_p)
+                    else:
+                        log.warning("重置：暂离点了没生效，但没抓到点击时的帧")
+                except Exception as _e_shot:        # noqa: BLE001
+                    log.debug("暂离没生效存帧失败：%s", _e_shot)
                 _send_key_raw("esc", up=False); time.sleep(0.05); _send_key_raw("esc", up=True)
                 acts["esc"] += 1
                 _inrun_esc_done = 0
@@ -9462,6 +9486,7 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
                 else:
                     acts["leave"] += 1
                     _leave_clicks += 1
+                    _last_leave_shot = _frame_grab()   # 取证：点「暂离」当时的画面
                 last_action = _t.monotonic()
                 expect_until = last_action + ESC_IN_TRANSITION_GRACE
 

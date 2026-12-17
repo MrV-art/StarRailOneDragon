@@ -165,3 +165,22 @@ def test_no_direct_pyautogui_actions_outside_frame_ops():
                         continue
                     bad.append("%s:%d %s" % (rel, node.lineno, node.func.attr))
     assert not bad, "直接调 pyautogui 的输入动作（必须走统一入口 + 挂钩子）：\n" + "\n".join(bad)
+
+
+def test_rel_move_invalidates_obs_snapshot():
+    """★ 2026-12-17（run28 2/13 商店走偏根因）：相对鼠标移动＝转视角＝输入动作，必须作废 P1 快照。
+
+    事故：`_rotate_feature_to_center` 里 `_mouse_move_rel(counts)` → `_rel_move` 直接 SendInput、
+    没调 `_obs_invalidate()` ⇒ 下一轮 `getter()`（`_frame_door_box` → `_frame_grab`）拿到**同一帧**
+    ⇒ 门框/err 不变（run28 22:20:15 与 22:20:17 两轮 err=-112 框完全一致）⇒ 判「转向无效」⇒ 居中超时
+    ⇒ 走重置（暂离点击又点空，左键在世界上=普攻带位移）⇒ 人飘到人行道、门被树挡。
+    `_turn_camera` / `_mouse_move_rel` 都走 `_rel_move`，所以只改这一处漏斗。
+    """
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parents[1] / "src" / "sr_od" / "app" / "div_uni" / "m7a_port" / "runner.py").read_text(encoding="utf-8")
+    for fn in ("_rel_move", "_rel_drag"):
+        i = src.index("def %s(" % fn)
+        j = src.index(chr(10) + "def ", i + 5)
+        body = src[i:j]
+        assert "_obs_invalidate()" in body, "%s 必须调 _obs_invalidate（P1：转视角是输入动作）" % fn
