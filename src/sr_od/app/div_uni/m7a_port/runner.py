@@ -9173,6 +9173,16 @@ def _screen_kind(bgr=None) -> str:
         _rec_kind("login", bgr, _rows)
         return "login"
 
+    # ★ 2026-12-17（run25 19:51 实机，作者：确认是状态机问题就改状态机）：**判据归属**——
+    #   模式选择页（标题「模式选择」+ 常规演算/周期演算）**也有「继续进度 / 结束并结算」**，
+    #   旧顺序 du_home 的判据（_has_resume）在前 ⇒ 被抢走（真机帧 0435_195114 / now_1857 验证），
+    #   `ui_flow.classify` 与 docs/状态机.md 都写的是「模式选择」优先（判据比大厅具体）⇒ 对齐状态表。
+    #   `du_mode_select` = 差分宇宙「模式选择」页（常规演算 / 周期演算 / 继续进度）
+    if ("模式选择" in _JOIN) or ("常规演算" in _JOIN and "周期演算" in _JOIN):
+        _rec_kind("du_mode_select", bgr, _rows)
+        return "du_mode_select"
+
+
     # ★ 2026-11-30：差分宇宙主界面/模式选择页 —— 关键词改成**精确等于按钮文字**，
     #   不用子串（否则任何正文里带「继续进度」都会误判）。
     # ★ 2026-12-01：**收紧**。「开始游戏」在登录页也有 ⇒ 单独出现不算 du_home；
@@ -9196,11 +9206,6 @@ def _screen_kind(bgr=None) -> str:
     if "星际和平指南" in _JOIN:
         _rec_kind("guide", bgr, _rows)
         return "guide"
-    # `du_mode_select` = 差分宇宙「模式选择」页（常规演算 / 周期演算 / 继续进度）
-    if ("模式选择" in _JOIN) or ("常规演算" in _JOIN and "周期演算" in _JOIN):
-        _rec_kind("du_mode_select", bgr, _rows)
-        return "du_mode_select"
-
     # ★ 2026-11-30：**积分奖励面板**（周期演算的奖励一览，右上角有 X）。实测它曾被判成
     #   world_entrance（背后世界的 F 提示被读到）⇒ 重置流程卡在它上面。
     if ("积分奖励" in _JOIN and "规则说明" in _JOIN):
@@ -9565,12 +9570,25 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
                     log.warning("重置：du_confirm 里没点到「确认」")
                 last_action = _t.monotonic()
 
+        elif kind == "du_mode_select":
+            # ★ 2026-12-17（判据归属修正后它成了独立状态）：状态表出边 = 点「继续进度」（→ du_confirm）
+            #   原来模式选择页被误判 du_home ⇒ 靠 du_home 分支的「继续进度」顺带处理。
+            if _act_allowed():
+                if _click_reset_button("继续进度", RESET_CROP_RESUME):
+                    acts["resume"] += 1
+                    expect_until = _t.monotonic() + ESC_IN_TRANSITION_GRACE
+                else:
+                    log.warning("重置：du_mode_select 里没点到「继续进度」")
+                last_action = _t.monotonic()
+
         elif kind == "du_home":
             # ★★ 2026-11-30 离线仿真抓到的 bug：点进模式选择页后界面仍判 du_home，
             #   于是「开始游戏」被**反复点击 24168 次**（仿真里 8 秒内）。
             #   修法同 ESC：点过一次后必须等界面变化才允许再点，且每种按钮最多 2 次。
             if _act_allowed():
-                if _du_ready("继续进度") and _click_reset_button("继续进度", RESET_CROP_RESUME):
+                # ★ 2026-12-17：大厅(du_home)的「继续进度」实测在右下 (0.88,0.90) ∈ RESET_CROP_START
+                #   （du_home_cycle_lobby.png）；原来用了 RESET_CROP_RESUME（模式选择页的左侧）⇒ 点不到。
+                if _du_ready("继续进度") and _click_reset_button("继续进度", RESET_CROP_START):
                     acts["resume"] += 1
                     _du_last["继续进度"] = _t.monotonic()
                     expect_until = _t.monotonic() + ESC_IN_TRANSITION_GRACE
@@ -10319,6 +10337,24 @@ def _flow_step_once_raw(dry: bool = False) -> str:
         except Exception as exc:                     # noqa: BLE001
             log.debug("大厅积分/领奖处理失败：%s", exc)
 
+    # ★ 2026-12-17（run25 19:51 实机，作者：确认是状态机问题就改状态机）：
+    #   `docs/状态机.md` 的状态表里 du_home / du_mode_select **早就写明了出边**：
+    #     du_home →「继续进度」→ du_confirm ／「开始游戏」→ du_mode_select
+    #     du_mode_select →「继续进度」→ du_confirm
+    #   （`ui_flow.EXIT` / `ui_flow.classify` / `tests/sim/fake_game.py` 也都有）
+    #   但主循环这个 dispatcher 之前**只实现了领奖**：du_home 其余情况掉到「单步暂不处理」，
+    #   du_mode_select 根本没有分支 ⇒ 重置/入口落在这两页时主循环原地空转（10 分钟）。
+    #   补的是**状态表的出边**（动作复用 `_click_reset_button`，crop 用实测坐标）。
+    if kind == "du_mode_select":
+        if _click_reset_button("继续进度", RESET_CROP_RESUME):
+            return "模式选择（du_mode_select）⇒ 点「继续进度」（状态表：→ du_confirm）"
+        return "模式选择（du_mode_select）⇒ 没点到「继续进度」（状态表：等待）"
+    if kind == "du_home":
+        if _click_reset_button("继续进度", RESET_CROP_START):
+            return "大厅（du_home）⇒ 点「继续进度」（状态表：→ du_confirm）"
+        if _click_reset_button("开始游戏", RESET_CROP_START):
+            return "大厅（du_home）⇒ 点「开始游戏」（状态表：→ du_mode_select）"
+        return "大厅（du_home）⇒ 没点到「继续进度 / 开始游戏」（状态表：等待）"
     # ★ 2026-12-14：「敌方信息」面板 ⇒ 直接关掉（复用 `_close_enemy_info`）。
     #   它是按 Z / 点怪弹出的详情页，不是战斗；阶段行被它遮住时不许当"进战"。
     if kind == "enemy_info":
