@@ -25,7 +25,9 @@
 from __future__ import annotations
 
 #: 右侧选项面板 ROI（x, y, w, h）——与 `_event_options_right()` 的 rx≥0.62 / 0.28≤ry≤0.86 对齐
-OPTION_PANEL_ROI = (0.60, 0.28, 0.37, 0.40)
+# ★ 2026-12-17（「一抹色彩」事件）：这个事件的「确定」药丸在**选中行内右下**、实测 y=0.707
+#   （旧 ROI 到 0.68 就停 ⇒ 找不到）；ROI 的 y 放到底，容差也放宽一点。
+OPTION_PANEL_ROI = (0.60, 0.28, 0.37, 0.50)
 
 #: 白色药丸（「确定」按钮）的形状阈值 —— 实测 196x48、填充 0.92
 PILL_W_RANGE = (120, 400)
@@ -34,7 +36,7 @@ PILL_MIN_FILL = 0.80
 PILL_MIN_VALUE = 200
 
 #: 选项的 y 归属容差（选项簇上下扩展，避免落在两簇缝里）
-OPTION_Y_TOL = 0.09
+OPTION_Y_TOL = 0.13
 
 
 def _roi(frame, roi):

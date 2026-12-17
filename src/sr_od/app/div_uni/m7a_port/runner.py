@@ -6933,7 +6933,10 @@ def _event_options_right() -> list:
             continue
         if not (0.28 <= ry <= 0.86):
             continue
-        if "❇" in t:
+        # ★ 2026-12-17（事件「一抹色彩」）：这个事件的三行选项（淡金色。/血红色。/深灰色。）**只有一行带 ❇**
+        #   ⇒ 只认出 1 个选项（日志「1 个选项」）；而 ❇ 只是「解锁/推荐」标记不是选项标志。
+        #   选项标题 = 短（≤8 字）且以「。」结尾；说明行（获得/失去/放弃…）走 fallback。
+        if "❇" in t or (t.endswith("。") and len(t) <= 8):
             # ★ 实测：选项的**第一行**带 ❇，紧接着的说明行不带。
             #   以前把说明行也当选项 ⇒ 随机可能"选中"一段说明文字（点上去等于选上一项）。
             marked.append((rx, ry, t))
@@ -7002,6 +7005,10 @@ def _event_option_pick(max_tries: int = EV_OPTION_TRIES) -> tuple:
                  attempt, max_tries, idx + 1, txt[:18])
         _send_click_norm(rx, ry)
         time.sleep(0.6)
+        # ★ 2026-12-17（实机 09:02「一抹色彩」死循环）：点选项**之后**取一次面板指纹，
+        #   等下点完「确定」再比 —— 必须**页面真的变了**（或阶段行恢复）才算确认。
+        #   该事件页「确定」在选中行里本来就有（默认选中「深灰色」）⇒ 只看「确定」在不在 = 假成功。
+        _sig_v0 = _panel_sig()
         # ★ 2026-12-14（作者待办「事件选项选中态模板」）：**先看选中态**，再退回文字判据。
         #   选中态判据（`event_select.selected_index`）：右侧面板里出现**白色药丸「确定」**
         #   （实测 196x48、填充 0.92），且它落在被点那一项的 y 区间内。
@@ -7024,7 +7031,18 @@ def _event_option_pick(max_tries: int = EV_OPTION_TRIES) -> tuple:
                 return False, "「确定」可见但定位失败"
             _send_click_norm(pos[0] / REF_W, pos[1] / REF_H)
             time.sleep(0.8)
-            return True, f"选了第 {idx + 1} 项（{txt[:14]}）"
+            try:
+                _sig_v1 = _panel_sig()
+                _moved = (bool(_sig_v0) and bool(_sig_v1)
+                          and _sig_diff(_sig_v0, _sig_v1) > 2.0) or bool(_stage_text())
+            except Exception as _e_mv:          # noqa: BLE001
+                log.debug("事件选项：确认后校验异常（按未变处理）：%s", _e_mv)
+                _moved = False
+            if _moved:
+                return True, f"选了第 {idx + 1} 项（{txt[:14]}）"
+            log.warning("事件选项：点了第 %d 项并点了「确定」但**页面没变**（面板无差异/阶段行未恢复）⇒ 换一项重试",
+                        idx + 1)
+            continue
         log.info("事件选项：第 %d 次未露出「确定」⇒ 换一项", attempt)
     return False, BLOCKED_EVENT_OPTION_UNCONFIRMABLE
 
