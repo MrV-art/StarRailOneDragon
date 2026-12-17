@@ -30,8 +30,9 @@ from __future__ import annotations
 OPTION_PANEL_ROI = (0.60, 0.28, 0.37, 0.50)
 
 #: 白色药丸（「确定」按钮）的形状阈值 —— 实测 196x48、填充 0.92
-PILL_W_RANGE = (120, 400)
-PILL_H_RANGE = (25, 90)
+# ★ 2026-12-17 实机（冥界航行）：药丸 392x95（旧 fixture 196x48）⇒ 旧高上限 90 把大版拒了
+PILL_W_RANGE = (120, 460)
+PILL_H_RANGE = (25, 120)
 PILL_MIN_FILL = 0.80
 PILL_MIN_VALUE = 200
 

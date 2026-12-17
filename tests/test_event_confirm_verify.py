@@ -42,52 +42,48 @@ def test_event_options_accept_title_rows_without_marker(monkeypatch):
     assert [t for (_x, _y, t) in opts] == ["淡金色。", "血红色。", "深灰色。"]
 
 
-def _patch_pick(monkeypatch, R, sig_seq):
-    """把 _event_option_pick 的外部依赖全部打桩。"""
+def _patch_pick(monkeypatch, R, kind_seq):
+    """把 _event_option_pick 的外部依赖全部打桩（新契约：成功后 `_screen_kind() != event_panel`）。"""
     calls = {"click": [], "sleep": 0}
     monkeypatch.setattr(R, "_event_options_right", lambda *a, **k: [(0.737, 0.456, "❇血红色。")])
     monkeypatch.setattr(R, "_send_click_norm", lambda x, y: calls["click"].append((round(x, 3), round(y, 3))) or True)
     monkeypatch.setattr(R, "_reveal_event_confirm", lambda *a, **k: True)
     monkeypatch.setattr(R, "_find_confirm_point_ref", lambda *a, **k: (1701, 763))
     monkeypatch.setattr(R, "_stage_text", lambda *a, **k: "")
+    monkeypatch.setattr(R, "_stage_key", lambda *a, **k: None)
     monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: np.zeros((1080, 1920, 3), dtype=np.uint8))
-    it = iter(sig_seq)
-    last = [sig_seq[0]]
+    it = iter(kind_seq)
+    last = [kind_seq[0]]
 
-    def _sig(*a, **k):
+    def _kind(*a, **k):
         try:
             last[0] = next(it)
         except StopIteration:
             pass
         return last[0]
 
-    monkeypatch.setattr(R, "_panel_sig", _sig)
+    monkeypatch.setattr(R, "_screen_kind", _kind)
     monkeypatch.setattr(R.time, "sleep", lambda *_a, **_k: calls.__setitem__("sleep", calls["sleep"] + 1))
     return calls
 
-
 def test_pick_requires_page_change(monkeypatch):
-    """面板没变（点选项 + 点确定后都没变、阶段行也没恢复）⇒ 不许报成功。"""
+    """点完确定后界面仍是 event_panel、阶段行也没回来 ⇒ 不许报成功。"""
     R = _R()
-    same = list(range(16))
-    calls = _patch_pick(monkeypatch, R, [same] * 4)
+    calls = _patch_pick(monkeypatch, R, ["event_panel"] * 8)
     ok, why = R._event_option_pick(max_tries=2)
     assert ok is False
     assert why == R.BLOCKED_EVENT_OPTION_UNCONFIRMABLE
     # 2 次尝试 × (点选项 + 点确定)
     assert len(calls["click"]) == 4
 
-
 def test_pick_succeeds_when_panel_changes(monkeypatch):
+    """点完确定后界面变成 reward_popup（离开事件页）⇒ 成功。"""
     R = _R()
-    a = list(range(16))
-    b = [x + 20 for x in a]
-    calls = _patch_pick(monkeypatch, R, [a, b])
+    calls = _patch_pick(monkeypatch, R, ["reward_popup"])
     ok, why = R._event_option_pick(max_tries=3)
     assert ok is True
     assert "选了第 1 项" in why
     assert len(calls["click"]) == 2
-
 
 def test_event_select_roi_covers_selected_row_pill():
     """「确定」药丸在选中行内右下（实测 y=0.707）⇒ ROI 的下沿必须够到它。"""
@@ -98,12 +94,9 @@ def test_event_select_roi_covers_selected_row_pill():
 
 
 def test_stage_text_event_title_is_not_recovery(monkeypatch):
-    """★ 2026-12-17 实机 10:36「冥界航行」：事件页 `_stage_text()` 读到「差分宇宙 事件」（非空）
-    ⇒ 旧条件 `or bool(_stage_text())` 恒真 ⇒ 又假成功。阶段行必须 `_stage_key()` 解析得出才算恢复。
-    """
+    """'差分宇宙 事件' 不是阶段行恢复（`_stage_text()` 本身有空串校验；必须 `_stage_key()` 解析得出）。"""
     R = _R()
-    same = list(range(16))
-    _patch_pick(monkeypatch, R, [same] * 4)
+    _patch_pick(monkeypatch, R, ["event_panel"] * 8)
     monkeypatch.setattr(R, "_stage_text", lambda *a, **k: "差分宇宙 事件")
     monkeypatch.setattr(R, "_stage_key", lambda *a, **k: None)
     ok, why = R._event_option_pick(max_tries=2)

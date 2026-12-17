@@ -6919,36 +6919,37 @@ def _handle_choice_page() -> bool:
 def _event_options_right() -> list:
     """读右侧选项区，返回 [(中心x_norm, 中心y_norm, 文本)]（**只读**，不发输入）。
 
-    复用 `_ocr_frame_norm`（全屏 OCR）而不是旧脚本的 `ocr_items`：
-    旧脚本用的是 1920 物理坐标 + 自己的输入通道，这里是 4K 归一化坐标，两套不能混。
-    选项的判据沿用旧脚本实测过的两条：
-      · 只取屏幕右侧（rx ≥ 0.62，M7A 也是 cx > 2500/3840≈0.65）
-      · 文本里必须带 `❇`（差分宇宙选项标记）或 `获得/失去/放弃` 这类代价词
+    ★ 2026-12-17（实机 10:58 事件「冥界航行」）：选项 = **标题行 + 紧跟的描述行**。
+      · 标题：带 `❇`（旧判据），或 短句（≤12 字）且以「。」结尾、**下方 0.02~0.07 内另有行**（描述）
+      · 为什么加「紧跟描述」：描述换行残片也以「。」结尾（实测「厚。」2 字、在描述下 0.03）
+        ⇒ 旧「≤8 字 + 。」规则把它当选项 ⇒ 随机点到描述文字（10:58:34 第 2 项「厚。」@(0.714,0.510)）
+      · 旧布局（带 ❇ 标记）照旧；没有任何候选才回退「获得/失去/放弃」代价词。
     """
     try:
         rows = _ocr_frame_norm()
     except Exception:                                  # noqa: BLE001
         return []
-    marked = []
-    fallback = []
+    right = []
     for (txt, rx, ry) in rows:
         t = (txt or "").strip()
-        if rx < 0.62 or not t:
+        if rx < 0.62 or not t or not (0.24 <= ry <= 0.86):   # 下界 0.28→0.24：实测首选项标题 y=0.2759 被切
             continue
-        if not (0.28 <= ry <= 0.86):
-            continue
-        # ★ 2026-12-17（事件「一抹色彩」）：这个事件的三行选项（淡金色。/血红色。/深灰色。）**只有一行带 ❇**
-        #   ⇒ 只认出 1 个选项（日志「1 个选项」）；而 ❇ 只是「解锁/推荐」标记不是选项标志。
-        #   选项标题 = 短（≤8 字）且以「。」结尾；说明行（获得/失去/放弃…）走 fallback。
-        if "❇" in t or (t.endswith("。") and len(t) <= 8):
-            # ★ 实测：选项的**第一行**带 ❇，紧接着的说明行不带。
-            #   以前把说明行也当选项 ⇒ 随机可能"选中"一段说明文字（点上去等于选上一项）。
+        right.append((rx, ry, t))
+    marked = []
+    for (rx, ry, t) in right:
+        if "❇" in t:
             marked.append((rx, ry, t))
-        elif any(k in t for k in ("获得", "失去", "放弃")):
-            fallback.append((rx, ry, t))
-    out = marked or fallback
-    out.sort(key=lambda r: r[1])                       # 从上到下
-    return out
+            continue
+        if t.endswith("。") and len(t) <= 12:
+            if any(0.02 <= ry2 - ry <= 0.07 for (_rx2, ry2, _t2) in right):
+                marked.append((rx, ry, t))
+    if marked:
+        marked.sort(key=lambda r: r[1])
+        return marked
+    fallback = [(rx, ry, t) for (rx, ry, t) in right
+                if any(k in t for k in ("获得", "失去", "放弃"))]
+    fallback.sort(key=lambda r: r[1])
+    return fallback
 
 
 def _event_confirm_visible() -> bool:
@@ -7012,7 +7013,6 @@ def _event_option_pick(max_tries: int = EV_OPTION_TRIES) -> tuple:
         # ★ 2026-12-17（实机 09:02「一抹色彩」死循环）：点选项**之后**取一次面板指纹，
         #   等下点完「确定」再比 —— 必须**页面真的变了**（或阶段行恢复）才算确认。
         #   该事件页「确定」在选中行里本来就有（默认选中「深灰色」）⇒ 只看「确定」在不在 = 假成功。
-        _sig_v0 = _panel_sig()
         # ★ 2026-12-14（作者待办「事件选项选中态模板」）：**先看选中态**，再退回文字判据。
         #   选中态判据（`event_select.selected_index`）：右侧面板里出现**白色药丸「确定」**
         #   （实测 196x48、填充 0.92），且它落在被点那一项的 y 区间内。
@@ -7035,21 +7035,27 @@ def _event_option_pick(max_tries: int = EV_OPTION_TRIES) -> tuple:
                 return False, "「确定」可见但定位失败"
             _send_click_norm(pos[0] / REF_W, pos[1] / REF_H)
             time.sleep(0.8)
+            # ★ 2026-12-17（10:58 冥界航行）成功判据 = **真的离开事件页**（状态机为准）：
+            #   旧判据「面板像素差 > 2」会被选项选中金边/光效骗（点确定前后光效收敛本身就 > 2）；
+            #   现在的判据：阶段行解析回来（_stage_key 非 None，`_stage_text()` 本身有空串校验），
+            #   或界面不再是 event_panel（reward_popup / in_run / …）。
+            _moved = False
+            _k_after = ""
             try:
-                _sig_v1 = _panel_sig()
-                # ★ 2026-12-17（实机 10:36 冥界航行死循环）：原来 `or bool(_stage_text())` ——
-                #   事件页的 `_stage_text()` 读到的是 **"差分宇宙 事件"**（非空！）⇒ 条件恒真 ⇒
-                #   又变回假成功（点了确定页面没动也报「已确认」）。改成「阶段行要像真的阶段行」
-                #   （`_stage_key()` 解析得出 (n/m)…位面-… 才算）。
-                _moved = bool(_sig_v0) and bool(_sig_v1) and _sig_diff(_sig_v0, _sig_v1) > 2.0
-                if not _moved:
-                    try:
-                        _moved = _stage_key() is not None
-                    except Exception:            # noqa: BLE001
-                        _moved = False
+                for _try_i in range(3):
+                    if _stage_key() is not None:
+                        _moved = True
+                        break
+                    _k_after = _screen_kind()
+                    if _k_after != "event_panel":
+                        _moved = True
+                        break
+                    time.sleep(0.6)
             except Exception as _e_mv:          # noqa: BLE001
                 log.debug("事件选项：确认后校验异常（按未变处理）：%s", _e_mv)
                 _moved = False
+            log.info("事件选项：点「确定」后 界面=%r 阶段=%r ⇒ %s",
+                     _k_after, _stage_text(), "已离开事件页" if _moved else "仍在事件页")
             if _moved:
                 return True, f"选了第 {idx + 1} 项（{txt[:14]}）"
             log.warning("事件选项：点了第 %d 项并点了「确定」但**页面没变**（面板无差异/阶段行未恢复）⇒ 换一项重试",
