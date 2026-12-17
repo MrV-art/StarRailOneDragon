@@ -9324,6 +9324,31 @@ def _click_reset_button(text: str, crop, exact: bool = True,
         _rec.record("click", None, text=t, rx=round(rx, 3), ry=round(ry, 3))
     except Exception:                        # noqa: BLE001
         pass
+    # ★ 2026-12-18（作者 00:2x）：点「暂离」**之前**存一帧（画上点击点 + 该区域框）——
+    #   之前 `leave_noeffect_*.jpg` 是**点完**才拍的（画面已是 in_run），看不出那一下点落在哪。
+    if "暂离" in (text or ""):
+        try:
+            import cv2 as _cv2
+            import pathlib as _pl
+            import time as _tm
+
+            _fr = _frame_grab()
+            if _fr is not None:
+                _im = _fr.copy()
+                _h, _w = _im.shape[:2]
+                _px, _py = int(rx * _w), int(ry * _h)
+                _cv2.circle(_im, (_px, _py), 18, (0, 0, 255), 3)
+                _cv2.line(_im, (_px - 30, _py), (_px + 30, _py), (0, 0, 255), 2)
+                _cv2.line(_im, (_px, _py - 30), (_px, _py + 30), (0, 0, 255), 2)
+                _cv2.rectangle(_im, (int(x1 * _w), int(y1 * _h)), (int(x2 * _w), int(y2 * _h)), (0, 255, 0), 2)
+                _sd = _pl.Path(__file__).resolve().parents[5] / "debug" / "shots"
+                _sd.mkdir(parents=True, exist_ok=True)
+                _sp = _sd / ("leave_target_%s.jpg" % _tm.strftime("%Y%m%d-%H%M%S"))
+                _cv2.imwrite(str(_sp), _im)
+                log.info("重置：暂离点击前存帧 %s（点=(%.3f, %.3f) 框=%r）", _sp, rx, ry, crop)
+        except Exception as _e_lt:          # noqa: BLE001
+            log.debug("暂离点击前存帧失败：%s", _e_lt)
+
     _send_click_norm(rx, ry)
     return True
 

@@ -79,3 +79,12 @@ def test_leave_retry_when_still_in_run(monkeypatch):
     ok, detail = R._reset_position_closed(timeout=25.0)
     assert ok is True, detail
     assert st["leave_clicks"] == 2, "第 1 次暂离没生效 ⇒ 必须重开暂停面板再点一次"
+
+def test_leave_click_captures_pre_click_frame():
+    """★ 2026-12-18：点「暂离」**之前**要存一帧（带点击点）——
+    旧的 leave_noeffect 是点完才拍的（画面已是 in_run），看不出那一下落在哪个像素。"""
+    src = (ROOT / "src" / "sr_od" / "app" / "div_uni" / "m7a_port" / "runner.py").read_text(encoding="utf-8")
+    i = src.index("def _click_reset_button(")
+    body = src[i:src.index("def _reset_position_closed(", i)]
+    assert "leave_target_" in body, "点「暂离」前没有存帧"
+    assert body.index("leave_target_") < body.index("_send_click_norm(rx, ry)"), "存帧必须在点击之前"
