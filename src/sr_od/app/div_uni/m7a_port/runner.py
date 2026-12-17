@@ -5651,6 +5651,10 @@ def _battle_now_from_texts(bottom_text: str) -> bool:
     return _BATTLE_JUDGE.resolve(bottom_text).value
 
 
+#: 看见过敌人之后，「小步贴近 + 左键平A」最多连续打这么多次（2026-12-17 作者：别逐轮重探）
+_ATTACK_TRIES = 8
+
+
 def _battle_step(max_walk: float = 3.0) -> str:
     """**一轮**开怪（`_battle_engage_by_z` 的单步版，作者 2026-12-01 裁定 B）。
 
@@ -5761,23 +5765,31 @@ def _battle_step(max_walk: float = 3.0) -> str:
     _revoke_no_target(_area_key_now)      # ★ 2026-12-15：看见敌人 ⇒ 之前记的「本区无敌人」作废
     if not _check_attack_enabled():
         return "确认有敌人，但 ATTACK_ENABLED=False ⇒ 跳过平A"
-    try:
-        _park_cursor_mid()
-    except Exception:                                  # noqa: BLE001
-        pass
-    time.sleep(0.1)
-    _left_click()
-    time.sleep(0.6)
-    k = _stage_key()
-    if _entered_battle(key0, k):
-        _log_battle_toggles("进战")
-        return f"开怪成功：阶段行变化（{key0!r} → {_stage_text()!r}）"
-    # 没进战 ⇒ 朝目标再走一小步，下一轮继续
-    auto.press_key_down("w")
-    time.sleep(0.4)
-    auto.press_key_up("w")
-    time.sleep(0.1)
-    return "确认有敌人 ⇒ 平A一次未进战 ⇒ 已前进 0.4s（下一轮继续）"
+    # ★ 2026-12-17（作者 19:5x 指示）：**既然看见怪物铭牌了，说明确实有怪，就别浪费时间反复检验了，
+    #   直接小步走 + 平A 反复多次**（作者：在怪物周围按攻击键会自动索敌方向）。
+    #   run24 4/13 首领区死循环的根源：旧实现每轮只平A 1 次再 W 0.4s 就 return ⇒ 下一轮又要
+    #   「先探再走」重新看见名牌才动 ⇒ 人走过去/boss 出视野 ⇒ 探针全空 ⇒ 「本轮不走位」
+    #   → 8 步卡住 → 强制重置 → 重置后人在门边、boss 在背后（帧 0418_184852.jpg）⇒ 还是探不到。
+    #   现在：看见过敌人 ⇒ 循环内不再重探，直接「小步(0.3s W) → 左键 → 等 0.8s 读阶段行」×_ATTACK_TRIES。
+    _tries = 0
+    for _tries in range(1, _ATTACK_TRIES + 1):
+        try:
+            _park_cursor_mid()
+        except Exception:                              # noqa: BLE001
+            pass
+        time.sleep(0.1)
+        _left_click()
+        time.sleep(0.8)
+        k = _stage_key()
+        if _entered_battle(key0, k):
+            _log_battle_toggles("进战")
+            return f"开怪成功：第 {_tries} 次「贴近+平A」（阶段行 {key0!r} → {_stage_text()!r}）"
+        auto.press_key_down("w")
+        time.sleep(0.3)
+        auto.press_key_up("w")
+        time.sleep(0.1)
+    _log_battle_toggles("平A未进战")
+    return f"确认有敌人 ⇒ 连续 {_tries} 次「小步+平A」仍未进战 ⇒ 交回主循环（下一轮再探）"
 
 
 def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
