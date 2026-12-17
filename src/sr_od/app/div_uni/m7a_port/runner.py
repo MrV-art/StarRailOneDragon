@@ -9359,6 +9359,7 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
         return (_t.monotonic() - _du_last.get(btn, 0.0)) > gap
     _inrun_esc_done = 0         # in_run 下 ESC 的防抖计数
     _inrun_esc_pending = False
+    _inrun_esc_at = 0.0         # ★ 2026-12-17：上一次按 ESC 的时刻（2s 内 kind 没变 ⇒ 解锁重发）
     _menu_esc_done = 0          # 修 1：phone_menu 只按有限次
     _menu_esc_pending = False   # 上一次 ESC 还没看到界面变化 ⇒ 不许再按
 
@@ -9410,14 +9411,25 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
                          _t.monotonic() - t0, acts["esc"], acts["leave"], acts["f"],
                          acts["start"], acts["resume"])
                 return True, "ok"
-            # ★ 修：in_run 下按 ESC 也要防抖 —— 按一次后必须等到 kind 变化才允许再按。
+            # ★ 2026-12-17（实机 14:09 重置卡死）：那次 ESC 被吞 —— 日志只有 esc=1，之后 95s 一直在 in_run
+            #   空转（`_inrun_esc_pending` 要等 kind 变才解锁，kind 不变就再也按不了）。
+            #   现在：按后 **2s 内 kind 没变 ⇒ 解锁重发**（最多 3 次）；3 次都没反应 ⇒ 提前失败，不再空转到超时。
+            if _inrun_esc_pending and (_t.monotonic() - _inrun_esc_at) >= 2.0:
+                log.warning("重置：按 ESC 后 %.1fs 界面仍=%s（第 %d 次没反应）⇒ 解锁重发",
+                            _t.monotonic() - _inrun_esc_at, kind, _inrun_esc_done)
+                _inrun_esc_pending = False
+                if _inrun_esc_done >= 3:
+                    log.warning("重置：in_run 下 ESC 按了 3 次都没反应 ⇒ 提前退出（不再空转）")
+                    _decide("reset_position", result="esc_no_effect")
+                    return False, "ESC_NO_EFFECT"
             if _inrun_esc_done < 3 and not _inrun_esc_pending and _act_allowed():
+                log.info("重置：按 ESC（第 %d/3 次，界面=%s）", _inrun_esc_done + 1, kind)
                 _send_key_raw("esc", up=False); time.sleep(0.05); _send_key_raw("esc", up=True)
                 acts["esc"] += 1
                 _inrun_esc_done += 1
                 _inrun_esc_pending = True
-                last_action = _t.monotonic()
-
+                _inrun_esc_at = _t.monotonic()
+                last_action = _inrun_esc_at
         elif kind == "pause":
             if _act_allowed():
                 if not _click_reset_button("暂离", RESET_CROP_PAUSE_WIDE):
