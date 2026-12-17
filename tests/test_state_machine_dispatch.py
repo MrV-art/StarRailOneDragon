@@ -34,10 +34,18 @@ def _R():
 
 
 def test_mode_select_page_is_not_du_home(monkeypatch):
-    """★ 判据归属：模式选择页也有「继续进度/结束并结算」⇒ 必须先判 du_mode_select。"""
+    """★ 判据归属：模式选择页也有「继续进度/结束并结算」⇒ 必须先判 du_mode_select。
+
+    ★ 2026-12-17（21:52 全套跑时假失败）：原来传 bgr=None ⇒ `_screen_kind` 会读**实时屏**
+    （`_ocr_line(暂停裁剪)` / `_f_prompt()` / `_frame_grab()`）⇒ 游戏恰好在 大世界入口 时判成
+    world_entrance。改成**传一帧假图**（只认帧、不问实时屏）⇒ 与游戏状态无关。
+    """
+    import numpy as np
+
     R = _R()
     monkeypatch.setattr(R, "_ocr_frame_norm", lambda *a, **k: list(MODE_SELECT_ROWS), raising=False)
-    assert R._screen_kind(bgr=None) == "du_mode_select"
+    frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+    assert R._screen_kind(bgr=frame) == "du_mode_select"
 
 
 def test_flow_dispatcher_has_exit_for_every_doc_state():

@@ -535,6 +535,19 @@ def _open_guide() -> bool:
     return _click_text("guide", timeout=8.0)
 
 
+def _continue_from_home(timeout: float = 8.0) -> bool:
+    """「继续进度」⇒ 点它并等回局内（状态机出边 du_home → 继续进度）。入口链共用这一份点击。
+
+    ★ 2026-12-17（run26 20:47 实机）：模式选择页点「周期演算」卡后到的是 **du_home**（乐园漫记页，
+      有「继续进度 / 结束并结算」）——按状态机出边走「继续进度」；两处（模式选择分支 / 快捷路径）
+      共用这里，不新增裸 OCR 点击（闸门 ㉖ 棘轮）。
+    """
+    _click_text("continue", timeout=timeout)
+    ok = screen.wait_for_screen_change("divergent_main", timeout=60)
+    log.info("继续进度：%r（界面=%r）", ok, screen.current_screen())
+    return ok or screen.is_in_run()
+
+
 def navigate_to_mode_select(timeout: float = 180.0, *, enter_run: bool = True) -> bool:
     """把界面导航到「差分宇宙 - 模式选择」（或其子页/局内）。
 
@@ -595,6 +608,13 @@ def navigate_to_mode_select(timeout: float = 180.0, *, enter_run: bool = True) -
             # 周期演算本周已完成 ⇒ 改走常规演算（拟合满级后是"进入星阶模式"）
             log.info("周期演算本周已完成 ⇒ 改走常规演算")
             _click_std(*MODE_CARD_STD["normal"], settle=2.5)
+        # ★ 2026-12-17（run26 20:47 实机）：在模式选择页点「周期演算」卡后，到的是 **du_home**
+        #   （乐园漫记页：有「继续进度 / 结束并结算」）——不是「启动「差分宇宙」」按钮。
+        #   按状态机出边 du_home → 继续进度 → in_run 走；原来只认 challenge ⇒ 20:48:09
+        #   「模式选择页没找到启动按钮」⇒ 入口白重试 4 分钟（20:48→20:54）。
+        if _seen("continue", timeout=2.0):
+            log.info("模式选择后到 du_home（继续进度）⇒ 按状态机出边点「继续进度」")
+            return _continue_from_home(8.0)
         if _seen("challenge", timeout=3.0):
             _click_text("challenge", timeout=8.0)
             ok = screen.wait_for_screen_change("divergent_main", timeout=60)
@@ -618,10 +638,7 @@ def navigate_to_mode_select(timeout: float = 180.0, *, enter_run: bool = True) -
             log.info("已在续档屏（enter_run=False ⇒ 不代点「继续进度」）")
             return True
         log.info("检测到「继续进度」⇒ 直接续档进局")
-        _click_text("continue", timeout=8.0)
-        ok = screen.wait_for_screen_change("divergent_main", timeout=60)
-        log.info("直接续档：%r（界面=%r）", ok, screen.current_screen())
-        if ok:
+        if _continue_from_home(8.0):
             return True
         log.info("直接续档未成功，退回完整入口")
 
