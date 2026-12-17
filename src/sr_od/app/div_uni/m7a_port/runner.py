@@ -9362,6 +9362,8 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
     _inrun_esc_done = 0         # in_run 下 ESC 的防抖计数
     _inrun_esc_pending = False
     _inrun_esc_at = 0.0         # ★ 2026-12-17：上一次按 ESC 的时刻（2s 内 kind 没变 ⇒ 解锁重发）
+    _leave_clicks = 0           # ★ 2026-12-17（run20 16:17）：点过几次「暂离」
+    _leave_retry = 0            # ★ 2026-12-17：因「暂离」没生效而重开暂停面板重点的次数（≤2）
     _menu_esc_done = 0          # 修 1：phone_menu 只按有限次
     _menu_esc_pending = False   # 上一次 ESC 还没看到界面变化 ⇒ 不许再按
 
@@ -9424,6 +9426,22 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
                     log.warning("重置：in_run 下 ESC 按了 3 次都没反应 ⇒ 提前退出（不再空转）")
                     _decide("reset_position", result="esc_no_effect")
                     return False, "ESC_NO_EFFECT"
+            # ★ 2026-12-17（run20 实机 16:17）：「暂离」点了却没离开 —— 面板被关掉、0.8s 后 `_screen_kind()`
+            #   又是 in_run（`leave=1` 但 `resume=0`）。以前这里继续按 ESC 计数 ⇒ 3 次『没反应』提前退出。
+            #   现在：重开暂停面板再点一次「暂离」（≤2 次）；ESC 计数清零重来。
+            if (_leave_clicks >= 1 and acts["resume"] == 0 and _leave_retry < 2
+                    and _t.monotonic() >= expect_until and _act_allowed()):
+                _leave_retry += 1
+                log.warning("重置：点过「暂离」（%d 次）仍停在 in_run ⇒ 重开暂停面板再点（第 %d 次）",
+                            _leave_clicks, _leave_retry)
+                _send_key_raw("esc", up=False); time.sleep(0.05); _send_key_raw("esc", up=True)
+                acts["esc"] += 1
+                _inrun_esc_done = 0
+                _inrun_esc_pending = False
+                last_action = _t.monotonic()
+                expect_until = last_action + ESC_IN_TRANSITION_GRACE
+                _t.sleep(RESET_POLL)
+                continue
             # ★ 2026-12-17（实机 14:24 run18）：点完「暂离」后 ~0.9s 读到的还是 in_run（过渡还没开始/刚开始），
             #   0.5s 后又按了 ESC ⇒ 打断过渡 ⇒ 一直 in_run ⇒ 误判 ESC 无响应（3 次）⇒ 提前退出。
             #   过渡保护期（expect_until，动作后 4s）内**不许再按 ESC**。
@@ -9443,6 +9461,7 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
                     acts["esc"] += 1
                 else:
                     acts["leave"] += 1
+                    _leave_clicks += 1
                 last_action = _t.monotonic()
                 expect_until = last_action + ESC_IN_TRANSITION_GRACE
 
@@ -10372,6 +10391,30 @@ def _flow_step_once_raw(dry: bool = False) -> str:
         # ★ 2026-12-01（作者裁定 C）：事件面板 ⇒ 复用既有 _handle_event_ui 收尾（翻页/选择/领奖）。
         _ok = _handle_event_ui(max_pages=12)
         return (f"界面=event_panel ⇒ 调 _handle_event_ui 收尾：结果={_ok}，"
+                f"现在界面={_screen_kind()}")
+    # ★ 2026-12-17（run20 实机 16:18）：主循环落在**局外**（重置中途退出后停在 world_entrance）
+    #   以前这里只回「单步暂不处理」⇒ 16:18→16:19 每 13s 一步、空转到时间上限。
+    #   现在复用既有入口链回局内：
+    #     · world_entrance/main/guide/phone_menu/supply_popup/item_desc ⇒ entry.navigate_to_mode_select
+    #       （run19 实测从 main 走到 in_run 78s；与 ensure_ready 同一条入口链）
+    #     · login/kicked（被顶下线/登录页）⇒ ensure_in_run 恢复链（ensure_ready 同款用法）
+    if kind in ("login", "kicked"):
+        log.info("界面=%s（局外：被顶下线/登录页）⇒ 走恢复链 ensure_in_run()", kind)
+        try:
+            _ok_rec, _det_rec = ensure_in_run(max_rounds=3, timeout=120.0)
+        except Exception as exc:            # noqa: BLE001
+            _ok_rec, _det_rec = False, f"异常 {type(exc).__name__}: {exc}"
+        return (f"界面={kind}（局外）⇒ 恢复链 ensure_in_run 结果={_ok_rec} detail={_det_rec}，"
+                f"现在界面={_screen_kind()}")
+    if kind in ("world_entrance", "main", "guide", "phone_menu", "supply_popup", "item_desc"):
+        from sr_od.app.div_uni.m7a_port import entry as _entry_mod
+        log.info("界面=%s（局外）⇒ 走入口链 navigate_to_mode_select 回局内", kind)
+        _ok_ent = False
+        try:
+            _ok_ent = bool(_entry_mod.navigate_to_mode_select(timeout=180.0, enter_run=True))
+        except Exception as exc:            # noqa: BLE001
+            log.warning("回局内入口链异常：%s: %s", type(exc).__name__, exc)
+        return (f"界面={kind}（局外）⇒ entry 入口链回局内 结果={_ok_ent}，"
                 f"现在界面={_screen_kind()}")
     if kind != "in_run":
         return f"界面={kind} ⇒ 单步暂不处理（只记录）"

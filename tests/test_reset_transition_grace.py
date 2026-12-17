@@ -42,3 +42,40 @@ def test_no_esc_during_transition_after_leave(monkeypatch):
     esc_after = [t for (n, t) in events if n == "esc" and t > t_leave]
     assert not esc_after, f"暂离后的过渡期内又按了 ESC：{esc_after}"
     assert "f" in names, "过渡后到 world_entrance 应按 F（没按说明保护期把流程也挡住了）"
+
+
+def test_leave_retry_when_still_in_run(monkeypatch):
+    """run20 实机 16:17：点完「暂离」面板关了却还在 in_run ⇒ 重开暂停面板再点一次「暂离」，
+    不把它算成「ESC 没反应」提前退出。"""
+    from sr_od.app.div_uni.m7a_port import runner as R
+
+    st = {"kind": "in_run", "leave_clicks": 0}
+    monkeypatch.setattr(R, "RESET_ACTION_GAP", 0.0)
+    monkeypatch.setattr(R, "_screen_kind", lambda *a, **k: st["kind"])
+
+    def _press(key, *a, **k):
+        if key == "esc":
+            if st["kind"] == "in_run":
+                st["kind"] = "pause"
+        elif key == "f":
+            st["kind"] = "du_home"
+        return True
+
+    def _click(name, *a, **k):
+        if name == "暂离":
+            st["leave_clicks"] += 1
+            if st["leave_clicks"] <= 1:
+                st["kind"] = "in_run"          # 第 1 次：面板关了但还在局内
+            else:
+                st["kind"] = "world_entrance"
+            return True
+        if name == "继续进度":
+            st["kind"] = "in_run"
+            return True
+        return False
+
+    monkeypatch.setattr(R, "_send_key_raw", _press)
+    monkeypatch.setattr(R, "_click_reset_button", _click)
+    ok, detail = R._reset_position_closed(timeout=25.0)
+    assert ok is True, detail
+    assert st["leave_clicks"] == 2, "第 1 次暂离没生效 ⇒ 必须重开暂停面板再点一次"
