@@ -612,6 +612,16 @@ def _act(action: tuple) -> bool:
         from sr_od.app.div_uni.m7a_compat import frame_ops as DU   # G6-1：原 div_uni_auto
         from sr_od.app.div_uni.m7a_port import choice as CH
 
+        def _snap(tag: str) -> None:
+            """★ 2026-12-17 诊断（临时）：点完立刻存帧 + 记「像被选中的那张」（判据未标定），
+            拿来判断「单次点卡到底选中没有」（祝福页 00:17/00:18 两轮失败）。"""
+            try:
+                _fp = DU.screenshot()
+                _pp = CH.sample_choice_frame(_fp, kind="diag_" + tag, force=True)
+                log.info("[选择页·诊断] %s：选中估计=%s 帧=%s", tag, CH.selected_index(_fp), _pp)
+            except Exception as exc:            # noqa: BLE001
+                log.debug("[选择页·诊断] %s 失败：%s", tag, exc)
+
         def _left_choice(seconds: float = 4.0) -> str:
             """点完确认后轮询：返回离开 choice 之后的界面（仍在 choice 则返回 "choice"）。"""
             from sr_od.app.div_uni.m7a_port import runner as _R_lt
@@ -639,10 +649,12 @@ def _act(action: tuple) -> bool:
         log.info("[选择页] 点第 %d 张图案区 (%d,%d)", idx + 1, int(cx), int(cy))
         DU.click_phys(int(cx), int(cy), settle=1.2)
         time.sleep(0.5)
+        _snap("card1")
         if not _click_button_text(("确认", "确定")):
             qx, qy = CH.confirm_point(frame)
             log.warning("[选择页] 文字定位「确认」失败 → 退回 confirm_point (%d,%d)", int(qx), int(qy))
             DU.click_phys(int(qx), int(qy), settle=1.5)
+        _snap("confirm1")
         st = _left_choice(4.0)
         if st in PICK_NEXT_ALLOW["pick_choice"]:
             log.info("[选择页] 界面已变成 %s ⇒ 选中并确认生效（预期节点内）", st)
@@ -654,6 +666,7 @@ def _act(action: tuple) -> bool:
         # 第 2 次：只**再点一次确认**（卡大概率还选中，重点卡会取消选中！）
         log.warning("[选择页] 确认后仍在 choice ⇒ 再点一次「确认」（不重卡，避免取消选中）")
         _click_button_text(("确认", "确定"))
+        _snap("confirm2")
         st = _left_choice(4.0)
         if st in PICK_NEXT_ALLOW["pick_choice"]:
             log.info("[选择页] 第二次确认生效 ⇒ 界面 %s（预期节点内）", st)
@@ -668,9 +681,12 @@ def _act(action: tuple) -> bool:
         cx, cy = CH.card_point(frame, idx)
         DU.click_phys(int(cx), int(cy), settle=0.8)
         time.sleep(0.4)
+        _snap("card3a")
         DU.click_phys(int(cx), int(cy), settle=0.8)
         time.sleep(0.4)
+        _snap("card3b")
         _click_button_text(("确认", "确定"))
+        _snap("confirm3")
         st = _left_choice(4.0)
         if st in PICK_NEXT_ALLOW["pick_choice"]:
             log.info("[选择页] 重点卡后生效 ⇒ 界面 %s（预期节点内）", st)
