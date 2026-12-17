@@ -9272,6 +9272,48 @@ def _screen_kind(bgr=None) -> str:
     except Exception as exc:                          # noqa: BLE001
         log.debug("_screen_kind 大世界判定异常：%s", exc)
     return "unknown"
+#: 暂停面板「暂离」白条区域（x, y, w, h）—— 判**面板已完全显示**（淡入动画结束）用
+PAUSE_BAR_ROI = (0.62, 0.795, 0.32, 0.055)
+
+
+def _pause_panel_ready(frame=None) -> bool:
+    """暂停面板是否已**完全显示**（按钮可点）。
+
+    ★ 2026-12-18（run30 的 leave_target 帧）：点「暂离」时面板还在淡入（按钮发灰、背景透出来）
+      ⇒ 点击无效（被当成关面板）⇒ 重置里「重开面板再点」多少次都点空。
+      该 ROI 实测：淡入中 均值 120~139 / 白像素占比 0.0；完全显示 均值 203~205 / 白占比 0.73。
+    """
+    import cv2
+
+    f = frame if frame is not None else _frame_grab()
+    if f is None:
+        return False
+    h, w = f.shape[:2]
+    x, y, rw, rh = PAUSE_BAR_ROI
+    sub = f[int(y * h):int((y + rh) * h), int(x * w):int((x + rw) * w)]
+    if sub.size == 0:
+        return False
+    g = cv2.cvtColor(sub, cv2.COLOR_BGR2GRAY)
+    mean = float(g.mean())
+    ratio = float((g > 200).mean())
+    if mean >= 180.0 and ratio >= 0.30:
+        return True
+    log.debug("暂停面板未就绪：均值=%.1f 白占比=%.3f", mean, ratio)
+    return False
+
+
+def _wait_pause_panel_ready(timeout: float = 3.0, interval: float = 0.2) -> bool:
+    """等暂停面板完全显示（淡入结束）。每轮先作废 P1 快照（否则读同一帧）。"""
+    import time as _t
+
+    t0 = _t.monotonic()
+    while _t.monotonic() - t0 < timeout:
+        _obs_invalidate()
+        if _pause_panel_ready():
+            return True
+        _t.sleep(interval)
+    return False
+
 def _click_reset_button(text: str, crop, exact: bool = True,
                         max_len: int | None = None,
                         exclude: tuple = ()) -> bool:
@@ -9505,15 +9547,19 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
                 last_action = _inrun_esc_at
         elif kind == "pause":
             if _act_allowed():
-                if not _click_reset_button("暂离", RESET_CROP_PAUSE_WIDE):
-                    _send_key_raw("esc", up=False); time.sleep(0.05); _send_key_raw("esc", up=True)        # 面板没读到就再开一次
-                    acts["esc"] += 1
+                # ★ 2026-12-18（run30）：面板淡入未完成时点「暂离」= 点空（还关面板）。先等它完全不透明。
+                if not _wait_pause_panel_ready(3.0):
+                    log.info("重置：暂停面板还在淡入（未就绪）⇒ 本轮不点「暂离」")
                 else:
-                    acts["leave"] += 1
-                    _leave_clicks += 1
-                    _last_leave_shot = _frame_grab()   # 取证：点「暂离」当时的画面
-                last_action = _t.monotonic()
-                expect_until = last_action + ESC_IN_TRANSITION_GRACE
+                    if not _click_reset_button("暂离", RESET_CROP_PAUSE_WIDE):
+                        _send_key_raw("esc", up=False); time.sleep(0.05); _send_key_raw("esc", up=True)        # 面板没读到就再开一次
+                        acts["esc"] += 1
+                    else:
+                        acts["leave"] += 1
+                        _leave_clicks += 1
+                        _last_leave_shot = _frame_grab()   # 取证：点「暂离」当时的画面
+                    last_action = _t.monotonic()
+                    expect_until = last_action + ESC_IN_TRANSITION_GRACE
 
         elif kind == "phone_menu":
             # ★ 修 1（2026-11-30）：在世界里 ESC 是"开/关手机菜单"的**切换**键 ——
@@ -10431,6 +10477,8 @@ def _flow_step_once_raw(dry: bool = False) -> str:
         return "界面=adventure_exit ⇒ 退出并结算（结果=%r）" % (ok,)
 
     if kind == "pause":
+        if not _wait_pause_panel_ready(3.0):
+            return "界面=pause ⇒ 暂停面板还在淡入（未就绪）⇒ 本轮不点「暂离」"
         ok = _click_reset_button("暂离", (0.60, 0.78, 0.24, 0.10))
         return f"界面=pause ⇒ {'点了「暂离」' if ok else '没点到「暂离」（等你确认）'}"
     if kind == "du_confirm":

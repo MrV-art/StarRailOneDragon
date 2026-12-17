@@ -27,7 +27,8 @@ def test_no_esc_during_transition_after_leave(monkeypatch):
         pos[0] += 1
         return kinds[i]
 
-    monkeypatch.setattr(R, "RESET_ACTION_GAP", 0.0)   # 让 pause 一出现就允许点（否则 0.8s 间隔会跳过）
+    monkeypatch.setattr(R, "RESET_ACTION_GAP", 0.0)
+    monkeypatch.setattr(R, "_wait_pause_panel_ready", lambda *a, **k: True)   # 仿真没有面板淡入   # 让 pause 一出现就允许点（否则 0.8s 间隔会跳过）
     monkeypatch.setattr(R, "_screen_kind", _kind)
     monkeypatch.setattr(R, "_send_key_raw",
                         lambda key, *a, **k: events.append((key, time.monotonic())) or True)
@@ -51,6 +52,7 @@ def test_leave_retry_when_still_in_run(monkeypatch):
 
     st = {"kind": "in_run", "leave_clicks": 0}
     monkeypatch.setattr(R, "RESET_ACTION_GAP", 0.0)
+    monkeypatch.setattr(R, "_wait_pause_panel_ready", lambda *a, **k: True)   # 仿真没有面板淡入
     monkeypatch.setattr(R, "_screen_kind", lambda *a, **k: st["kind"])
 
     def _press(key, *a, **k):

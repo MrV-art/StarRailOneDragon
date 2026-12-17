@@ -211,6 +211,9 @@ def install(monkey=None, game: FakeGame | None = None):
     #   仿真里它们应当是"没有"。缺了 AI 就漏了这层隔离。
     _patch("_enemy_info_open", lambda: False)
     _patch("_f_prompt", lambda: False)
+    # ★ 2026-12-18（run30「暂离点空」= 面板淡入没完成）：仿真没有淡入动画 ⇒ 一律「就绪」。
+    _patch("_wait_pause_panel_ready", lambda *a, **k: True)
+    _patch("_pause_panel_ready", lambda *a, **k: True)
     # ★ 让仿真**毫秒级**跑完：把轮询间隔与动作间隔压到 0（真实值 0.18s / 0.8s）
     _patch("RESET_POLL", 0.0)
     _patch("RESET_ACTION_GAP", 0.0)
