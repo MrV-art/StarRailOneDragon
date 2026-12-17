@@ -163,13 +163,12 @@ def test_battle_step_door_open_hands_off(monkeypatch):
     assert "交给走门分支" in R._battle_step()
 
 
-def test_battle_step_no_enemy_first_entry_marks_area(monkeypatch):
-    """首进 + 探不到敌人 ⇒ 记入「本区无敌人」并让位（这条分支今天零覆盖）。"""
+def test_battle_step_no_enemy_walks_and_does_not_mark_no_target(monkeypatch):
+    """★ 2026-12-17 新契约：门没睁眼 ⇒ 怪还在；看不见名牌也要走位，且**不落「本区无敌人」**。"""
     R = _battle_step_env(monkeypatch, door="closed", see=False, probe=False)
     out = R._battle_step()
-    assert "无敌人" in out
-    assert "13/13|首领" in R._ENGAGE_NO_TARGET_AREAS
-
+    assert "门还没睁眼" in out, out
+    assert "13/13|首领" not in R._ENGAGE_NO_TARGET_AREAS
 
 def test_battle_step_move_denied(monkeypatch):
     R = _battle_step_env(monkeypatch, door="closed", move_ok=False)

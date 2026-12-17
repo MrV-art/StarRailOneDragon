@@ -85,21 +85,22 @@ def _battle_env(monkeypatch, *, tried_disk=(), see=False, probe=False):
     return R
 
 
-def test_first_entry_false_when_disk_says_tried(monkeypatch):
-    """内存集合是空的（新进程），但 disk 说本区已尝试开怪 ⇒ 不许当「首次进区」盲走。"""
+def test_tried_area_still_walks_when_enemy_not_visible(monkeypatch):
+    """★ 2026-12-17 新契约（作者 20:0x 裁定）：『有没有怪』= 战斗区 + 门没睁眼（没清完），
+    不是『此刻看得见名牌』。盘上『已试过开怪』+ 看不见名牌 ⇒ 仍然允许走位找怪
+    （旧契约是「一轮探针：名牌/Z 都没有 ⇒ 本轮不走位」——那是死锁根源）。"""
     R = _battle_env(monkeypatch, tried_disk={"13/13|首领"}, see=False, probe=False)
     out = R._battle_step()
-    assert "首次进本区" not in out, out
-    assert "一轮探针" in out, out
-    assert "13/13|首领" not in R._ENGAGE_NO_TARGET_AREAS
+    assert "本轮不走位" not in out, out
+    assert "门还没睁眼" in out, out
 
 
-def test_first_entry_true_when_never_tried(monkeypatch):
-    """内存、disk 都没有 ⇒ 真是首次 ⇒ 走「首次盲走」分支（原有行为不变）。"""
+def test_no_target_not_recorded_when_enemy_not_visible(monkeypatch):
+    """看不见名牌**不等于**本区没怪：门没睁眼时不许落 `_ENGAGE_NO_TARGET_AREAS`。"""
     R = _battle_env(monkeypatch, tried_disk=(), see=False, probe=False)
     out = R._battle_step()
-    assert "首次进本区" in out or "无敌人" in out, out
-
+    assert "门还没睁眼" in out or "未见到敌人" in out, out
+    assert "13/13|首领" not in R._ENGAGE_NO_TARGET_AREAS, "不许把『没看见』当『本区无敌人』"
 
 # ---------------- 3. 看见敌人 ⇒ 撤销 no_target ----------------
 

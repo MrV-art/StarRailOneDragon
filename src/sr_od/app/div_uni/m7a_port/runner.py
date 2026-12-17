@@ -5660,15 +5660,14 @@ def _battle_step(max_walk: float = 3.0) -> str:
 
     与长动作版的区别：只走一轮（≤3 秒）就返回，让作者能逐步核对。
 
-    一轮的内部顺序（照抄 4591 的循环体语义）：
-      1) 按住 W 前进，最多 `max_walk` 秒；
-         期间每 1.2 秒按一次 Z，弹「敌方信息」⇒ 确认有敌人并关面板；
-         敌人名牌模板命中 ⇒ 立刻松键停下（9ms，比 OCR 快得多）
-      2) 松键后若「没有 Z 证据 且 名牌没看到」⇒ 用 `_probe_enemy_by_z()` 再确认一次；
-         仍然没有 ⇒ 返回「无目标」（**绝不空按攻击**）
-      3) 确认有目标 ⇒ 鼠标归中 → 左键攻击一次 → 看阶段行是否变化：
-         变了 = 进战成功；没变 = 朝目标再走 0.4 秒（下一轮继续）
-
+    一轮的内部顺序（★ 2026-12-17 改判据后）：
+      0) **门已睁眼（清完）⇒ 不走位**，交回走门分支
+         （「本区还有没有怪」= 战斗区 + 门没睁眼；**不是**「此刻看得见名牌」）
+      1) 按住 W 前进，最多 `max_walk` 秒；期间名牌模板命中就停（Z 探针作辅证）
+      2) 松键后仍未见 ⇒ `_see_enemy()` / `_probe_enemy_by_z()` 再确认；
+         仍没有 ⇒ **不判「本区无敌人」**（门没睁眼 ⇒ 怪还在），只是本轮没看见，下一轮继续走
+      3) 见到过 ⇒ 连续「光标归中 + 左键 → 等 0.8s 读阶段行」最多 `_ATTACK_TRIES` 次；
+         未进战则每次 W 0.3s 贴近（循环内**不重检**名牌/Z）
     :return: 人话结论（写进 丙 作）
     """
     from sr_od.app.div_uni.m7a_compat import auto
@@ -5694,8 +5693,6 @@ def _battle_step(max_walk: float = 3.0) -> str:
     #   （2846 附近），这里原来只看**内存**集 ⇒ 新进程启动后内存是空集，同一个已尝试过
     #   开怪的区又被当「首次进区」⇒ 直接盲走 3 秒（人正对锁着的门，怪在背后）⇒ 判「本区无敌人」
     #   并**落盘** no_target（实机 2026-12-15 20:18:40 run8 flow#1）。
-    _first_entry = bool(_area_key_now) and (
-        _area_key_now not in (_ENGAGE_TRIED_AREAS | _load_engage_tried()))
     _door_now, _ = _door_lock_state(bgr=_frame_grab())
     if _door_now == "open":
         return "门已睁眼（本区已清完）⇒ 不走位找怪，交给走门分支"
@@ -5705,23 +5702,13 @@ def _battle_step(max_walk: float = 3.0) -> str:
 
     key0 = _stage_key()
     saw = False
-    # ★ 2026-12-01（作者裁定 A）：**首次进区跳过探针**，直接盲走一轮。
-    #   上一版这里是"无条件先探再走"，把 4684 的"首次盲走"彻底废掉了：
-    #   刚进战斗区怪在视野外 ⇒ 探针必然失败 ⇒ 直接 return ⇒ 永远不走（实测 23:01 就是这样）。
-    #   正确形态：
-    #     ① 门 open        ⇒ 不走（交给走门分支，前面已判）
-    #     ② 本区首次进来    ⇒ **跳过探针，直接盲走一轮 3 秒**
-    #     ③ 走完仍无敌人    ⇒ 返回「首次盲走已完成，仍无敌人」，后续交给找门/搜索逻辑
-    #     ④ 本区已试过开怪  ⇒ **先探再走**（探不到就不走，避免清完还到处乱走）
-    if not _first_entry:
-        try:
-            _pre_seen = bool(_see_enemy_fast() or _see_enemy())
-            if not _pre_seen:
-                _pre_seen = bool(_probe_enemy_by_z())
-        except Exception:                              # noqa: BLE001
-            _pre_seen = False
-        if not _pre_seen:
-            return "一轮探针：名牌/Z 都没有 ⇒ 视野内无敌人，本轮不走位"
+    # ★★ 2026-12-17（作者 20:0x 裁定 —— 改判据，不加补丁）：
+    #   「本区还有没有怪」的判据 = **本区是战斗类 且 门没睁眼（没清完）**（上面已按门态早退），
+    #   不是「此刻看得见名牌」—— 名牌只取决于镜头/距离，人走过头就不见了，
+    #   而「看不见」≠「没有」（absence of evidence ≠ evidence of absence）。
+    #   旧闸门「已试过开怪 ⇒ 先探再走；探不到就 本轮不走位」正是死锁根源
+    #   （run24 4/13 首领区：两步走过头 ⇒ 名牌消失 ⇒ 永不动作 ⇒ 8 步卡住 ⇒ 重置后 boss 在背后 ⇒ 再死）。
+    #   ⇒ 删掉闸门：门没睁眼就允许小步走位找怪；看见过名牌的（saw）下面直接连打不重检。
     try:
         auto.press_key_down("w")
         t0 = time.monotonic()
@@ -5753,15 +5740,11 @@ def _battle_step(max_walk: float = 3.0) -> str:
         if _probe_enemy_by_z():
             saw = True
         else:
-            if _first_entry:
-                # 作者裁定：首次盲走一轮仍无敌人 ⇒ **本区不再开怪**，交给找门/搜索逻辑
-                # （搜索用尽仍无门且门未睁眼 ⇒ 决策表报 BLOCKED_NO_DOOR_AFTER_SEARCH）。
-                _ENGAGE_NO_TARGET_AREAS.add(_area_key_now)
-                _save_no_target_areas(_ENGAGE_NO_TARGET_AREAS)
-                return (f"首次进本区：已盲走一轮（{max_walk:.1f}s）仍未见到敌人 ⇒ "
-                        "判定本区无敌人，后续交给找门/搜索逻辑（不再开怪）")
-            return "一轮探针后仍无敌人名牌 / Z 也无反应 ⇒ 无目标（不走位、不空按攻击）"
-
+            # ★ 2026-12-17（同上，判据改对）：门还没睁眼 ⇒ 本区没清完 ⇒ 怪还在。
+            #   旧实现这里落 `_ENGAGE_NO_TARGET_AREAS`「判定本区无敌人」⇒ 流程让位去搜门
+            #   ⇒ 战斗区永远不开怪。现在**不落“无敌人”**，只是这一轮 3s 没看见 ⇒ 下一轮继续走位找。
+            return (f"本轮走位（{max_walk:.1f}s）未见到敌人，但门还没睁眼 ⇒ 本区未清完，"
+                    "下一轮继续走位找怪（不判“本区无敌人”）")
     _revoke_no_target(_area_key_now)      # ★ 2026-12-15：看见敌人 ⇒ 之前记的「本区无敌人」作废
     if not _check_attack_enabled():
         return "确认有敌人，但 ATTACK_ENABLED=False ⇒ 跳过平A"
