@@ -9246,8 +9246,10 @@ def _screen_kind(bgr=None) -> str:
     if _frame_region_has((0.0, 0.30, 1.0, 0.70), ("差分宇宙",), rows=_rows):
         return "world_entrance"
     # 终端前的 F 提示（世界内）
+    # ★ 2026-12-17（实机停在「差分宇宙入口」时 test_screen_unification 假失败）：
+    #   `_f_prompt()` 读的是**实时屏**（FindWindow/F 提示）——传了帧（离线判定）时不许再问实时屏。
     try:
-        if _f_prompt() and "差分宇宙" in (_prompt_label() or ""):
+        if bgr is None and _f_prompt() and "差分宇宙" in (_prompt_label() or ""):
             return "world_entrance"
     except Exception as exc:                        # noqa: BLE001
         log.debug('_screen_kind 忽略异常', exc)
@@ -9422,7 +9424,11 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
                     log.warning("重置：in_run 下 ESC 按了 3 次都没反应 ⇒ 提前退出（不再空转）")
                     _decide("reset_position", result="esc_no_effect")
                     return False, "ESC_NO_EFFECT"
-            if _inrun_esc_done < 3 and not _inrun_esc_pending and _act_allowed():
+            # ★ 2026-12-17（实机 14:24 run18）：点完「暂离」后 ~0.9s 读到的还是 in_run（过渡还没开始/刚开始），
+            #   0.5s 后又按了 ESC ⇒ 打断过渡 ⇒ 一直 in_run ⇒ 误判 ESC 无响应（3 次）⇒ 提前退出。
+            #   过渡保护期（expect_until，动作后 4s）内**不许再按 ESC**。
+            if (_inrun_esc_done < 3 and not _inrun_esc_pending and _act_allowed()
+                    and _t.monotonic() >= expect_until):
                 log.info("重置：按 ESC（第 %d/3 次，界面=%s）", _inrun_esc_done + 1, kind)
                 _send_key_raw("esc", up=False); time.sleep(0.05); _send_key_raw("esc", up=True)
                 acts["esc"] += 1

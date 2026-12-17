@@ -40,6 +40,18 @@ def test_screen_kind_recognizes_world_on_real_frame():
     assert R._screen_kind(bgr=img) == "main"
 
 
+def test_offline_frame_does_not_consult_live_f_prompt(monkeypatch):
+    """★ 2026-12-17：实机停在「差分宇宙入口」时 `_screen_kind(大世界帧)` 被判 world_entrance ——
+    `_screen_kind(bgr=帧)` 里 `_f_prompt()` 读的是**实时屏**（离线判定必须只看传进来的帧）。
+    """
+    from sr_od.app.div_uni.m7a_port import runner as R
+
+    monkeypatch.setattr(R, "_f_prompt", lambda *a, **k: True)
+    monkeypatch.setattr(R, "_prompt_label", lambda *a, **k: "差分宇宙")
+    img = _imread(WORLD_FRAME)
+    assert img is not None
+    assert R._screen_kind(bgr=img) == "main"
+
 def test_world_template_not_false_positive_on_other_fixtures():
     """`main.png` 模板在其它界面 fixture 上不许误报（标定：37 张最高 < 0.60）。"""
     from sr_od.app.div_uni.m7a_port import runner as R
