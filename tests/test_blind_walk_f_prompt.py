@@ -52,11 +52,15 @@ def test_branch_reuses_existing_f_press():
 
 
 def test_branch_falls_back_to_search_two_rounds():
-    """盲走预算用完后必须交回既有 `_search_two_rounds()`，不许静默。"""
+    """盲走预算用完后必须**真的**交回 I7 过门链（`_exit_door_strict`），不许只写一句话。
+
+    ★ 2026-12-17：旧测试只断言文本里有 `_search_two_rounds()` —— 而那只是 return 的提示语，
+    从来没人调它（实机 cont_run14 每步 13 秒空转）。现在断言**存在对过门链的调用**。
+    """
     text = _src()
     i = text.index('if _door_state in ("closed", "unknown") and not _has_event_now:')
-    block = text[i:i + 3600]
-    assert "_search_two_rounds()" in block
+    block = text[i:i + 5200]
+    assert "_exit_door_strict(allow_search=True)" in block, "盲走预算用完必须真的调 I7 过门链"
 
 
 def test_walk_is_short_step():

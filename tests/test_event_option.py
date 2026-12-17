@@ -84,6 +84,9 @@ def test_option_pick_uses_random(runner_mod, monkeypatch):
     monkeypatch.setattr(R, "_send_click_norm", fake_send)
     monkeypatch.setattr(R, "_reveal_event_confirm", lambda: True)
     monkeypatch.setattr(R, "_find_confirm_point_ref", lambda: (3406, 1380))
+    # ★ 2026-12-17：新契约「点了确定必须页面真的变了」—— 用变化的指纹模拟（旧 stub 没变 ⇒ 会 BLOCKED）
+    _sigs = iter([[0, 0, 0], [9, 9, 9], [0, 0, 0], [9, 9, 9]])
+    monkeypatch.setattr(R, "_panel_sig", lambda *a, **k: next(_sigs, [9, 9, 9]))
     ok, why = R._event_option_pick(max_tries=3)
     assert ok is True, why
     # 第一次点击必须落在某个选项上（不是固定坐标），第二次点在「确定」

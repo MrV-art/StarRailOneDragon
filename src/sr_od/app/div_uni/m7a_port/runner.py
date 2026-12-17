@@ -5130,7 +5130,7 @@ def _approach_door_until_f(max_seconds: float = 8.0):
             pass
     return "timeout"
 
-def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS, allow_search: bool = True) -> bool:
+def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS, allow_search: bool = True) -> str:
     """**过门唯一入口**（I7 规格 v1，2026-11-29 作者逐条确认）。
 
     设计意图（作者原话）：「不管是旋转 2 圈扫描，还是居中扫描，在找不到的时候都重置位置」。
@@ -5158,10 +5158,14 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS, allow_search: bool = True) 
     _search_steps = int(_prm.get("max_steps", 80))
     _decide("door_v2", phase="enter", search_steps=_search_steps, step_deg=_search_step_deg)
 
-    def _terminal(name: str, ok: bool) -> bool:
+    def _terminal(name: str, ok: bool) -> str:
+        # ★ 2026-12-17：原来 `return ok`（bool），可**所有调用方**都按字符串比：
+        #   `if _exit_door_strict() == "EXIT_PASSED"`（5288/5979/6048/8416）——
+        #   `True == "EXIT_PASSED"` 恒 False ⇒ 过门链**永远被当成失败**（`过门链成功：已过区` 从不打印）。
+        #   现在返回终态名（str），与调用方一致。
         log.info("过门终态 = %s", name)
         _decide("door_v2", terminal=name, ok=ok, resets=_resets)
-        return ok
+        return name
 
     def _judge_door(fast: bool = False):
         """判门：模板优先/眼睛兜底。``fast=True`` 只跑模板（SEARCH 每步用）。"""
@@ -10606,8 +10610,18 @@ def _flow_step_once_raw(dry: bool = False) -> str:
                         f"（盲走第 {_n_bw + 1}/{_budget_bw} 步后被动发现，未额外转向）")
             return (f"**门态={_door_state} + 无事件** ⇒ 盲走第 {_n_bw + 1}/{_budget_bw} 步"
                     f"（顺手查门=未出现｜F 标签={_lab_bw!r}")
-        return (f"**门态={_door_state} + 无事件** ⇒ 盲走 {_n_bw} 步仍无 F 提示（异常态）；"
-                "交给既有 `_search_two_rounds()`（扫 2 圈→重置 1 次→仍无则 BLOCKED）")
+        # ★ 2026-12-17（实机 cont_run14 10:03~10:13）：以前这里只 `return` 一句话「交给既有
+        #   `_search_two_rounds()`」——而它是 `_exit_door_strict` 的**内嵌函数**，主循环里没人调它
+        #   ⇒ 每步 13 秒空转（盲走 6 步→同一句话→再盲走…）。现在**真的**交回 I7 统一过门链：
+        #   判门 → SEARCH 2 圈 → FINE 居中 → 走近 → F → 面板链 → 验阶段 → 重置 1 次 → 仍无 ⇒ BLOCKED。
+        try:
+            _res_bw = _exit_door_strict(allow_search=True)
+        except Exception as exc:             # noqa: BLE001
+            log.warning("盲走预算用完 ⇒ I7 过门链异常 %s: %s", type(exc).__name__, exc)
+            _res_bw = "BLOCKED"
+        log.info("盲走 %d 步仍无 F 提示 ⇒ I7 过门链终态 = %s", _n_bw, _res_bw)
+        return (f"**门态={_door_state} + 无事件** ⇒ 盲走 {_n_bw} 步仍无 F 提示（异常态）"
+                f" ⇒ I7 过门链终态={_res_bw}")
 
     # ★ 2026-12-01（作者裁定 A）：**战斗/首领/商店/休整区不会有事件**。
     #   实测：战斗区里冒出一个均值(34,34,34)的暗框被当事件，err=-1501px 把镜头猛拽过去。
