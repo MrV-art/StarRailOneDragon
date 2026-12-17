@@ -15,6 +15,8 @@
     ② 看到「积分奖励」页     → 点「一键领取」
     ③ 看到「获得物品」弹窗   → 点空白关闭
     ④ 回到积分奖励页且**无「一键领取」** → 点右上 X
+       ★ 2026-12-17（沉浸器达上限 ⇒「一键领取」自动跳过 1800 档、其余照领，按钮仍在）：
+       作者「星琼领了就行」⇒ 判据 = **星琼档 + 7200 星轨通票(灰票) + 18000 档已领**（`required_tiers_claimed`）
     ⑤ 回到大厅              → 完成
 
 判据全部用**已算好的 OCR 行**（`runner._ocr_frame_norm()`）与 `runner._screen_kind()`，
@@ -53,6 +55,55 @@ def _rows(rows=None):
 def _join(rows) -> str:
     return "".join((t or "") for (t, _x, _y) in rows)
 
+
+#: 10 张档位卡的几何（归一化）：卡中心 x 起点 / 间距 / 卡面 y 范围（实测 1920 帧与 4K 帧都对齐）
+TIER_CX0 = 0.0802
+TIER_CX_STEP = 0.08965
+TIER_ROW_Y = (0.415, 0.545)
+#: 未领卡片右上角有红 `!` 徽章（实测占比：未领 0.021~0.034、已领 0.0）
+RED_BADGE_MIN_RATIO = 0.01
+#: 用户 2026-12-17：「只要**星琼**和 **18000** 那个档位的东西领了就行，都不会溢出的」
+#:   + 同日追加：「再加个检测抽卡的那个车票吧，就是**灰色的那个通票**」（星轨通票，7200 档）
+#:   卡序：0=1800 沉浸器 · 1=3600 星琼120 · 3=7200 星轨通票(灰票) · 6=12600 星琼105 · 9=18000
+REQUIRED_TIER_INDEXES = (1, 3, 6, 9)
+
+
+def unclaimed_tier_indexes(frame=None) -> list:
+    """读「积分奖励」页的 10 张档位卡：返回**带红 `!`（未领）**的档位下标。"""
+    import cv2
+
+    if frame is None:
+        from sr_od.app.div_uni.m7a_port import runner
+
+        frame = runner._frame_grab()             # noqa: SLF001
+    if frame is None:
+        return []
+    h, w = frame.shape[:2]
+    hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+    y0, y1 = int(TIER_ROW_Y[0] * h), int(TIER_ROW_Y[1] * h)
+    out = []
+    for i in range(10):
+        cx = TIER_CX0 + i * TIER_CX_STEP
+        x0, x1 = int((cx - 0.030) * w), int((cx + 0.045) * w)
+        roi = hsv[y0:y1, x0:x1]
+        m = (cv2.inRange(roi, (0, 120, 120), (12, 255, 255))
+             | cv2.inRange(roi, (168, 120, 120), (180, 255, 255)))
+        if float((m > 0).mean()) >= RED_BADGE_MIN_RATIO:
+            out.append(i)
+    return out
+
+
+def required_tiers_claimed(frame=None) -> bool:
+    """用户口径：**星琼档（3600/12600）+ 7200 星轨通票（灰票）+ 18000 档**都领了就算成功（它们不会溢出）。
+
+    ★ 2026-12-17 实机：沉浸器到上限 12 时「一键领取」自动跳过 1800 档（沉浸器×4）、其余照领
+      ⇒ 9 档 ✓ + 1800 红 `!`、「一键领取」仍在。用户：「星琼领了就行，其它溢出就溢出」。
+    """
+    try:
+        un = unclaimed_tier_indexes(frame)
+    except Exception:                    # noqa: BLE001
+        return False
+    return not any(i in REQUIRED_TIER_INDEXES for i in un)
 
 def is_reward_panel(rows=None) -> bool:
     """是不是「积分奖励」页（未领/已领都算）。"""
@@ -138,11 +189,27 @@ def claim_weekly_rewards(dry: bool = False) -> tuple[bool, str]:
     log.info("领奖面板：点「一键领取」")
     _click_norm(CLAIM_BTN_XY)
     if not _wait_for(is_claim_popup, timeout=8.0):
+        # ★ 2026-12-17（沉浸器达上限）：只剩溢出的 1800 档时，点了「一键领取」**不弹窗**（无可领）。
+        #   作者「星琼领了就行，其它溢出就溢出」⇒ 沉浸器已 12/12 时视为无可领，直接关面板。
+        if is_reward_panel() and required_tiers_claimed():
+            log.info("一键领取后没弹窗，且星琼档 + 18000 档已领 ⇒ 只剩溢出档，视为无可领")
+            _click_norm(PANEL_CLOSE_XY)
+            if not _wait_for(lambda: _kind() == "du_home", timeout=8.0):
+                return False, BLOCKED_NOT_BACK_HOME
+            return True, "本周积分奖励：无可领（星琼+18000 已领；溢出档跳过）"
         return False, BLOCKED_POPUP
 
     log.info("获得物品弹窗 ⇒ 点空白关闭")
     _click_norm(BLANK_XY)
     if not _wait_for(lambda: is_reward_panel() and not has_claim_button(), timeout=8.0):
+        # ★ 2026-12-17（**部分领取**）：一键领取自动跳过溢出的沉浸器（1800 档）⇒ 按钮不消失。
+        #   沉浸器 12/12 满 ⇒ 视为成功（星琼等其余档已领），关面板回大厅。
+        if is_reward_panel() and required_tiers_claimed():
+            log.info("一键领取完成（**部分领取**：溢出档被跳过）；星琼档 + 18000 档已领")
+            _click_norm(PANEL_CLOSE_XY)
+            if not _wait_for(lambda: _kind() == "du_home", timeout=8.0):
+                return False, BLOCKED_NOT_BACK_HOME
+            return True, "本周积分奖励已领取（星琼+18000 已领；溢出档跳过）"
         return False, BLOCKED_NO_CLAIM_BTN
 
     log.info("已领完且按钮消失 ⇒ 关面板")

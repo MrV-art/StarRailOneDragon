@@ -226,3 +226,113 @@ def test_wait_for_source_invalidates_snapshot():
     body = src[i:i + 1700]
     assert "_obs_invalidate()" in body
 
+
+
+# ─────────────── 2026-12-17：沉浸器达上限 ⇒ 部分领取（**星琼 + 18000 已领**即可） ───────────────
+
+
+def test_unclaimed_tiers_on_real_frames():
+    """真机帧：未领 = 10 张全带红 `!`；已领 = 0 张。"""
+    import cv2
+    import numpy as np
+
+    W = _WC()
+    un = cv2.imdecode(np.fromfile(str(DATA / "du_weekly_reward_panel.png"), dtype=np.uint8), cv2.IMREAD_COLOR)
+    cl = cv2.imdecode(np.fromfile(str(DATA / "du_weekly_reward_claimed.png"), dtype=np.uint8), cv2.IMREAD_COLOR)
+    assert W.unclaimed_tier_indexes(un) == list(range(10))
+    assert W.unclaimed_tier_indexes(cl) == []
+    assert W.required_tiers_claimed(un) is False
+    assert W.required_tiers_claimed(cl) is True
+
+
+def _paint_red_tiers(img, idxs):
+    import cv2
+    import numpy as np
+
+    W = _WC()
+    out = img.copy()
+    h, w = out.shape[:2]
+    for idx in idxs:
+        cx = W.TIER_CX0 + idx * W.TIER_CX_STEP
+        out[int(0.42 * h):int(0.47 * h), int((cx - 0.01) * w):int((cx + 0.02) * w)] = (0, 0, 255)
+    return out
+
+
+def test_required_tiers_ignore_immersifier_tier():
+    """部分领取帧：1800（沉浸器）红 `!` 不算失败；星琼档 / 18000 红 `!` 才算失败。"""
+    import cv2
+    import numpy as np
+
+    W = _WC()
+    cl = cv2.imdecode(np.fromfile(str(DATA / "du_weekly_reward_claimed.png"), dtype=np.uint8), cv2.IMREAD_COLOR)
+    img = _paint_red_tiers(cl, [0])
+    assert W.unclaimed_tier_indexes(img) == [0]
+    assert W.required_tiers_claimed(img) is True, "只有沉浸器（1800）溢出 ⇒ 应判成功"
+    img2 = _paint_red_tiers(cl, list(W.REQUIRED_TIER_INDEXES))
+    assert W.required_tiers_claimed(img2) is False, "星琼/18000 没领 ⇒ 必须判失败"
+
+
+class _PartialUI(_FakeUI):
+    """部分领取：一键领取→弹窗→点空白→**按钮仍在**（溢出档被跳过，星琼+18000 已领）。"""
+
+    def __init__(self, popup=True):
+        super().__init__()
+        self.popup = popup
+
+    def __call__(self, xy):
+        self.clicks.append(xy)
+        W = _WC()
+        if xy == W.WEEKLY_BADGE_XY:
+            self.stage = "panel_partial"
+        elif xy == W.CLAIM_BTN_XY:
+            self.stage = "popup" if self.popup else "panel_partial"
+        elif xy == W.BLANK_XY:
+            self.stage = "panel_partial"
+        elif xy == W.PANEL_CLOSE_XY:
+            self.stage = "home"
+
+    def is_reward_panel(self, rows=None):
+        return self.stage == "panel_partial"
+
+    def has_claim_button(self, rows=None):
+        return self.stage == "panel_partial"
+
+    def is_claim_popup(self, rows=None):
+        return self.stage == "popup"
+
+
+def test_claim_partial_when_immersifier_capped(monkeypatch):
+    """沉浸器满 ⇒ 一键领取只领其余档（按钮仍在）⇒ 必须判成功，不报 BLOCKED_WEEKLY_NO_CLAIM_BTN。"""
+    ui = _PartialUI()
+    W = _wire(monkeypatch, ui)
+    monkeypatch.setattr(W, "required_tiers_claimed",
+                        lambda *a, **k: ui.stage == "panel_partial", raising=False)
+    ok, detail = W.claim_weekly_rewards()
+    assert ok is True, detail
+    assert "星琼" in detail
+    assert ui.clicks == [W.WEEKLY_BADGE_XY, W.CLAIM_BTN_XY, W.BLANK_XY, W.PANEL_CLOSE_XY]
+
+
+def test_claim_no_popup_when_only_overflow_left(monkeypatch):
+    """只剩溢出的沉浸器时点了「一键领取」不弹窗 ⇒ 星琼+18000 已领要判成功（不报 BLOCKED_POPUP）。"""
+    ui = _PartialUI(popup=False)
+    W = _wire(monkeypatch, ui)
+    monkeypatch.setattr(W, "required_tiers_claimed",
+                        lambda *a, **k: ui.stage == "panel_partial", raising=False)
+    ok, detail = W.claim_weekly_rewards()
+    assert ok is True, detail
+    assert "星琼" in detail
+    assert ui.clicks == [W.WEEKLY_BADGE_XY, W.CLAIM_BTN_XY, W.PANEL_CLOSE_XY]
+
+
+def test_required_tiers_include_gray_ticket():
+    """用户 2026-12-17 追加：**灰色的那个通票**（星轨通票）在 7200 档（卡序 3）也要算必领。"""
+    W = _WC()
+    assert 3 in W.REQUIRED_TIER_INDEXES
+    import cv2
+    import numpy as np
+    cl = cv2.imdecode(np.fromfile(str(DATA / "du_weekly_reward_claimed.png"), dtype=np.uint8), cv2.IMREAD_COLOR)
+    assert cl is not None
+    img = _paint_red_tiers(cl, [3])
+    assert W.unclaimed_tier_indexes(img) == [3]
+    assert W.required_tiers_claimed(img) is False, "灰票(7200)没领 ⇒ 必须判失败"
