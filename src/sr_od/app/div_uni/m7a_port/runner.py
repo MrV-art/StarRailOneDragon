@@ -7037,8 +7037,16 @@ def _event_option_pick(max_tries: int = EV_OPTION_TRIES) -> tuple:
             time.sleep(0.8)
             try:
                 _sig_v1 = _panel_sig()
-                _moved = (bool(_sig_v0) and bool(_sig_v1)
-                          and _sig_diff(_sig_v0, _sig_v1) > 2.0) or bool(_stage_text())
+                # ★ 2026-12-17（实机 10:36 冥界航行死循环）：原来 `or bool(_stage_text())` ——
+                #   事件页的 `_stage_text()` 读到的是 **"差分宇宙 事件"**（非空！）⇒ 条件恒真 ⇒
+                #   又变回假成功（点了确定页面没动也报「已确认」）。改成「阶段行要像真的阶段行」
+                #   （`_stage_key()` 解析得出 (n/m)…位面-… 才算）。
+                _moved = bool(_sig_v0) and bool(_sig_v1) and _sig_diff(_sig_v0, _sig_v1) > 2.0
+                if not _moved:
+                    try:
+                        _moved = _stage_key() is not None
+                    except Exception:            # noqa: BLE001
+                        _moved = False
             except Exception as _e_mv:          # noqa: BLE001
                 log.debug("事件选项：确认后校验异常（按未变处理）：%s", _e_mv)
                 _moved = False

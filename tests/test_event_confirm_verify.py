@@ -95,3 +95,17 @@ def test_event_select_roi_covers_selected_row_pill():
 
     assert ES.OPTION_PANEL_ROI[1] + ES.OPTION_PANEL_ROI[3] >= 0.72
     assert ES.OPTION_Y_TOL >= 0.12
+
+
+def test_stage_text_event_title_is_not_recovery(monkeypatch):
+    """★ 2026-12-17 实机 10:36「冥界航行」：事件页 `_stage_text()` 读到「差分宇宙 事件」（非空）
+    ⇒ 旧条件 `or bool(_stage_text())` 恒真 ⇒ 又假成功。阶段行必须 `_stage_key()` 解析得出才算恢复。
+    """
+    R = _R()
+    same = list(range(16))
+    _patch_pick(monkeypatch, R, [same] * 4)
+    monkeypatch.setattr(R, "_stage_text", lambda *a, **k: "差分宇宙 事件")
+    monkeypatch.setattr(R, "_stage_key", lambda *a, **k: None)
+    ok, why = R._event_option_pick(max_tries=2)
+    assert ok is False
+    assert why == R.BLOCKED_EVENT_OPTION_UNCONFIRMABLE
