@@ -311,6 +311,38 @@ def mark_tier(bgr, rect) -> tuple[int, float, str]:
     return 0, max(ratio, score), "none"
 
 
+#: 槽位「有没有卡」判据（precondition）—— 2026-12-18 实机「选择惊世奇迹」单卡页：
+#:   槽 0.251 是空背景（灰棋盘），pick_card(no_mark_leftmost) 点了空槽 ⇒ 卡没选中 ⇒ 确认灰 ⇒ BLOCKED。
+#:   实测（4K 帧）：空槽 mean=195 / 暗像素 0.0 / 饱和 5~10；有卡 mean=70~167 / 暗 0.039~0.62 / 饱和 17~96。
+CARD_PRESENT_GRAY_MAX = 185.0
+CARD_PRESENT_DARK_MIN = 0.01
+CARD_PRESENT_SAT_MIN = 25.0
+
+
+def slot_has_card(bgr, idx) -> bool:
+    """第 idx 个槽位里**真的有卡**吗（只读帧；空槽=背景）。"""
+    import cv2
+
+    rects = card_rects(bgr)
+    if not (0 <= idx < len(rects)):
+        return False
+    x1, y1, x2, y2 = rects[idx]
+    sub = bgr[y1:y2, x1:x2]
+    if sub.size == 0:
+        return False
+    g = cv2.cvtColor(sub, cv2.COLOR_BGR2GRAY)
+    if float(g.mean()) < CARD_PRESENT_GRAY_MAX:
+        return True
+    if float((g < 90).mean()) > CARD_PRESENT_DARK_MIN:
+        return True
+    s = cv2.cvtColor(sub, cv2.COLOR_BGR2HSV)[:, :, 1]
+    return float(s.mean()) > CARD_PRESENT_SAT_MIN
+
+
+def present_slots(bgr) -> list:
+    """哪些槽位里真的有卡（如 单卡页 ⇒ [1]；三卡页 ⇒ [0,1,2]）。"""
+    return [i for i in range(len(CARD_CX)) if slot_has_card(bgr, i)]
+
 def pick_card(bgr):
     """按作者定的优先级挑卡，返回 ``(index, info)``。
 
@@ -319,15 +351,22 @@ def pick_card(bgr):
             绿标的并列：星级高优先，再取最左
     """
     rects = card_rects(bgr)
+    present = present_slots(bgr)   # ★ precondition：只看真的放了卡的槽位
     info = []
     for i, r in enumerate(rects):
+        if i not in present:
+            info.append({"idx": i, "present": False, "mark": 0.0, "mark_tier": 0,
+                         "mark_how": "no_card", "green": 0.0, "star": 0})
+            continue
         tier, mscore, how = mark_tier(bgr, r)
-        info.append({"idx": i,
+        info.append({"idx": i, "present": True,
                      "mark": round(mscore, 4),
                      "mark_tier": tier,
                      "mark_how": how,
                      "green": round(green_ratio(bgr, r), 4),
                      "star": star_score(bgr, r)})
+    if not present:
+        return 0, {"rule": "no_card_present", "detail": info}
     # ① 黄标（图鉴未收集）：等级高的先；同级里**取最左**（★ 2026-12-09 作者裁定）
     #   为什么同级不看星级：作者的目标是「开图鉴」，星级与"见没见过"无关；
     #   且 star_score 在「选择惊世奇迹」屏实测不准（两张都是 4 个方块，却读成 2 / 3）——
@@ -342,8 +381,8 @@ def pick_card(bgr):
     if greens:
         greens.sort(key=lambda it: (-it["star"], it["idx"]))
         return greens[0]["idx"], {"rule": "green_mark", "detail": info}
-    # ③ 无标 ⇒ 取最左（与 M7A 的兜底一致）
-    return 0, {"rule": "no_mark_leftmost", "detail": info}
+    # ③ 无标 ⇒ 取最左（与 M7A 的兜底一致）；**只在有卡的槽里取**
+    return present[0], {"rule": "no_mark_leftmost", "detail": info}
 
 
 #: 采样目录（每次遇到选择页存一张整屏，供以后标定星级/标记；同类每会话只存一张）
