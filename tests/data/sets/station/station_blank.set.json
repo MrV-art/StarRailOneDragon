@@ -1,0 +1,26 @@
+{
+  "name": "station_blank",
+  "class_cn": "空白",
+  "kind": "template",
+  "description": "站点卡图标·空白（模板=图标块 215x257；搜索窗=大窗 307x306，滑窗容差）",
+  "templates": [
+    "tests/data/station_icons/tiles/station_blank.jpg"
+  ],
+  "scales": [
+    0.92,
+    0.96,
+    1.0,
+    1.04,
+    1.08
+  ],
+  "threshold": 0.81,
+  "positives": [
+    "tests/data/station_icons/samples/0736_012917__2.jpg",
+    "tests/data/station_icons/samples/0823_022618__1.jpg",
+    "tests/data/station_icons/samples/0823_022618__2.jpg",
+    "tests/data/station_icons/samples/0900_075332__2.jpg",
+    "tests/data/station_icons/samples/0949_080724__2.jpg",
+    "tests/data/station_icons/samples/1292_113410__2.jpg"
+  ],
+  "negatives": []
+}

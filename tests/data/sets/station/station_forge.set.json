@@ -1,0 +1,25 @@
+{
+  "name": "station_forge",
+  "class_cn": "铸造",
+  "kind": "template",
+  "description": "站点卡图标·铸造（模板=图标块 215x257；搜索窗=大窗 307x306，滑窗容差）",
+  "templates": [
+    "tests/data/station_icons/tiles/station_forge.jpg"
+  ],
+  "scales": [
+    0.92,
+    0.96,
+    1.0,
+    1.04,
+    1.08
+  ],
+  "threshold": 0.88,
+  "positives": [
+    "tests/data/station_icons/samples/0703_001228__2.jpg",
+    "tests/data/station_icons/samples/0823_022618__0.jpg",
+    "tests/data/station_icons/samples/0980_101625__2.jpg",
+    "tests/data/station_icons/samples/0994_101909__2.jpg",
+    "tests/data/station_icons/samples/1404_184939__2.jpg"
+  ],
+  "negatives": []
+}

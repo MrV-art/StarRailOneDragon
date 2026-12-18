@@ -1,0 +1,29 @@
+{
+  "name": "station_shop",
+  "class_cn": "商店",
+  "kind": "template",
+  "description": "站点卡图标·商店（模板=图标块 215x257；搜索窗=大窗 307x306，滑窗容差）",
+  "templates": [
+    "tests/data/station_icons/tiles/station_shop.jpg"
+  ],
+  "scales": [
+    0.92,
+    0.96,
+    1.0,
+    1.04,
+    1.08
+  ],
+  "threshold": 0.8,
+  "positives": [
+    "tests/data/station_icons/samples/0774_014117__1.jpg",
+    "tests/data/station_icons/samples/0837_022949__1.jpg",
+    "tests/data/station_icons/samples/0900_075332__1.jpg",
+    "tests/data/station_icons/samples/0949_080724__1.jpg",
+    "tests/data/station_icons/samples/0980_101625__1.jpg",
+    "tests/data/station_icons/samples/0994_101909__0.jpg",
+    "tests/data/station_icons/samples/0994_101909__1.jpg",
+    "tests/data/station_icons/samples/1099_105319__2.jpg",
+    "tests/data/station_icons/samples/1305_113642__2.jpg"
+  ],
+  "negatives": []
+}

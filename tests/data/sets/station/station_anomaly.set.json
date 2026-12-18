@@ -1,0 +1,32 @@
+{
+  "name": "station_anomaly",
+  "class_cn": "异常",
+  "kind": "template",
+  "description": "站点卡图标·异常（模板=图标块 215x257；搜索窗=大窗 307x306，滑窗容差）",
+  "templates": [
+    "tests/data/station_icons/tiles/station_anomaly.jpg"
+  ],
+  "scales": [
+    0.92,
+    0.96,
+    1.0,
+    1.04,
+    1.08
+  ],
+  "threshold": 0.94,
+  "positives": [
+    "tests/data/station_icons/samples/0774_014117__0.jpg",
+    "tests/data/station_icons/samples/0887_074942__1.jpg",
+    "tests/data/station_icons/samples/0996_102252__1.jpg",
+    "tests/data/station_icons/samples/1014_102747__0.jpg",
+    "tests/data/station_icons/samples/1014_102747__1.jpg",
+    "tests/data/station_icons/samples/1055_104131__2.jpg",
+    "tests/data/station_icons/samples/1099_105319__1.jpg",
+    "tests/data/station_icons/samples/1292_113410__0.jpg",
+    "tests/data/station_icons/samples/1305_113642__1.jpg",
+    "tests/data/station_icons/samples/1370_144430__1.jpg",
+    "tests/data/station_icons/samples/1402_184551__0.jpg",
+    "tests/data/station_icons/samples/1404_184939__0.jpg"
+  ],
+  "negatives": []
+}

@@ -1,0 +1,280 @@
+{
+  "samples": [
+    {
+      "file": "tests/data/station_icons/samples/0703_001228__0.jpg",
+      "truth": "station_event"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0703_001228__1.jpg",
+      "truth": "station_wealth"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0703_001228__2.jpg",
+      "truth": "station_forge"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0736_012917__0.jpg",
+      "truth": "station_event"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0736_012917__1.jpg",
+      "truth": "station_wealth"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0736_012917__2.jpg",
+      "truth": "station_blank"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0751_013306__0.jpg",
+      "truth": "station_event"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0751_013306__1.jpg",
+      "truth": "station_wealth"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0751_013306__2.jpg",
+      "truth": "station_reward"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0774_014117__0.jpg",
+      "truth": "station_anomaly"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0774_014117__1.jpg",
+      "truth": "station_shop"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0774_014117__2.jpg",
+      "truth": "station_reward"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0788_014518__0.jpg",
+      "truth": "station_battle"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0788_014518__1.jpg",
+      "truth": "station_event"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0788_014518__2.jpg",
+      "truth": "station_adventure"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0823_022618__0.jpg",
+      "truth": "station_forge"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0823_022618__1.jpg",
+      "truth": "station_blank"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0823_022618__2.jpg",
+      "truth": "station_blank"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0837_022949__0.jpg",
+      "truth": "station_wealth"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0837_022949__1.jpg",
+      "truth": "station_shop"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0837_022949__2.jpg",
+      "truth": "station_adventure"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0887_074942__0.jpg",
+      "truth": "station_elite"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0887_074942__1.jpg",
+      "truth": "station_anomaly"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0887_074942__2.jpg",
+      "truth": "station_event"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0900_075332__0.jpg",
+      "truth": "station_event"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0900_075332__1.jpg",
+      "truth": "station_shop"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0900_075332__2.jpg",
+      "truth": "station_blank"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0932_080149__0.jpg",
+      "truth": "station_battle"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0932_080149__1.jpg",
+      "truth": "station_battle"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0932_080149__2.jpg",
+      "truth": "station_reward"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0949_080724__0.jpg",
+      "truth": "station_event"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0949_080724__1.jpg",
+      "truth": "station_shop"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0949_080724__2.jpg",
+      "truth": "station_blank"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0980_101625__0.jpg",
+      "truth": "station_battle"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0980_101625__1.jpg",
+      "truth": "station_shop"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0980_101625__2.jpg",
+      "truth": "station_forge"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0994_101909__0.jpg",
+      "truth": "station_shop"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0994_101909__1.jpg",
+      "truth": "station_shop"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0994_101909__2.jpg",
+      "truth": "station_forge"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0996_102252__0.jpg",
+      "truth": "station_battle"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0996_102252__1.jpg",
+      "truth": "station_anomaly"
+    },
+    {
+      "file": "tests/data/station_icons/samples/0996_102252__2.jpg",
+      "truth": "station_wealth"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1014_102747__0.jpg",
+      "truth": "station_anomaly"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1014_102747__1.jpg",
+      "truth": "station_anomaly"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1014_102747__2.jpg",
+      "truth": "station_adventure"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1055_104131__0.jpg",
+      "truth": "station_elite"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1055_104131__1.jpg",
+      "truth": "station_battle"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1055_104131__2.jpg",
+      "truth": "station_anomaly"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1077_104730__0.jpg",
+      "truth": "station_battle"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1077_104730__1.jpg",
+      "truth": "station_wealth"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1077_104730__2.jpg",
+      "truth": "station_adventure"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1099_105319__0.jpg",
+      "truth": "station_battle"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1099_105319__1.jpg",
+      "truth": "station_anomaly"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1099_105319__2.jpg",
+      "truth": "station_shop"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1292_113410__0.jpg",
+      "truth": "station_anomaly"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1292_113410__1.jpg",
+      "truth": "station_adventure"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1292_113410__2.jpg",
+      "truth": "station_blank"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1305_113642__0.jpg",
+      "truth": "station_battle"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1305_113642__1.jpg",
+      "truth": "station_anomaly"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1305_113642__2.jpg",
+      "truth": "station_shop"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1370_144430__0.jpg",
+      "truth": "station_battle"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1370_144430__1.jpg",
+      "truth": "station_anomaly"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1370_144430__2.jpg",
+      "truth": "station_wealth"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1402_184551__0.jpg",
+      "truth": "station_anomaly"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1402_184551__1.jpg",
+      "truth": "station_event"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1402_184551__2.jpg",
+      "truth": "station_adventure"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1404_184939__0.jpg",
+      "truth": "station_anomaly"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1404_184939__1.jpg",
+      "truth": "station_adventure"
+    },
+    {
+      "file": "tests/data/station_icons/samples/1404_184939__2.jpg",
+      "truth": "station_forge"
+    }
+  ]
+}
