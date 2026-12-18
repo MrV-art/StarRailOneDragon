@@ -48,7 +48,10 @@ def load_sets(sets_dir: str = "tests/data/sets") -> dict:
 
 def load_samples(path: str = "tests/data/sets/samples.json") -> list:
     """读评测样本：``[{"file": ..., "truth": ...}]``。"""
-    return json.loads(_abs(path).read_text(encoding="utf-8"))["samples"]
+    d = json.loads(_abs(path).read_text(encoding="utf-8"))
+    # ★ 2026-12-19：两种形状都收 —— 图像类样本是 {"samples": [...]}（recog_sets 约定）；
+    #   文字类（prompt_text）是裸列表（recog_text 的约定）。统一在这里兜住，报告/工具不用各写一份。
+    return d["samples"] if isinstance(d, dict) else d
 
 
 def _imread_any(path, flag):
