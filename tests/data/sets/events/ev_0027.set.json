@@ -1,0 +1,22 @@
+{
+ "name": "ev_0027",
+ "kind": "template",
+ "description": "事件画：eventsv7巨狮竞技（别名 3 条：eventsc巨狮竞技, eventsev0029, eventsv7巨狮竞技…）",
+ "templates": [
+  "assets/du/events/clean/ev_0027.png"
+ ],
+ "scales": [
+  1.0
+ ],
+ "threshold": 0.96,
+ "positives": [
+  "assets/du/events_all/events__ev_0029.png",
+  "assets/du/events_all/events_c__巨狮竞技.png",
+  "assets/du/events_all/events_v7__巨狮竞技.png",
+  "assets/du/events_c/巨狮竞技.png"
+ ],
+ "negatives": [
+  "assets/du/negatives/crops",
+  "assets/du/negatives/frames"
+ ]
+}

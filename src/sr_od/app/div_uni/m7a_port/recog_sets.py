@@ -51,6 +51,16 @@ def load_samples(path: str = "tests/data/sets/samples.json") -> list:
     return json.loads(_abs(path).read_text(encoding="utf-8"))["samples"]
 
 
+def _imread_any(path, flag):
+    """读图：走 np.fromfile + imdecode —— **Windows 下 cv2.imread 打不开中文路径**（事件语料全是中文名）。"""
+    import numpy as _np
+
+    try:
+        buf = _np.fromfile(str(path), dtype=_np.uint8)
+        return cv2.imdecode(buf, flag) if buf.size else None
+    except Exception:
+        return None
+
 def _gray(img):
     if img is None:
         return None
@@ -68,7 +78,7 @@ def match_templates(frame_bgr, templates, scales) -> dict:
     fh, fw = gray.shape[:2]
     best_score, best = -1.0, {"template": None, "scale": None, "where": None}
     for tp in (templates or []):
-        t0 = cv2.imread(str(_abs(tp)), cv2.IMREAD_GRAYSCALE)
+        t0 = _imread_any(_abs(tp), cv2.IMREAD_GRAYSCALE)
         if t0 is None:
             continue
         for sc in (scales or [1.0]):
@@ -124,7 +134,7 @@ def confusion(specs: dict, samples: list) -> dict:
     rows = []
     for s in samples:
         truth = str(s.get("truth"))
-        img = cv2.imread(str(_abs(s["file"])), cv2.IMREAD_COLOR)
+        img = _imread_any(_abs(s["file"]), cv2.IMREAD_COLOR)
         if img is None:
             rows.append({"file": s["file"], "truth": truth, "pred": "MISSING",
                          "score": None, "margin": None, "scores": {}})

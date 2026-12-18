@@ -1,0 +1,21 @@
+{
+ "name": "ev_0039",
+ "kind": "template",
+ "description": "事件画：eventsv7菠萝面包（别名 2 条：eventsev0037, eventsv7菠萝面包…）",
+ "templates": [
+  "assets/du/events/clean/ev_0039.png"
+ ],
+ "scales": [
+  1.0
+ ],
+ "threshold": 0.96,
+ "positives": [
+  "assets/du/events_all/events__ev_0037.png",
+  "assets/du/events_all/events_v7__菠萝面包.png",
+  "assets/du/events_b/菠萝面包.png"
+ ],
+ "negatives": [
+  "assets/du/negatives/crops",
+  "assets/du/negatives/frames"
+ ]
+}

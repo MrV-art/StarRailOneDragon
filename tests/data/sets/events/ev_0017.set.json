@@ -1,0 +1,23 @@
+{
+ "name": "ev_0017",
+ "kind": "template",
+ "description": "事件画：eventsv7商店街一番战（别名 4 条：eventsc商店街一番战, eventsev0018, eventsv7商店街一番战…）",
+ "templates": [
+  "assets/du/events/clean/ev_0017.png"
+ ],
+ "scales": [
+  1.0
+ ],
+ "threshold": 0.96,
+ "positives": [
+  "assets/du/events_all/events__ev_0018.png",
+  "assets/du/events_all/events_c__商店街一番战.png",
+  "assets/du/events_all/events_v7__商店街一番战.png",
+  "assets/du/events_all/events_v7__妙笔生花.png",
+  "assets/du/events_c/商店街一番战.png"
+ ],
+ "negatives": [
+  "assets/du/negatives/crops",
+  "assets/du/negatives/frames"
+ ]
+}

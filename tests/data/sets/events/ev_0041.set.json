@@ -1,0 +1,20 @@
+{
+ "name": "ev_0041",
+ "kind": "template",
+ "description": "事件画：eventsd三只小猪（别名 1 条：eventsd三只小猪…）",
+ "templates": [
+  "assets/du/events/clean/ev_0041.png"
+ ],
+ "scales": [
+  1.0
+ ],
+ "threshold": 0.96,
+ "positives": [
+  "assets/du/events_all/events_d__三只小猪.png",
+  "assets/du/events_d/三只小猪.png"
+ ],
+ "negatives": [
+  "assets/du/negatives/crops",
+  "assets/du/negatives/frames"
+ ]
+}

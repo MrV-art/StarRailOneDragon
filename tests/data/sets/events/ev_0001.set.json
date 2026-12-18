@@ -1,0 +1,24 @@
+{
+ "name": "ev_0001",
+ "kind": "template",
+ "description": "事件画：eventsd杰姆-哈克与杰姆-哈尔（别名 16 条：eventsc天外大合唱, eventsd杰姆-哈克与杰姆-哈尔, eventsev0001…）",
+ "templates": [
+  "assets/du/events/clean/ev_0001.png"
+ ],
+ "scales": [
+  1.0
+ ],
+ "threshold": 0.96,
+ "positives": [
+  "assets/du/events_all/events__ev_0001.png",
+  "assets/du/events_all/events_c__天外大合唱.png",
+  "assets/du/events_all/events_d__杰姆-哈克与杰姆-哈尔.png",
+  "assets/du/events_all/events_v7__作弊代码(其一).png",
+  "assets/du/events_all/events_v7__天外大合唱.png",
+  "assets/du/events_all/events_v7__尼尔迪斯牌(灯鱼篇).png"
+ ],
+ "negatives": [
+  "assets/du/negatives/crops",
+  "assets/du/negatives/frames"
+ ]
+}

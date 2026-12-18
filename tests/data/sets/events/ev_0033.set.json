@@ -1,0 +1,20 @@
+{
+ "name": "ev_0033",
+ "kind": "template",
+ "description": "事件画：eventsv7奇美拉辩工作（别名 2 条：eventsev0028, eventsv7奇美拉辩工作…）",
+ "templates": [
+  "assets/du/events/clean/ev_0033.png"
+ ],
+ "scales": [
+  1.0
+ ],
+ "threshold": 0.96,
+ "positives": [
+  "assets/du/events_all/events__ev_0028.png",
+  "assets/du/events_all/events_v7__奇美拉辩工作.png"
+ ],
+ "negatives": [
+  "assets/du/negatives/crops",
+  "assets/du/negatives/frames"
+ ]
+}

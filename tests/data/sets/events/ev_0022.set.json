@@ -1,0 +1,21 @@
+{
+ "name": "ev_0022",
+ "kind": "template",
+ "description": "事件画：eventsv7火漆商人(其一)（别名 3 条：eventsev0022, eventsv7火漆商人(其一), eventsv7迷宫双门…）",
+ "templates": [
+  "assets/du/events/clean/ev_0022.png"
+ ],
+ "scales": [
+  1.0
+ ],
+ "threshold": 0.96,
+ "positives": [
+  "assets/du/events_all/events__ev_0022.png",
+  "assets/du/events_all/events_v7__火漆商人_(其一).png",
+  "assets/du/events_all/events_v7__迷宫双门.png"
+ ],
+ "negatives": [
+  "assets/du/negatives/crops",
+  "assets/du/negatives/frames"
+ ]
+}

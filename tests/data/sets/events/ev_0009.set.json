@@ -1,0 +1,23 @@
+{
+ "name": "ev_0009",
+ "kind": "template",
+ "description": "事件画：eventsv7维护市容(塔奥牌)（别名 5 条：eventsev0006, eventsv7假期商人, eventsv7啊，甜美的复仇(其一)…）",
+ "templates": [
+  "assets/du/events/clean/ev_0009.png"
+ ],
+ "scales": [
+  1.0
+ ],
+ "threshold": 0.96,
+ "positives": [
+  "assets/du/events_all/events__ev_0006.png",
+  "assets/du/events_all/events_v7__假期商人.png",
+  "assets/du/events_all/events_v7__啊，甜美的复仇（其一).png",
+  "assets/du/events_all/events_v7__维护市容（区域）.png",
+  "assets/du/events_all/events_v7__维护市容（塔奥牌）.png"
+ ],
+ "negatives": [
+  "assets/du/negatives/crops",
+  "assets/du/negatives/frames"
+ ]
+}

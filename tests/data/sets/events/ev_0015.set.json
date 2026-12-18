@@ -1,0 +1,22 @@
+{
+ "name": "ev_0015",
+ "kind": "template",
+ "description": "事件画：eventsv7冥界航行（别名 4 条：eventsev0013, eventsv7冥界航行, eventsv7海之声…）",
+ "templates": [
+  "assets/du/events/clean/ev_0015.png"
+ ],
+ "scales": [
+  1.0
+ ],
+ "threshold": 0.96,
+ "positives": [
+  "assets/du/events_all/events__ev_0013.png",
+  "assets/du/events_all/events_v7__冥界航行.png",
+  "assets/du/events_all/events_v7__海之声.png",
+  "assets/du/events_all/events_v7__腐败交易.png"
+ ],
+ "negatives": [
+  "assets/du/negatives/crops",
+  "assets/du/negatives/frames"
+ ]
+}

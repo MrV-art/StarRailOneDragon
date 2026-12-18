@@ -1,0 +1,20 @@
+{
+ "name": "ev_0037",
+ "kind": "template",
+ "description": "事件画：eventsv7棉花糖号（别名 2 条：eventsev0034, eventsv7棉花糖号…）",
+ "templates": [
+  "assets/du/events/clean/ev_0037.png"
+ ],
+ "scales": [
+  1.0
+ ],
+ "threshold": 0.96,
+ "positives": [
+  "assets/du/events_all/events__ev_0034.png",
+  "assets/du/events_all/events_v7__棉花糖号.png"
+ ],
+ "negatives": [
+  "assets/du/negatives/crops",
+  "assets/du/negatives/frames"
+ ]
+}

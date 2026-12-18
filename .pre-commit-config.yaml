@@ -204,6 +204,13 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      # 素材库索引校验（作者 2026-12-18）：防止「有素材却忘了」—— 新人也能知道有什么（material_index.py）
+      - id: asset-index
+        name: 素材目录（只校验是否过期；过期请手动生成）
+        entry: S:/_PROGRAM_Python/python.exe tools/dbg/material_index.py --check
+        language: system
+        pass_filenames: false
+        always_run: true
       # ⑰ 手动单步素材必须转成回归（作者 2026-12-10 硬护栏）
       #    由来：一天里三次踩同一类坑（坐标点空/模板命中上一行/阶段行只读半截），
       #    每次都是「我手点通了但没变成断言」⇒ 第二天又错。

@@ -1,0 +1,22 @@
+{
+ "name": "ev_0023",
+ "kind": "template",
+ "description": "事件画：eventsv7像素世界･隐藏关（别名 3 条：eventsd像素世界, eventsev0023, eventsv7像素世界･隐藏关…）",
+ "templates": [
+  "assets/du/events/clean/ev_0023.png"
+ ],
+ "scales": [
+  1.0
+ ],
+ "threshold": 0.96,
+ "positives": [
+  "assets/du/events_all/events__ev_0023.png",
+  "assets/du/events_all/events_d__像素世界.png",
+  "assets/du/events_all/events_v7__像素世界･隐藏关.png",
+  "assets/du/events_b/像素世界･隐藏关.png"
+ ],
+ "negatives": [
+  "assets/du/negatives/crops",
+  "assets/du/negatives/frames"
+ ]
+}

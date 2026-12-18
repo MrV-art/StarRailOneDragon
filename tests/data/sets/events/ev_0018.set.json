@@ -1,0 +1,21 @@
+{
+ "name": "ev_0018",
+ "kind": "template",
+ "description": "事件画：eventsv7冒牌治安官（别名 3 条：eventsev0017, eventsv7冒牌治安官, eventsv7酒馆饮品…）",
+ "templates": [
+  "assets/du/events/clean/ev_0018.png"
+ ],
+ "scales": [
+  1.0
+ ],
+ "threshold": 0.96,
+ "positives": [
+  "assets/du/events_all/events__ev_0017.png",
+  "assets/du/events_all/events_v7__冒牌治安官.png",
+  "assets/du/events_all/events_v7__酒馆饮品.png"
+ ],
+ "negatives": [
+  "assets/du/negatives/crops",
+  "assets/du/negatives/frames"
+ ]
+}

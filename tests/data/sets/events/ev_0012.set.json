@@ -1,0 +1,24 @@
+{
+ "name": "ev_0012",
+ "kind": "template",
+ "description": "事件画：eventsv7寰宇舞者的启示（别名 5 条：eventsc伶人戏法, eventsev0012, eventsv7伶人戏法…）",
+ "templates": [
+  "assets/du/events/clean/ev_0012.png"
+ ],
+ "scales": [
+  1.0
+ ],
+ "threshold": 0.96,
+ "positives": [
+  "assets/du/events_all/events__ev_0012.png",
+  "assets/du/events_all/events_c__伶人戏法.png",
+  "assets/du/events_all/events_v7__伶人戏法.png",
+  "assets/du/events_all/events_v7__寰宇舞者的启示.png",
+  "assets/du/events_all/events_v7__抹色彩.png",
+  "assets/du/events_b/寰宇舞者的启示.png"
+ ],
+ "negatives": [
+  "assets/du/negatives/crops",
+  "assets/du/negatives/frames"
+ ]
+}

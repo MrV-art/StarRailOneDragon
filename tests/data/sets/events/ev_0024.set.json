@@ -1,0 +1,23 @@
+{
+ "name": "ev_0024",
+ "kind": "template",
+ "description": "事件画：eventsv7危险投喂（别名 3 条：eventsc危险投喂, eventsev0024, eventsv7危险投喂…）",
+ "templates": [
+  "assets/du/events/clean/ev_0024.png"
+ ],
+ "scales": [
+  1.0
+ ],
+ "threshold": 0.96,
+ "positives": [
+  "assets/du/events_all/events__ev_0024.png",
+  "assets/du/events_all/events_c__危险投喂.png",
+  "assets/du/events_all/events_v7__危险投喂.png",
+  "assets/du/events_b/危险投喂.png",
+  "assets/du/events_c/危险投喂.png"
+ ],
+ "negatives": [
+  "assets/du/negatives/crops",
+  "assets/du/negatives/frames"
+ ]
+}

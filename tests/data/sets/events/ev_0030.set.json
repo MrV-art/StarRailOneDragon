@@ -1,0 +1,22 @@
+{
+ "name": "ev_0030",
+ "kind": "template",
+ "description": "事件画：eventsv7速度与引擎（别名 3 条：eventsc速度与引擎, eventsev0039, eventsv7速度与引擎…）",
+ "templates": [
+  "assets/du/events/clean/ev_0030.png"
+ ],
+ "scales": [
+  1.0
+ ],
+ "threshold": 0.96,
+ "positives": [
+  "assets/du/events_all/events__ev_0039.png",
+  "assets/du/events_all/events_c__速度与引擎.png",
+  "assets/du/events_all/events_v7__速度与引擎.png",
+  "assets/du/events_c/速度与引擎.png"
+ ],
+ "negatives": [
+  "assets/du/negatives/crops",
+  "assets/du/negatives/frames"
+ ]
+}

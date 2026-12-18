@@ -1,0 +1,21 @@
+{
+ "name": "ev_0019",
+ "kind": "template",
+ "description": "事件画：eventsv7垂钓仪式（别名 3 条：eventsev0019, eventsv7垂钓仪式, eventsv7跳蚤市场…）",
+ "templates": [
+  "assets/du/events/clean/ev_0019.png"
+ ],
+ "scales": [
+  1.0
+ ],
+ "threshold": 0.96,
+ "positives": [
+  "assets/du/events_all/events__ev_0019.png",
+  "assets/du/events_all/events_v7__垂钓仪式.png",
+  "assets/du/events_all/events_v7__跳蚤市场.png"
+ ],
+ "negatives": [
+  "assets/du/negatives/crops",
+  "assets/du/negatives/frames"
+ ]
+}

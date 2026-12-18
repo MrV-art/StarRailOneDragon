@@ -1,0 +1,22 @@
+{
+ "name": "ev_0016",
+ "kind": "template",
+ "description": "事件画：eventsv7贤人之路(其一)（别名 4 条：eventsev0016, eventsv7贤人之路(其一), eventsv7贤人之路(其二)…）",
+ "templates": [
+  "assets/du/events/clean/ev_0016.png"
+ ],
+ "scales": [
+  1.0
+ ],
+ "threshold": 0.96,
+ "positives": [
+  "assets/du/events_all/events__ev_0016.png",
+  "assets/du/events_all/events_v7__贤人之路（其一).png",
+  "assets/du/events_all/events_v7__贤人之路（其二）.png",
+  "assets/du/events_all/events_v7__贤入之路（具一.png"
+ ],
+ "negatives": [
+  "assets/du/negatives/crops",
+  "assets/du/negatives/frames"
+ ]
+}

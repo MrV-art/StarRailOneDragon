@@ -1,0 +1,23 @@
+{
+ "name": "ev_0011",
+ "kind": "template",
+ "description": "事件画：eventsv7特别优惠（别名 5 条：eventsev0011, eventsv7熔岩, eventsv7特别优惠…）",
+ "templates": [
+  "assets/du/events/clean/ev_0011.png"
+ ],
+ "scales": [
+  1.0
+ ],
+ "threshold": 0.96,
+ "positives": [
+  "assets/du/events_all/events__ev_0011.png",
+  "assets/du/events_all/events_v7__熔岩.png",
+  "assets/du/events_all/events_v7__特别优惠.png",
+  "assets/du/events_all/events_v7__红色诱惑.png",
+  "assets/du/events_all/events_v7__销售蓝海.png"
+ ],
+ "negatives": [
+  "assets/du/negatives/crops",
+  "assets/du/negatives/frames"
+ ]
+}

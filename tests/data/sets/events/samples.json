@@ -1,0 +1,877 @@
+{
+ "samples": [
+  {
+   "file": "assets/du/events_all/events__ev_0001.png",
+   "truth": "ev_0001"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0002.png",
+   "truth": "ev_0002"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0003.png",
+   "truth": "ev_0003"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0004.png",
+   "truth": "ev_0004"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0005.png",
+   "truth": "ev_0006"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0006.png",
+   "truth": "ev_0009"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0007.png",
+   "truth": "ev_0010"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0008.png",
+   "truth": "ev_0005"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0009.png",
+   "truth": "ev_0007"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0010.png",
+   "truth": "ev_0008"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0011.png",
+   "truth": "ev_0011"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0012.png",
+   "truth": "ev_0012"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0013.png",
+   "truth": "ev_0015"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0014.png",
+   "truth": "ev_0013"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0015.png",
+   "truth": "ev_0014"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0016.png",
+   "truth": "ev_0016"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0017.png",
+   "truth": "ev_0018"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0018.png",
+   "truth": "ev_0017"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0019.png",
+   "truth": "ev_0019"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0020.png",
+   "truth": "ev_0020"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0021.png",
+   "truth": "ev_0021"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0022.png",
+   "truth": "ev_0022"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0023.png",
+   "truth": "ev_0023"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0024.png",
+   "truth": "ev_0024"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0025.png",
+   "truth": "ev_0025"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0026.png",
+   "truth": "ev_0032"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0027.png",
+   "truth": "ev_0026"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0028.png",
+   "truth": "ev_0033"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0029.png",
+   "truth": "ev_0027"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0030.png",
+   "truth": "ev_0028"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0031.png",
+   "truth": "ev_0034"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0032.png",
+   "truth": "ev_0035"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0033.png",
+   "truth": "ev_0036"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0034.png",
+   "truth": "ev_0037"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0035.png",
+   "truth": "ev_0038"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0036.png",
+   "truth": "ev_0029"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0037.png",
+   "truth": "ev_0039"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0038.png",
+   "truth": "ev_0040"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0039.png",
+   "truth": "ev_0030"
+  },
+  {
+   "file": "assets/du/events_all/events__ev_0040.png",
+   "truth": "ev_0031"
+  },
+  {
+   "file": "assets/du/events_all/events_c__人生如菜（其一).png",
+   "truth": "ev_0002"
+  },
+  {
+   "file": "assets/du/events_all/events_c__伶人戏法.png",
+   "truth": "ev_0012"
+  },
+  {
+   "file": "assets/du/events_all/events_c__危险投喂.png",
+   "truth": "ev_0024"
+  },
+  {
+   "file": "assets/du/events_all/events_c__厨王争霸.png",
+   "truth": "ev_0025"
+  },
+  {
+   "file": "assets/du/events_all/events_c__商店街一番战.png",
+   "truth": "ev_0017"
+  },
+  {
+   "file": "assets/du/events_all/events_c__培养皿.png",
+   "truth": "ev_0026"
+  },
+  {
+   "file": "assets/du/events_all/events_c__天外大合唱.png",
+   "truth": "ev_0001"
+  },
+  {
+   "file": "assets/du/events_all/events_c__奇物修理专家.png",
+   "truth": "ev_0013"
+  },
+  {
+   "file": "assets/du/events_all/events_c__巨狮竞技.png",
+   "truth": "ev_0027"
+  },
+  {
+   "file": "assets/du/events_all/events_c__帝国遗产.png",
+   "truth": "ev_0007"
+  },
+  {
+   "file": "assets/du/events_all/events_c__归来的岁阳.png",
+   "truth": "ev_0028"
+  },
+  {
+   "file": "assets/du/events_all/events_c__星际和平投资机器.png",
+   "truth": "ev_0005"
+  },
+  {
+   "file": "assets/du/events_all/events_c__来交换礼物吧.png",
+   "truth": "ev_0008"
+  },
+  {
+   "file": "assets/du/events_all/events_c__沉吟者.png",
+   "truth": "ev_0004"
+  },
+  {
+   "file": "assets/du/events_all/events_c__生命分岔(其一).png",
+   "truth": "ev_0003"
+  },
+  {
+   "file": "assets/du/events_all/events_c__祈祷正匆忙.png",
+   "truth": "ev_0014"
+  },
+  {
+   "file": "assets/du/events_all/events_c__纯美骑士的帮助.png",
+   "truth": "ev_0029"
+  },
+  {
+   "file": "assets/du/events_all/events_c__速度与引擎.png",
+   "truth": "ev_0030"
+  },
+  {
+   "file": "assets/du/events_all/events_c__骇客与水手.png",
+   "truth": "ev_0031"
+  },
+  {
+   "file": "assets/du/events_all/events_d__三只小猪.png",
+   "truth": "ev_0041"
+  },
+  {
+   "file": "assets/du/events_all/events_d__像素世界.png",
+   "truth": "ev_0023"
+  },
+  {
+   "file": "assets/du/events_all/events_d__杰姆-哈克与杰姆-哈尔.png",
+   "truth": "ev_0001"
+  },
+  {
+   "file": "assets/du/events_all/events_d__谢债发行机.png",
+   "truth": "ev_0005"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__人如菜(其一).png",
+   "truth": "ev_0002"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__人如菜(其三).png",
+   "truth": "ev_0002"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__人如菜（其二）.png",
+   "truth": "ev_0002"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__人生如菜（其一).png",
+   "truth": "ev_0002"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__人生如菜（其三).png",
+   "truth": "ev_0002"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__人生如菜（其二）.png",
+   "truth": "ev_0002"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__伶人戏法.png",
+   "truth": "ev_0012"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__作弊代码(其一).png",
+   "truth": "ev_0001"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__俣拟于由（具一）.png",
+   "truth": "ev_0006"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__假期商人.png",
+   "truth": "ev_0009"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__像素世界･隐藏关.png",
+   "truth": "ev_0023"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__冒牌治安官.png",
+   "truth": "ev_0018"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__冒牌眷属.png",
+   "truth": "ev_0003"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__冥界航行.png",
+   "truth": "ev_0015"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__出手时机.png",
+   "truth": "ev_0003"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__剑术练习.png",
+   "truth": "ev_0003"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__危险投喂.png",
+   "truth": "ev_0024"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__厨王争霸.png",
+   "truth": "ev_0025"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__周期性大魔王.png",
+   "truth": "ev_0010"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__咔嚓——星际和平银行！(其一).png",
+   "truth": "ev_0005"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__咔嚓一—星际和平银行！(其一).png",
+   "truth": "ev_0005"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__咔嚓星际和平银行！(其).png",
+   "truth": "ev_0005"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__商店街一番战.png",
+   "truth": "ev_0017"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__啊，甜美的复仇（其一).png",
+   "truth": "ev_0009"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__垂钓仪式.png",
+   "truth": "ev_0019"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__垃圾交响曲.png",
+   "truth": "ev_0032"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__培养皿.png",
+   "truth": "ev_0026"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__多数派报告.png",
+   "truth": "ev_0020"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__多洛斯骰子.png",
+   "truth": "ev_0003"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__天外大合唱.png",
+   "truth": "ev_0001"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__奇物修理专家.png",
+   "truth": "ev_0013"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__奇美拉辩工作.png",
+   "truth": "ev_0033"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__如菜(其).png",
+   "truth": "ev_0002"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__妙笔生花.png",
+   "truth": "ev_0017"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__孤独，太空美虫，模拟宇宙（其一).png",
+   "truth": "ev_0006"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__孤独，太空美虫，模拟宇宙（其二).png",
+   "truth": "ev_0006"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__孤独，太空美虫，模拟宇宙（其二）.png",
+   "truth": "ev_0006"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__完美_挑战！.png",
+   "truth": "ev_0013"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__宿敌(其三).png",
+   "truth": "ev_0007"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__宿敌（其一）.png",
+   "truth": "ev_0007"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__宿敌（其二.png",
+   "truth": "ev_0007"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__寰宇舞者的启示.png",
+   "truth": "ev_0012"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__尼尔迪斯牌(灯鱼篇).png",
+   "truth": "ev_0001"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__巨狮竞技.png",
+   "truth": "ev_0027"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__帝国遗产.png",
+   "truth": "ev_0007"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__幻月之下（烬土).png",
+   "truth": "ev_0021"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__幽默，崭新出厂.png",
+   "truth": "ev_0006"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__异种收容.png",
+   "truth": "ev_0001"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__归来的岁阳.png",
+   "truth": "ev_0028"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__征服天空_(其一).png",
+   "truth": "ev_0034"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__成功的标准比.png",
+   "truth": "ev_0001"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__我们是牛仔.png",
+   "truth": "ev_0010"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__投喂季.png",
+   "truth": "ev_0035"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__抹色彩.png",
+   "truth": "ev_0012"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__掏垃圾桶大师.png",
+   "truth": "ev_0001"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__时间银行_(其一).png",
+   "truth": "ev_0008"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__时间银行_(其二).png",
+   "truth": "ev_0008"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__昔涟.png",
+   "truth": "ev_0036"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__星际和平投资机器.png",
+   "truth": "ev_0005"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__机器人销售终端.png",
+   "truth": "ev_0008"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__来交换礼物吧.png",
+   "truth": "ev_0008"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__棉花糖号.png",
+   "truth": "ev_0037"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__棋中戏.png",
+   "truth": "ev_0014"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__沉吟者.png",
+   "truth": "ev_0004"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__海之声.png",
+   "truth": "ev_0015"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__火漆商人_(其一).png",
+   "truth": "ev_0022"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__熔岩.png",
+   "truth": "ev_0011"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__特别优惠.png",
+   "truth": "ev_0011"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__猜拳游戏.png",
+   "truth": "ev_0010"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__生命分岔（其一).png",
+   "truth": "ev_0003"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__祈祷正匆忙.png",
+   "truth": "ev_0014"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__神秘链接.png",
+   "truth": "ev_0038"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__神赐珍宝(其一).png",
+   "truth": "ev_0004"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__童话国度.png",
+   "truth": "ev_0021"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__筑城者.png",
+   "truth": "ev_0001"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__红色诱惑.png",
+   "truth": "ev_0011"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__纯美骑士的帮助.png",
+   "truth": "ev_0029"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__维护市容（区域）.png",
+   "truth": "ev_0009"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__维护市容（塔奥牌）.png",
+   "truth": "ev_0009"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__联名产品.png",
+   "truth": "ev_0013"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__腐败交易.png",
+   "truth": "ev_0015"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__自灭者的火种.png",
+   "truth": "ev_0001"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__英雄的诞生(其一）.png",
+   "truth": "ev_0004"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__英雄的诞生_（其二）.png",
+   "truth": "ev_0004"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__英雄的诞生（其三）.png",
+   "truth": "ev_0004"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__菠萝面包.png",
+   "truth": "ev_0039"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__观星机器.png",
+   "truth": "ev_0014"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__规划航线.png",
+   "truth": "ev_0040"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__语义不符.png",
+   "truth": "ev_0010"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__賞金猎人.png",
+   "truth": "ev_0001"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__贤人之路（其一).png",
+   "truth": "ev_0016"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__贤人之路（其二）.png",
+   "truth": "ev_0016"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__贤入之路（具一.png",
+   "truth": "ev_0016"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__赏金猎人.png",
+   "truth": "ev_0001"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__超验之镜（其一）.png",
+   "truth": "ev_0001"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__超验之镜（其二）.png",
+   "truth": "ev_0001"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__跳蚤市场.png",
+   "truth": "ev_0019"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__运输任务.png",
+   "truth": "ev_0003"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__迷宫双门.png",
+   "truth": "ev_0022"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__选择困难（其一).png",
+   "truth": "ev_0020"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__速度与引擎.png",
+   "truth": "ev_0030"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__酒馆饮品.png",
+   "truth": "ev_0018"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__金属生活.png",
+   "truth": "ev_0001"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__销售蓝海.png",
+   "truth": "ev_0011"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__镜里逃生.png",
+   "truth": "ev_0004"
+  },
+  {
+   "file": "assets/du/events_all/events_v7__骇客与水手.png",
+   "truth": "ev_0031"
+  },
+  {
+   "file": "assets/du/events_b/作弊代码_（其一).png",
+   "truth": "ev_0001"
+  },
+  {
+   "file": "assets/du/events_b/像素世界･隐藏关.png",
+   "truth": "ev_0023"
+  },
+  {
+   "file": "assets/du/events_b/危险投喂.png",
+   "truth": "ev_0024"
+  },
+  {
+   "file": "assets/du/events_b/厨王争霸.png",
+   "truth": "ev_0025"
+  },
+  {
+   "file": "assets/du/events_b/寰宇舞者的启示.png",
+   "truth": "ev_0012"
+  },
+  {
+   "file": "assets/du/events_b/帝国遗产.png",
+   "truth": "ev_0007"
+  },
+  {
+   "file": "assets/du/events_b/归来的岁阳.png",
+   "truth": "ev_0028"
+  },
+  {
+   "file": "assets/du/events_b/星际和平投资机器.png",
+   "truth": "ev_0005"
+  },
+  {
+   "file": "assets/du/events_b/菠萝面包.png",
+   "truth": "ev_0039"
+  },
+  {
+   "file": "assets/du/events_b/语义不符.png",
+   "truth": "ev_0010"
+  },
+  {
+   "file": "assets/du/events_c/人生如菜（其一).png",
+   "truth": "ev_0002"
+  },
+  {
+   "file": "assets/du/events_c/伶人戏法.png",
+   "truth": "ev_0012"
+  },
+  {
+   "file": "assets/du/events_c/危险投喂.png",
+   "truth": "ev_0024"
+  },
+  {
+   "file": "assets/du/events_c/厨王争霸.png",
+   "truth": "ev_0025"
+  },
+  {
+   "file": "assets/du/events_c/商店街一番战.png",
+   "truth": "ev_0017"
+  },
+  {
+   "file": "assets/du/events_c/培养皿.png",
+   "truth": "ev_0026"
+  },
+  {
+   "file": "assets/du/events_c/天外大合唱.png",
+   "truth": "ev_0001"
+  },
+  {
+   "file": "assets/du/events_c/奇物修理专家.png",
+   "truth": "ev_0013"
+  },
+  {
+   "file": "assets/du/events_c/巨狮竞技.png",
+   "truth": "ev_0027"
+  },
+  {
+   "file": "assets/du/events_c/帝国遗产.png",
+   "truth": "ev_0007"
+  },
+  {
+   "file": "assets/du/events_c/归来的岁阳.png",
+   "truth": "ev_0028"
+  },
+  {
+   "file": "assets/du/events_c/星际和平投资机器.png",
+   "truth": "ev_0005"
+  },
+  {
+   "file": "assets/du/events_c/来交换礼物吧.png",
+   "truth": "ev_0008"
+  },
+  {
+   "file": "assets/du/events_c/沉吟者.png",
+   "truth": "ev_0004"
+  },
+  {
+   "file": "assets/du/events_c/生命分岔(其一).png",
+   "truth": "ev_0003"
+  },
+  {
+   "file": "assets/du/events_c/祈祷正匆忙.png",
+   "truth": "ev_0014"
+  },
+  {
+   "file": "assets/du/events_c/纯美骑士的帮助.png",
+   "truth": "ev_0029"
+  },
+  {
+   "file": "assets/du/events_c/速度与引擎.png",
+   "truth": "ev_0030"
+  },
+  {
+   "file": "assets/du/events_c/骇客与水手.png",
+   "truth": "ev_0031"
+  },
+  {
+   "file": "assets/du/events_d/三只小猪.png",
+   "truth": "ev_0041"
+  },
+  {
+   "file": "assets/du/negatives/crops/neg_001_20261130-212158.png",
+   "truth": "none"
+  },
+  {
+   "file": "assets/du/negatives/crops/neg_002_20261130-212202.png",
+   "truth": "none"
+  },
+  {
+   "file": "assets/du/negatives/frames/frame_20261130-212158.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "assets/du/negatives/frames/frame_20261130-212202.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/station_select_zhuanhua.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/choice_single_card_4k.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/door_open_near_4k.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/door_none_battle_4k.jpg",
+   "truth": "none"
+  }
+ ],
+ "unmapped": [
+  "assets/du/events_all/events_c__神赐珍宝（其三）.png",
+  "assets/du/events_all/events_v7__-星际和平银行！(其二）.png",
+  "assets/du/events_all/events_v7__-星际和平银！(其).png",
+  "assets/du/events_all/events_v7__-星际和平银！(其二).png",
+  "assets/du/events_all/events_v7__-星际和平银！.png",
+  "assets/du/events_all/events_v7__作代码（其二）.png",
+  "assets/du/events_all/events_v7__作弊代码(其二).png",
+  "assets/du/events_all/events_v7__像你这样的苍猿.png",
+  "assets/du/events_all/events_v7__兽群•贪饕灾厄.png",
+  "assets/du/events_all/events_v7__咔嚓一—星际和平银行！(其二).png",
+  "assets/du/events_all/events_v7__啊，甜美的复仇（其二）.png",
+  "assets/du/events_all/events_v7__幻月之下.png",
+  "assets/du/events_all/events_v7__幻月之下（现代）.png",
+  "assets/du/events_all/events_v7__征服天空（其三）.png",
+  "assets/du/events_all/events_v7__征服天空（其二）.png",
+  "assets/du/events_all/events_v7__愚人船.png",
+  "assets/du/events_all/events_v7__愿望天平.png",
+  "assets/du/events_all/events_v7__火漆合成.png",
+  "assets/du/events_all/events_v7__火漆商人_（其二).png",
+  "assets/du/events_all/events_v7__生命分岔（其二).png",
+  "assets/du/events_all/events_v7__电视购物频道.png",
+  "assets/du/events_all/events_v7__神秘链接（其二）.png",
+  "assets/du/events_all/events_v7__神赐珍宝（其三）.png",
+  "assets/du/events_all/events_v7__神赐珍宝（其二）.png",
+  "assets/du/events_all/events_v7__缄默之殿.png",
+  "assets/du/events_all/events_v7__贤人之路（其三）.png",
+  "assets/du/events_all/events_v7__超乐透体验.png",
+  "assets/du/events_all/events_v7__超验之镜（其三）.png",
+  "assets/du/events_all/events_v7__选择困难（其二）.png",
+  "assets/du/events_all/events_v7__门关月的焚烧.png",
+  "assets/du/events_all/events_v7__门关的焚烧.png",
+  "assets/du/events_all/events_v7__阮·栂.png",
+  "assets/du/events_all/events_v7__阮·梅.png",
+  "assets/du/events_all/events_v7__阮·梅_(其三).png",
+  "assets/du/events_all/events_v7__阮·梅_(其二).png",
+  "assets/du/events_all/events_v7__阮•栂.png",
+  "assets/du/events_all/events_v7__阮•梅.png",
+  "assets/du/events_all/events_v7__阮•梅_(其二).png",
+  "assets/du/events_all/events_v7__阮･梅_(其二).png",
+  "assets/du/events_c/神赐珍宝（其三）.png",
+  "assets/du/events_d/像素世界.png",
+  "assets/du/events_d/杰姆-哈克与杰姆-哈尔.png",
+  "assets/du/events_d/谢债发行机.png"
+ ]
+}

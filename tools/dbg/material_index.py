@@ -80,6 +80,32 @@ MATERIALS = [
     ("标记截图", os.path.join(REPO, "debug", "marks"),
      "选卡时带标卡的截图（`save_reference` 自动存）", "`choice.save_reference()`", "PNG",
      "可清", "按标记类型/分辨率命名"),
+    ("事件画面（41 类模板）", os.path.join(REPO, "assets", "du", "events", "clean"),
+     "**41 个真实事件画面** + index.json（id/name/aliases）；识别集 `tests/data/sets/events` 的模板来源",
+     "采集/整理（见 tools/dbg/ 的 gallery_* / event_* 脚本）", "PNG 605x648 + json",
+     "**长期**（41 类 set 的模板）", "`tests/data/sets/events/`；别名表 `events/clean/index.json`"),
+    ("事件立绘全库", os.path.join(REPO, "assets", "du", "events_all"),
+     "事件立绘 208（`events__ev_*` 与 `events_v7__*` 两种命名）—— 事件回归正样本 + 41 类 set 的样本来源",
+     "采集脚本（gallery_harvest* / event_gallery_finalize）", "PNG 605x648",
+     "**长期**（test_event_verifier_regression 正样本）", "`git grep events_all`；映射见 tools/dbg/build_event_sets.py"),
+    ("事件官方图", os.path.join(REPO, "assets", "du", "events_official"),
+     "官方事件图 41 张（StarRailRes，PicRogueEvent_*）", "`tools/dbg/fetch_official_event_art.py`", "PNG",
+     "长期", "同 events_all 的别名/编号对照"),
+    ("事件语料（原始/旧版）", os.path.join(REPO, "assets", "du", "events_raw"),
+     "原始采集 170 张 + `events_v7` 144 张 + `events_b/c/d` 等分批（含 index.json）", "采集脚本",
+     "PNG", "长期", "`assets/du/events_*`"),
+    ("事件识别负样本", os.path.join(REPO, "assets", "du", "negatives"),
+     "误检负样本（crops 2 / frames 2）；41 类 set 的 none 样本来源之一",
+     "误检时自动/人工存", "PNG/JPEG", "长期", "`tests/test_event_verifier_regression.py`"),
+    ("差分宇宙 4K 模板", os.path.join(REPO, "assets", "m7a", "images", "du_4k"),
+     "随意门（睁/闭/闭近）、眼球模板 `eye_4k.png`、站点卡等 14 张", "人工裁 + 标定（12-18 加 closed / closed_near）",
+     "PNG", "长期（识别集第一组模板）", "`tests/test_closed_door.py`、`tests/data/sets/door_*.set.json`"),
+    ("站点卡图标（识别集第二组）", os.path.join(REPO, "tests", "data", "station_icons"),
+     "tiles 26 模板 + samples 77 大窗裁片（69 样本来源）", "采集（12-18）", "PNG/JPG",
+     "长期", "`tests/data/sets/station/`"),
+    ("识别集（set）", os.path.join(REPO, "tests", "data", "sets"),
+     "一组图+参数=要认的东西；door / station / events 三组 + samples", "人工/脚本（build_event_sets.py）",
+     "json + 素材", "长期", "`python tools/dbg/confusion_report.py`；docs/识别集-可插识别.md"),
 ]
 
 
@@ -117,11 +143,41 @@ def render() -> str:
     return rows
 
 
+def _check(rows) -> int:
+    """注册表 ↔ 文档 一致？只看 名称 / 路径 / 内容（现状列是动态统计，不比）。"""
+    dst = os.path.join(REPO, "docs", "素材库索引.md")
+    if not os.path.isfile(dst):
+        print("  素材库索引缺失 ⇒ 请运行 python tools/dbg/material_index.py --write")
+        return 1
+    text = open(dst, encoding="utf-8").read()
+    want = {(n, p, purpose) for (n, p, purpose, _w, _f, _k, _h, _s) in rows}
+    have = set()
+    for line in text.splitlines():
+        if line.startswith("| **"):
+            cells = [c.strip() for c in line.strip("|").split("|")]
+            if len(cells) >= 3:
+                have.add((cells[0].strip("*"), cells[1].strip("`"), cells[2]))
+    if want != have:
+        print("  素材库索引已过期 ⇒ 请运行 python tools/dbg/material_index.py --write")
+        miss = sorted(want - have)[:3]
+        extra = sorted(have - want)[:3]
+        if miss:
+            print("    缺登记:", miss)
+        if extra:
+            print("    文档里多出来:", extra)
+        return 1
+    print("  素材库索引是最新的（%d 条）" % len(rows))
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="素材库索引（声明式注册表 + 扫描）")
     ap.add_argument("--write", action="store_true", help="重新生成 docs/素材库索引.md")
+    ap.add_argument("--check", action="store_true", help="只校验文档与注册表是否一致（pre-commit 用）")
     args = ap.parse_args()
     rows = render()
+    if args.check:
+        return _check(rows)
 
     if not args.write:
         for name, path, purpose, writer, fmt, keep, how, stat in rows:

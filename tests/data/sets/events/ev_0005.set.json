@@ -1,0 +1,24 @@
+{
+ "name": "ev_0005",
+ "kind": "template",
+ "description": "事件画：eventsv7咔嚓星际和平银行！(其)（别名 7 条：eventsc星际和平投资机器, eventsd谢债发行机, eventsev0008…）",
+ "templates": [
+  "assets/du/events/clean/ev_0005.png"
+ ],
+ "scales": [
+  1.0
+ ],
+ "threshold": 0.96,
+ "positives": [
+  "assets/du/events_all/events__ev_0008.png",
+  "assets/du/events_all/events_c__星际和平投资机器.png",
+  "assets/du/events_all/events_d__谢债发行机.png",
+  "assets/du/events_all/events_v7__咔嚓——星际和平银行！(其一).png",
+  "assets/du/events_all/events_v7__咔嚓一—星际和平银行！(其一).png",
+  "assets/du/events_all/events_v7__咔嚓星际和平银行！(其).png"
+ ],
+ "negatives": [
+  "assets/du/negatives/crops",
+  "assets/du/negatives/frames"
+ ]
+}

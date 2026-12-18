@@ -1,0 +1,21 @@
+{
+ "name": "ev_0021",
+ "kind": "template",
+ "description": "事件画：eventsv7幻月之下(烬土)（别名 3 条：eventsev0021, eventsv7幻月之下(烬土), eventsv7童话国度…）",
+ "templates": [
+  "assets/du/events/clean/ev_0021.png"
+ ],
+ "scales": [
+  1.0
+ ],
+ "threshold": 0.96,
+ "positives": [
+  "assets/du/events_all/events__ev_0021.png",
+  "assets/du/events_all/events_v7__幻月之下（烬土).png",
+  "assets/du/events_all/events_v7__童话国度.png"
+ ],
+ "negatives": [
+  "assets/du/negatives/crops",
+  "assets/du/negatives/frames"
+ ]
+}

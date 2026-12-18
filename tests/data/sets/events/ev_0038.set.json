@@ -1,0 +1,20 @@
+{
+ "name": "ev_0038",
+ "kind": "template",
+ "description": "事件画：eventsv7神秘链接（别名 2 条：eventsev0035, eventsv7神秘链接…）",
+ "templates": [
+  "assets/du/events/clean/ev_0038.png"
+ ],
+ "scales": [
+  1.0
+ ],
+ "threshold": 0.96,
+ "positives": [
+  "assets/du/events_all/events__ev_0035.png",
+  "assets/du/events_all/events_v7__神秘链接.png"
+ ],
+ "negatives": [
+  "assets/du/negatives/crops",
+  "assets/du/negatives/frames"
+ ]
+}
