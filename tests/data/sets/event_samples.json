@@ -1,0 +1,40 @@
+{
+  "samples": [
+    {
+      "file": "tests/data/event_blue_frame/frame_1445.jpg",
+      "truth": "event_blue_frame"
+    },
+    {
+      "file": "tests/data/event_blue_frame/frame_1446.jpg",
+      "truth": "event_blue_frame"
+    },
+    {
+      "file": "tests/data/event_blue_frame/frame_1448.jpg",
+      "truth": "event_blue_frame"
+    },
+    {
+      "file": "tests/data/event_blue_frame/frame_1450.jpg",
+      "truth": "event_blue_frame"
+    },
+    {
+      "file": "tests/data/event_blue_frame/reset_0.jpg",
+      "truth": "event_blue_frame"
+    },
+    {
+      "file": "tests/data/door_open_near_4k.jpg",
+      "truth": "none"
+    },
+    {
+      "file": "tests/data/door_none_battle_4k.jpg",
+      "truth": "none"
+    },
+    {
+      "file": "tests/data/station_select_zhuanhua.jpg",
+      "truth": "none"
+    },
+    {
+      "file": "tests/data/choice_single_card_4k.jpg",
+      "truth": "none"
+    }
+  ]
+}

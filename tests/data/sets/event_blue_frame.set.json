@@ -1,0 +1,32 @@
+{
+  "name": "event_blue_frame",
+  "kind": "template",
+  "description": "铸造区蓝框事件画（整幅画 304x380 模板，尺度 0.55~1.9）",
+  "templates": [
+    "tests/data/event_blue_frame/tpl_1445.jpg"
+  ],
+  "scales": [
+    0.55,
+    0.65,
+    0.78,
+    0.93,
+    1.12,
+    1.34,
+    1.6,
+    1.9
+  ],
+  "threshold": 0.39,
+  "positives": [
+    "tests/data/event_blue_frame/frame_1445.jpg",
+    "tests/data/event_blue_frame/frame_1446.jpg",
+    "tests/data/event_blue_frame/frame_1448.jpg",
+    "tests/data/event_blue_frame/frame_1450.jpg",
+    "tests/data/event_blue_frame/reset_0.jpg"
+  ],
+  "negatives": [
+    "tests/data/door_open_near_4k.jpg",
+    "tests/data/door_none_battle_4k.jpg",
+    "tests/data/station_select_zhuanhua.jpg",
+    "tests/data/choice_single_card_4k.jpg"
+  ]
+}
