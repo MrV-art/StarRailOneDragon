@@ -3236,7 +3236,11 @@ def _door_template_paths():
 
     base = Path(__file__).resolve().parents[5] / "assets" / "m7a" / "images" / "du_4k"
     names = ("door_4k_far.png", "door_4k_midfar.png", "door_4k_mid.png",
-             "door_4k_midnear.png", "door_4k_near.png")
+             "door_4k_midnear.png", "door_4k_near.png",
+             # ★ 2026-12-18：**闭眼（Zzz）门** —— 睁眼模板对它只有 0.36~0.41（<0.50）⇒
+             #   铸造区（3/13）的闭眼门被判「不是门」→ 门态 unknown → 盲走/SEARCH/重置死循环。
+             #   模板来自 debug/frames/20261218/1412_185228.jpg 的粉色门体（440x504 @1025,550）。
+             "door_4k_closed.png")
     return [base / n for n in names if (base / n).is_file()]
 
 
