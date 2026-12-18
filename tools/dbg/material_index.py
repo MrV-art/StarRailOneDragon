@@ -110,7 +110,11 @@ MATERIALS = [
      "F 提示标签竖带的裁剪（360x384，29 张）+ `samples.json` 里的 OCR 文本与真值",
      "`tools/dbg/build_prompt_text_sets.py`（harvest 日志 + OCR）", "PNG 360x384 + json",
      "长期（识别集回归素材）", "`tests/test_recog_text.py`"),
-     ("通用画框检测样本（识别集第五组）", os.path.join(REPO, "tests", "data", "event_frame_generic"),
+     ("选择页标题裁剪（识别集第六组）", os.path.join(REPO, "tests", "data", "choice_titles"),
+     "标题带裁剪（0.00,0.03,0.72,0.17）88 张：5 类选择页 + none 8；`samples.json` 的 OCR 文本与页面真值（合并同页写法）",
+     "`tools/dbg/build_choice_titles.py`（日志 选择页「X」+ 帧 + OCR）", "PNG 4K",
+     "长期（识别集回归素材）", "`tests/test_recog_text_titles.py`"),
+    ("通用画框检测样本（识别集第五组）", os.path.join(REPO, "tests", "data", "event_frame_generic"),
       "8 正（铸造事件帧）+ 9 负 + 1 详情页注记", "采集（12-18）", "JPEG/PNG 4K",
       "长期", "`tests/test_recog_sets_generic_frame.py`"),
 ]
