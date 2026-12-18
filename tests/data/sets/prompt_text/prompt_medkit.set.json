@@ -1,0 +1,17 @@
+{
+ "name": "prompt:混沌药箱",
+ "label": "混沌药箱",
+ "kind": "text",
+ "patterns": [
+  "混沌药箱"
+ ],
+ "priority": 2,
+ "region": [
+  0.52,
+  0.45,
+  0.3,
+  0.32
+ ],
+ "note": "战利品类",
+ "source": "2026-12-18 实机帧 + 日志 F 提示标签（人眼核对过 contact sheet debug/prompt_crops/sheet.jpg）"
+}

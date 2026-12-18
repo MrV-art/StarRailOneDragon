@@ -1,0 +1,17 @@
+{
+ "name": "prompt:造物调试台",
+ "label": "造物调试台",
+ "kind": "text",
+ "patterns": [
+  "造物调试台"
+ ],
+ "priority": 5,
+ "region": [
+  0.52,
+  0.45,
+  0.3,
+  0.32
+ ],
+ "note": "铸造区造物调试台",
+ "source": "2026-12-18 实机帧 + 日志 F 提示标签（人眼核对过 contact sheet debug/prompt_crops/sheet.jpg）"
+}

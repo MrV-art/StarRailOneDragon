@@ -1,0 +1,17 @@
+{
+ "name": "prompt:事件",
+ "label": "事件",
+ "kind": "text",
+ "patterns": [
+  "事件"
+ ],
+ "priority": 3,
+ "region": [
+  0.52,
+  0.45,
+  0.3,
+  0.32
+ ],
+ "note": "事件画交互",
+ "source": "2026-12-18 实机帧 + 日志 F 提示标签（人眼核对过 contact sheet debug/prompt_crops/sheet.jpg）"
+}

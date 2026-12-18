@@ -1,0 +1,20 @@
+{
+ "name": "prompt:阮·梅",
+ "label": "阮·梅",
+ "kind": "text",
+ "patterns": [
+  "阮·梅",
+  "阮•梅",
+  "阮･梅",
+  "阮梅"
+ ],
+ "priority": 4,
+ "region": [
+  0.52,
+  0.45,
+  0.3,
+  0.32
+ ],
+ "note": "商店区 NPC",
+ "source": "2026-12-18 实机帧 + 日志 F 提示标签（人眼核对过 contact sheet debug/prompt_crops/sheet.jpg）"
+}

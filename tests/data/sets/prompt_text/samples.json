@@ -1,0 +1,209 @@
+[
+ {
+  "file": "tests/data/prompt_crops/随意门__0011_145526.png",
+  "truth": "随意门",
+  "ocr_texts": [
+   "随意门",
+   "F"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/随意门__0020_002122.png",
+  "truth": "随意门",
+  "ocr_texts": [
+   "随意门"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/随意门__0026_145847.png",
+  "truth": "随意门",
+  "ocr_texts": [
+   "随意门",
+   "F"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/随意门__0038_002738.png",
+  "truth": "随意门",
+  "ocr_texts": [
+   "随意门"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/随意门__0043_191203.png",
+  "truth": "随意门",
+  "ocr_texts": [
+   "随意门",
+   "F"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/随意门__0044_150322.png",
+  "truth": "随意门",
+  "ocr_texts": [
+   "F",
+   "随意门"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/随意门__0050_002947.png",
+  "truth": "随意门",
+  "ocr_texts": [
+   "随意门"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/随意门__0055_191851.png",
+  "truth": "随意门",
+  "ocr_texts": [
+   "随意门",
+   "F"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/事件__0096_090200.png",
+  "truth": "事件",
+  "ocr_texts": [
+   "事件"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/事件__0137_100908.png",
+  "truth": "事件",
+  "ocr_texts": [
+   "F",
+   "事件"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/事件__0142_105726.png",
+  "truth": "事件",
+  "ocr_texts": [
+   "事件"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/事件__0186_151433.png",
+  "truth": "事件",
+  "ocr_texts": [
+   "F",
+   "事件"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/事件__0234_152708.png",
+  "truth": "事件",
+  "ocr_texts": [
+   "F",
+   "事件"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/事件__0276_164154.png",
+  "truth": "事件",
+  "ocr_texts": [
+   "事件"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/事件__0758_013531.png",
+  "truth": "事件",
+  "ocr_texts": [
+   "事件"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/事件__1457_205534.png",
+  "truth": "事件",
+  "ocr_texts": [
+   "事件"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/混沌药箱__0365_182500.png",
+  "truth": "混沌药箱",
+  "ocr_texts": [
+   "混沌药箱",
+   "F"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/ruanmei__0017_145708.png",
+  "truth": "阮·梅",
+  "ocr_texts": [
+   "阮·梅"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/ruanmei__0018_145720.png",
+  "truth": "阮·梅",
+  "ocr_texts": [
+   "F",
+   "阮·梅"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/ruanmei__0513_211559.png",
+  "truth": "阮·梅",
+  "ocr_texts": [
+   "F",
+   "阮·梅"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/ruanmei__0984_101720.png",
+  "truth": "阮·梅",
+  "ocr_texts": [
+   "阮·梅",
+   "F"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/ruanmei__1103_105409.png",
+  "truth": "阮·梅",
+  "ocr_texts": [
+   "F",
+   "阮·梅"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/造物调试台__1409_185138.png",
+  "truth": "造物调试台",
+  "ocr_texts": [
+   "造物调试台",
+   "E"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/调查__0118_204147.png",
+  "truth": "调查",
+  "ocr_texts": [
+   "调查"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/none__0020_190026.png",
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "tests/data/prompt_crops/none__0021_190109.png",
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "tests/data/prompt_crops/none__0022_190149.png",
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "tests/data/prompt_crops/none__0024_190258.png",
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "tests/data/prompt_crops/none__0025_190343.png",
+  "truth": "none",
+  "ocr_texts": []
+ }
+]

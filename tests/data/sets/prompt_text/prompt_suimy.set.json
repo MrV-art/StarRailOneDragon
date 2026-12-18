@@ -1,0 +1,17 @@
+{
+ "name": "prompt:随意门",
+ "label": "随意门",
+ "kind": "text",
+ "patterns": [
+  "随意门"
+ ],
+ "priority": 1,
+ "region": [
+  0.52,
+  0.45,
+  0.3,
+  0.32
+ ],
+ "note": "过区门（白名单最高优先）",
+ "source": "2026-12-18 实机帧 + 日志 F 提示标签（人眼核对过 contact sheet debug/prompt_crops/sheet.jpg）"
+}

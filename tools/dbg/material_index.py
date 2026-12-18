@@ -106,6 +106,10 @@ MATERIALS = [
     ("识别集（set）", os.path.join(REPO, "tests", "data", "sets"),
      "一组图+参数=要认的东西；door / station / events 三组 + samples", "人工/脚本（build_event_sets.py）",
      "json + 素材", "长期", "`python tools/dbg/confusion_report.py`；docs/识别集-可插识别.md"),
+    ("F 提示标签裁剪", os.path.join(REPO, "tests", "data", "prompt_crops"),
+     "F 提示标签竖带的裁剪（360x384，29 张）+ `samples.json` 里的 OCR 文本与真值",
+     "`tools/dbg/build_prompt_text_sets.py`（harvest 日志 + OCR）", "PNG 360x384 + json",
+     "长期（识别集回归素材）", "`tests/test_recog_text.py`"),
 ]
 
 
