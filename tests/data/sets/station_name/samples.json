@@ -1,0 +1,1570 @@
+[
+ {
+  "file": "debug/frames/20261216/0012_145537.jpg",
+  "slot": 0,
+  "truth": "战斗",
+  "ocr_texts": [
+   "战斗"
+  ],
+  "icon": "station_battle",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261216/0012_145537.jpg",
+  "slot": 1,
+  "truth": "异常",
+  "ocr_texts": [
+   "等级",
+   "异常"
+  ],
+  "icon": "station_anomaly",
+  "icon_score": 0.999
+ },
+ {
+  "file": "debug/frames/20261216/0012_145537.jpg",
+  "slot": 2,
+  "truth": "商店",
+  "ocr_texts": [
+   "等级",
+   "商店"
+  ],
+  "icon": "station_shop",
+  "icon_score": 0.998
+ },
+ {
+  "file": "debug/frames/20261216/0029_150040.jpg",
+  "slot": 0,
+  "truth": "异常",
+  "ocr_texts": [
+   "等级",
+   "异常"
+  ],
+  "icon": "station_anomaly",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261216/0029_150040.jpg",
+  "slot": 1,
+  "truth": "事件",
+  "ocr_texts": [
+   "等级",
+   "事件"
+  ],
+  "icon": "station_event",
+  "icon_score": 0.998
+ },
+ {
+  "file": "debug/frames/20261216/0029_150040.jpg",
+  "slot": 2,
+  "truth": "商店",
+  "ocr_texts": [
+   "商店",
+   "m"
+  ],
+  "icon": "station_shop",
+  "icon_score": 0.998
+ },
+ {
+  "file": "debug/frames/20261217/0023_002247.jpg",
+  "slot": 0,
+  "truth": "战斗",
+  "ocr_texts": [
+   "等级",
+   "战斗",
+   "m"
+  ],
+  "icon": "station_battle",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0023_002247.jpg",
+  "slot": 1,
+  "truth": "战斗",
+  "ocr_texts": [
+   "等级",
+   "战斗"
+  ],
+  "icon": "station_battle",
+  "icon_score": 0.999
+ },
+ {
+  "file": "debug/frames/20261217/0023_002247.jpg",
+  "slot": 2,
+  "truth": "奖励",
+  "ocr_texts": [
+   "等级",
+   "奖励"
+  ],
+  "icon": "station_reward",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0039_002748.jpg",
+  "slot": 0,
+  "truth": "异常",
+  "ocr_texts": [
+   "等级",
+   "异常",
+   "m"
+  ],
+  "icon": "station_anomaly",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0039_002748.jpg",
+  "slot": 1,
+  "truth": "商店",
+  "ocr_texts": [
+   "等级",
+   "商店"
+  ],
+  "icon": "station_shop",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0039_002748.jpg",
+  "slot": 2,
+  "truth": "冒险",
+  "ocr_texts": [
+   "等级",
+   "冒险",
+   "↓"
+  ],
+  "icon": "station_adventure",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0071_003657.jpg",
+  "slot": 0,
+  "truth": "异常",
+  "ocr_texts": [
+   "等级",
+   "异常"
+  ],
+  "icon": "station_anomaly",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0071_003657.jpg",
+  "slot": 1,
+  "truth": "事件",
+  "ocr_texts": [
+   "等级",
+   "事件"
+  ],
+  "icon": "station_event",
+  "icon_score": 0.998
+ },
+ {
+  "file": "debug/frames/20261217/0071_003657.jpg",
+  "slot": 2,
+  "truth": "商店",
+  "ocr_texts": [
+   "等级",
+   "商店"
+  ],
+  "icon": "station_shop",
+  "icon_score": 0.998
+ },
+ {
+  "file": "debug/frames/20261217/0084_004137.jpg",
+  "slot": 0,
+  "truth": "异常",
+  "ocr_texts": [
+   "等级",
+   "异常"
+  ],
+  "icon": "station_anomaly",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0084_004137.jpg",
+  "slot": 1,
+  "truth": "事件",
+  "ocr_texts": [
+   "等级",
+   "事件"
+  ],
+  "icon": "station_event",
+  "icon_score": 0.998
+ },
+ {
+  "file": "debug/frames/20261217/0084_004137.jpg",
+  "slot": 2,
+  "truth": "奖励",
+  "ocr_texts": [
+   "等级",
+   "奖励"
+  ],
+  "icon": "station_reward",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0167_151029.jpg",
+  "slot": 0,
+  "truth": "事件",
+  "ocr_texts": [
+   "等级",
+   "事件"
+  ],
+  "icon": "station_event",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0167_151029.jpg",
+  "slot": 1,
+  "truth": "冒险",
+  "ocr_texts": [
+   "等级",
+   "冒险"
+  ],
+  "icon": "station_adventure",
+  "icon_score": 0.999
+ },
+ {
+  "file": "debug/frames/20261217/0167_151029.jpg",
+  "slot": 2,
+  "truth": "空白",
+  "ocr_texts": [
+   "等级",
+   "空白"
+  ],
+  "icon": "station_blank",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0179_151234.jpg",
+  "slot": 0,
+  "truth": "异常",
+  "ocr_texts": [
+   "等级",
+   "异常"
+  ],
+  "icon": "station_anomaly",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0179_151234.jpg",
+  "slot": 1,
+  "truth": "奖励",
+  "ocr_texts": [
+   "等级",
+   "奖励"
+  ],
+  "icon": "station_reward",
+  "icon_score": 0.999
+ },
+ {
+  "file": "debug/frames/20261217/0179_151234.jpg",
+  "slot": 2,
+  "truth": "冒险",
+  "ocr_texts": [
+   "等级",
+   "冒险"
+  ],
+  "icon": "station_adventure",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0223_152412.jpg",
+  "slot": 0,
+  "truth": "异常",
+  "ocr_texts": [
+   "等级",
+   "异常"
+  ],
+  "icon": "station_anomaly",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0223_152412.jpg",
+  "slot": 1,
+  "truth": "事件",
+  "ocr_texts": [
+   "等级",
+   "事件"
+  ],
+  "icon": "station_event",
+  "icon_score": 0.998
+ },
+ {
+  "file": "debug/frames/20261217/0223_152412.jpg",
+  "slot": 2,
+  "truth": "奖励",
+  "ocr_texts": [
+   "奖励"
+  ],
+  "icon": "station_reward",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0290_164621.jpg",
+  "slot": 0,
+  "truth": "战斗",
+  "ocr_texts": [
+   "战斗",
+   "m"
+  ],
+  "icon": "station_battle",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0290_164621.jpg",
+  "slot": 1,
+  "truth": "商店",
+  "ocr_texts": [
+   "等级",
+   "商店",
+   "mm"
+  ],
+  "icon": "station_shop",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0290_164621.jpg",
+  "slot": 2,
+  "truth": "空白",
+  "ocr_texts": [
+   "等级",
+   "空白"
+  ],
+  "icon": "station_blank",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0352_182125.jpg",
+  "slot": 0,
+  "truth": "精英",
+  "ocr_texts": [
+   "等级",
+   "精英"
+  ],
+  "icon": "station_elite",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0352_182125.jpg",
+  "slot": 1,
+  "truth": "奖励",
+  "ocr_texts": [
+   "等级",
+   "奖励"
+  ],
+  "icon": "station_reward",
+  "icon_score": 0.999
+ },
+ {
+  "file": "debug/frames/20261217/0352_182125.jpg",
+  "slot": 2,
+  "truth": "冒险",
+  "ocr_texts": [
+   "等级",
+   "冒险"
+  ],
+  "icon": "station_adventure",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0363_182429.jpg",
+  "slot": 0,
+  "truth": "战斗",
+  "ocr_texts": [
+   "等级",
+   "战斗"
+  ],
+  "icon": "station_battle",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0363_182429.jpg",
+  "slot": 1,
+  "truth": "异常",
+  "ocr_texts": [
+   "等级",
+   "异常"
+  ],
+  "icon": "station_anomaly",
+  "icon_score": 0.999
+ },
+ {
+  "file": "debug/frames/20261217/0363_182429.jpg",
+  "slot": 2,
+  "truth": "事件",
+  "ocr_texts": [
+   "等级",
+   "事件"
+  ],
+  "icon": "station_event",
+  "icon_score": 0.996
+ },
+ {
+  "file": "debug/frames/20261217/0456_205838.jpg",
+  "slot": 0,
+  "truth": "战斗",
+  "ocr_texts": [
+   "等级",
+   "战斗"
+  ],
+  "icon": "station_battle",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0456_205838.jpg",
+  "slot": 1,
+  "truth": "事件",
+  "ocr_texts": [
+   "等级",
+   "事件"
+  ],
+  "icon": "station_event",
+  "icon_score": 0.998
+ },
+ {
+  "file": "debug/frames/20261217/0456_205838.jpg",
+  "slot": 2,
+  "truth": "铸造",
+  "ocr_texts": [
+   "等级",
+   "铸造"
+  ],
+  "icon": "station_forge",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0474_210311.jpg",
+  "slot": 0,
+  "truth": "异常",
+  "ocr_texts": [
+   "等级",
+   "异常"
+  ],
+  "icon": "station_anomaly",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0474_210311.jpg",
+  "slot": 1,
+  "truth": "财富",
+  "ocr_texts": [
+   "等级",
+   "财富"
+  ],
+  "icon": "station_wealth",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0474_210311.jpg",
+  "slot": 2,
+  "truth": "冒险",
+  "ocr_texts": [
+   "等级",
+   "冒险"
+  ],
+  "icon": "station_adventure",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0492_210842.jpg",
+  "slot": 0,
+  "truth": "异常",
+  "ocr_texts": [
+   "等级",
+   "异常"
+  ],
+  "icon": "station_anomaly",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0492_210842.jpg",
+  "slot": 1,
+  "truth": "事件",
+  "ocr_texts": [
+   "等级",
+   "事件"
+  ],
+  "icon": "station_event",
+  "icon_score": 0.998
+ },
+ {
+  "file": "debug/frames/20261217/0492_210842.jpg",
+  "slot": 2,
+  "truth": "财富",
+  "ocr_texts": [
+   "财富"
+  ],
+  "icon": "station_wealth",
+  "icon_score": 0.998
+ },
+ {
+  "file": "debug/frames/20261217/0509_211452.jpg",
+  "slot": 0,
+  "truth": "商店",
+  "ocr_texts": [
+   "商店"
+  ],
+  "icon": "station_shop",
+  "icon_score": 0.998
+ },
+ {
+  "file": "debug/frames/20261217/0509_211452.jpg",
+  "slot": 1,
+  "truth": "奖励",
+  "ocr_texts": [
+   "等级",
+   "奖励"
+  ],
+  "icon": "station_reward",
+  "icon_score": 0.999
+ },
+ {
+  "file": "debug/frames/20261217/0509_211452.jpg",
+  "slot": 2,
+  "truth": "冒险",
+  "ocr_texts": [
+   "等级",
+   "冒险"
+  ],
+  "icon": "station_adventure",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0537_214626.jpg",
+  "slot": 0,
+  "truth": "事件",
+  "ocr_texts": [
+   "等级",
+   "事件"
+  ],
+  "icon": "station_event",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0537_214626.jpg",
+  "slot": 1,
+  "truth": "财富",
+  "ocr_texts": [
+   "等级",
+   "财富"
+  ],
+  "icon": "station_wealth",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0537_214626.jpg",
+  "slot": 2,
+  "truth": "冒险",
+  "ocr_texts": [
+   "等级",
+   "冒险"
+  ],
+  "icon": "station_adventure",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0550_215155.jpg",
+  "slot": 0,
+  "truth": "商店",
+  "ocr_texts": [
+   "等级",
+   "商店"
+  ],
+  "icon": "station_shop",
+  "icon_score": 0.998
+ },
+ {
+  "file": "debug/frames/20261217/0550_215155.jpg",
+  "slot": 1,
+  "truth": "冒险",
+  "ocr_texts": [
+   "等级",
+   "冒险"
+  ],
+  "icon": "station_adventure",
+  "icon_score": 0.999
+ },
+ {
+  "file": "debug/frames/20261217/0550_215155.jpg",
+  "slot": 2,
+  "truth": "铸造",
+  "ocr_texts": [
+   "铸造",
+   "-"
+  ],
+  "icon": "station_forge",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0595_221939.jpg",
+  "slot": 0,
+  "truth": "事件",
+  "ocr_texts": [
+   "等级",
+   "事件"
+  ],
+  "icon": "station_event",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261217/0595_221939.jpg",
+  "slot": 1,
+  "truth": "奖励",
+  "ocr_texts": [
+   "等级",
+   "奖励"
+  ],
+  "icon": "station_reward",
+  "icon_score": 0.999
+ },
+ {
+  "file": "debug/frames/20261217/0595_221939.jpg",
+  "slot": 2,
+  "truth": "冒险",
+  "ocr_texts": [
+   "等级",
+   "冒险",
+   "m"
+  ],
+  "icon": "station_adventure",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0703_001228.jpg",
+  "slot": 0,
+  "truth": "事件",
+  "ocr_texts": [
+   "等级",
+   "事件"
+  ],
+  "icon": "station_event",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0703_001228.jpg",
+  "slot": 1,
+  "truth": "财富",
+  "ocr_texts": [
+   "等级",
+   "财富"
+  ],
+  "icon": "station_wealth",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0703_001228.jpg",
+  "slot": 2,
+  "truth": "铸造",
+  "ocr_texts": [
+   "等级",
+   "铸造"
+  ],
+  "icon": "station_forge",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0736_012917.jpg",
+  "slot": 0,
+  "truth": "事件",
+  "ocr_texts": [
+   "等级",
+   "事件"
+  ],
+  "icon": "station_event",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0736_012917.jpg",
+  "slot": 1,
+  "truth": "财富",
+  "ocr_texts": [
+   "等级",
+   "财富"
+  ],
+  "icon": "station_wealth",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0736_012917.jpg",
+  "slot": 2,
+  "truth": "空白",
+  "ocr_texts": [
+   "等级",
+   "空白"
+  ],
+  "icon": "station_blank",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0751_013306.jpg",
+  "slot": 0,
+  "truth": "事件",
+  "ocr_texts": [
+   "等级",
+   "事件"
+  ],
+  "icon": "station_event",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0751_013306.jpg",
+  "slot": 1,
+  "truth": "财富",
+  "ocr_texts": [
+   "等级",
+   "财富"
+  ],
+  "icon": "station_wealth",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0751_013306.jpg",
+  "slot": 2,
+  "truth": "奖励",
+  "ocr_texts": [
+   "等级",
+   "奖励"
+  ],
+  "icon": "station_reward",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0774_014117.jpg",
+  "slot": 0,
+  "truth": "异常",
+  "ocr_texts": [
+   "等级",
+   "异常"
+  ],
+  "icon": "station_anomaly",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0774_014117.jpg",
+  "slot": 1,
+  "truth": "商店",
+  "ocr_texts": [
+   "等级",
+   "商店"
+  ],
+  "icon": "station_shop",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0774_014117.jpg",
+  "slot": 2,
+  "truth": "奖励",
+  "ocr_texts": [
+   "等级",
+   "奖励"
+  ],
+  "icon": "station_reward",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0788_014518.jpg",
+  "slot": 0,
+  "truth": "战斗",
+  "ocr_texts": [
+   "等级",
+   "战斗"
+  ],
+  "icon": "station_battle",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0788_014518.jpg",
+  "slot": 1,
+  "truth": "事件",
+  "ocr_texts": [
+   "等级",
+   "事件"
+  ],
+  "icon": "station_event",
+  "icon_score": 0.998
+ },
+ {
+  "file": "debug/frames/20261218/0788_014518.jpg",
+  "slot": 2,
+  "truth": "冒险",
+  "ocr_texts": [
+   "等级",
+   "冒险"
+  ],
+  "icon": "station_adventure",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0823_022618.jpg",
+  "slot": 0,
+  "truth": "铸造",
+  "ocr_texts": [
+   "等级",
+   "铸造"
+  ],
+  "icon": "station_forge",
+  "icon_score": 0.998
+ },
+ {
+  "file": "debug/frames/20261218/0823_022618.jpg",
+  "slot": 1,
+  "truth": "空白",
+  "ocr_texts": [
+   "等级",
+   "空白"
+  ],
+  "icon": "station_blank",
+  "icon_score": 0.999
+ },
+ {
+  "file": "debug/frames/20261218/0823_022618.jpg",
+  "slot": 2,
+  "truth": "空白",
+  "ocr_texts": [
+   "等级",
+   "空白"
+  ],
+  "icon": "station_blank",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0837_022949.jpg",
+  "slot": 0,
+  "truth": "财富",
+  "ocr_texts": [
+   "等级",
+   "财富"
+  ],
+  "icon": "station_wealth",
+  "icon_score": 0.998
+ },
+ {
+  "file": "debug/frames/20261218/0837_022949.jpg",
+  "slot": 1,
+  "truth": "商店",
+  "ocr_texts": [
+   "等级",
+   "商店"
+  ],
+  "icon": "station_shop",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0837_022949.jpg",
+  "slot": 2,
+  "truth": "冒险",
+  "ocr_texts": [
+   "等级",
+   "冒险"
+  ],
+  "icon": "station_adventure",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0887_074942.jpg",
+  "slot": 0,
+  "truth": "精英",
+  "ocr_texts": [
+   "等级",
+   "精英"
+  ],
+  "icon": "station_elite",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0887_074942.jpg",
+  "slot": 1,
+  "truth": "异常",
+  "ocr_texts": [
+   "等级",
+   "异常"
+  ],
+  "icon": "station_anomaly",
+  "icon_score": 0.999
+ },
+ {
+  "file": "debug/frames/20261218/0887_074942.jpg",
+  "slot": 2,
+  "truth": "事件",
+  "ocr_texts": [
+   "等级",
+   "事件"
+  ],
+  "icon": "station_event",
+  "icon_score": 0.996
+ },
+ {
+  "file": "debug/frames/20261218/0900_075332.jpg",
+  "slot": 0,
+  "truth": "事件",
+  "ocr_texts": [
+   "等级",
+   "事件"
+  ],
+  "icon": "station_event",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0900_075332.jpg",
+  "slot": 1,
+  "truth": "商店",
+  "ocr_texts": [
+   "等级",
+   "商店"
+  ],
+  "icon": "station_shop",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0900_075332.jpg",
+  "slot": 2,
+  "truth": "空白",
+  "ocr_texts": [
+   "等级",
+   "空白"
+  ],
+  "icon": "station_blank",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0932_080149.jpg",
+  "slot": 0,
+  "truth": "战斗",
+  "ocr_texts": [
+   "等级",
+   "战斗"
+  ],
+  "icon": "station_battle",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0932_080149.jpg",
+  "slot": 1,
+  "truth": "战斗",
+  "ocr_texts": [
+   "等级",
+   "战斗"
+  ],
+  "icon": "station_battle",
+  "icon_score": 0.999
+ },
+ {
+  "file": "debug/frames/20261218/0932_080149.jpg",
+  "slot": 2,
+  "truth": "奖励",
+  "ocr_texts": [
+   "等级",
+   "奖励"
+  ],
+  "icon": "station_reward",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0949_080724.jpg",
+  "slot": 0,
+  "truth": "事件",
+  "ocr_texts": [
+   "等级",
+   "事件"
+  ],
+  "icon": "station_event",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0949_080724.jpg",
+  "slot": 1,
+  "truth": "商店",
+  "ocr_texts": [
+   "等级",
+   "商店"
+  ],
+  "icon": "station_shop",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0949_080724.jpg",
+  "slot": 2,
+  "truth": "空白",
+  "ocr_texts": [
+   "等级",
+   "空白"
+  ],
+  "icon": "station_blank",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0980_101625.jpg",
+  "slot": 0,
+  "truth": "战斗",
+  "ocr_texts": [
+   "等级",
+   "战斗"
+  ],
+  "icon": "station_battle",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0980_101625.jpg",
+  "slot": 1,
+  "truth": "商店",
+  "ocr_texts": [
+   "等级",
+   "商店",
+   "m"
+  ],
+  "icon": "station_shop",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0980_101625.jpg",
+  "slot": 2,
+  "truth": "铸造",
+  "ocr_texts": [
+   "等级",
+   "铸造"
+  ],
+  "icon": "station_forge",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0994_101909.jpg",
+  "slot": 0,
+  "truth": "商店",
+  "ocr_texts": [
+   "商店"
+  ],
+  "icon": "station_shop",
+  "icon_score": 0.998
+ },
+ {
+  "file": "debug/frames/20261218/0994_101909.jpg",
+  "slot": 1,
+  "truth": "商店",
+  "ocr_texts": [
+   "等级",
+   "商店"
+  ],
+  "icon": "station_shop",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0994_101909.jpg",
+  "slot": 2,
+  "truth": "铸造",
+  "ocr_texts": [
+   "等级",
+   "铸造"
+  ],
+  "icon": "station_forge",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0996_102252.jpg",
+  "slot": 0,
+  "truth": "战斗",
+  "ocr_texts": [
+   "等级",
+   "战斗"
+  ],
+  "icon": "station_battle",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/0996_102252.jpg",
+  "slot": 1,
+  "truth": "异常",
+  "ocr_texts": [
+   "等级",
+   "异常"
+  ],
+  "icon": "station_anomaly",
+  "icon_score": 0.999
+ },
+ {
+  "file": "debug/frames/20261218/0996_102252.jpg",
+  "slot": 2,
+  "truth": "财富",
+  "ocr_texts": [
+   "等级",
+   "财富"
+  ],
+  "icon": "station_wealth",
+  "icon_score": 0.998
+ },
+ {
+  "file": "debug/frames/20261218/1014_102747.jpg",
+  "slot": 0,
+  "truth": "异常",
+  "ocr_texts": [
+   "等级",
+   "异常"
+  ],
+  "icon": "station_anomaly",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/1014_102747.jpg",
+  "slot": 1,
+  "truth": "异常",
+  "ocr_texts": [
+   "等级",
+   "异常"
+  ],
+  "icon": "station_anomaly",
+  "icon_score": 0.998
+ },
+ {
+  "file": "debug/frames/20261218/1014_102747.jpg",
+  "slot": 2,
+  "truth": "冒险",
+  "ocr_texts": [
+   "等级",
+   "冒险"
+  ],
+  "icon": "station_adventure",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/1055_104131.jpg",
+  "slot": 0,
+  "truth": "精英",
+  "ocr_texts": [
+   "等级",
+   "精英"
+  ],
+  "icon": "station_elite",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/1055_104131.jpg",
+  "slot": 1,
+  "truth": "战斗",
+  "ocr_texts": [
+   "等级",
+   "战斗"
+  ],
+  "icon": "station_battle",
+  "icon_score": 0.999
+ },
+ {
+  "file": "debug/frames/20261218/1055_104131.jpg",
+  "slot": 2,
+  "truth": "异常",
+  "ocr_texts": [
+   "异常"
+  ],
+  "icon": "station_anomaly",
+  "icon_score": 0.997
+ },
+ {
+  "file": "debug/frames/20261218/1077_104730.jpg",
+  "slot": 0,
+  "truth": "战斗",
+  "ocr_texts": [
+   "等级",
+   "战斗"
+  ],
+  "icon": "station_battle",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/1077_104730.jpg",
+  "slot": 1,
+  "truth": "财富",
+  "ocr_texts": [
+   "等级",
+   "财富"
+  ],
+  "icon": "station_wealth",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/1077_104730.jpg",
+  "slot": 2,
+  "truth": "冒险",
+  "ocr_texts": [
+   "等级",
+   "冒险"
+  ],
+  "icon": "station_adventure",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/1099_105319.jpg",
+  "slot": 0,
+  "truth": "战斗",
+  "ocr_texts": [
+   "等级",
+   "战斗"
+  ],
+  "icon": "station_battle",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/1099_105319.jpg",
+  "slot": 1,
+  "truth": "异常",
+  "ocr_texts": [
+   "等级",
+   "异常"
+  ],
+  "icon": "station_anomaly",
+  "icon_score": 0.999
+ },
+ {
+  "file": "debug/frames/20261218/1099_105319.jpg",
+  "slot": 2,
+  "truth": "商店",
+  "ocr_texts": [
+   "等级",
+   "商店"
+  ],
+  "icon": "station_shop",
+  "icon_score": 0.998
+ },
+ {
+  "file": "debug/frames/20261218/1292_113410.jpg",
+  "slot": 0,
+  "truth": "异常",
+  "ocr_texts": [
+   "等级",
+   "异常"
+  ],
+  "icon": "station_anomaly",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/1292_113410.jpg",
+  "slot": 1,
+  "truth": "冒险",
+  "ocr_texts": [
+   "等级",
+   "冒险"
+  ],
+  "icon": "station_adventure",
+  "icon_score": 0.999
+ },
+ {
+  "file": "debug/frames/20261218/1292_113410.jpg",
+  "slot": 2,
+  "truth": "空白",
+  "ocr_texts": [
+   "等级",
+   "空白"
+  ],
+  "icon": "station_blank",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/1305_113642.jpg",
+  "slot": 0,
+  "truth": "战斗",
+  "ocr_texts": [
+   "等级",
+   "战斗"
+  ],
+  "icon": "station_battle",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/1305_113642.jpg",
+  "slot": 1,
+  "truth": "异常",
+  "ocr_texts": [
+   "等级",
+   "异常"
+  ],
+  "icon": "station_anomaly",
+  "icon_score": 0.998
+ },
+ {
+  "file": "debug/frames/20261218/1305_113642.jpg",
+  "slot": 2,
+  "truth": "商店",
+  "ocr_texts": [
+   "等级",
+   "商店"
+  ],
+  "icon": "station_shop",
+  "icon_score": 0.998
+ },
+ {
+  "file": "debug/frames/20261218/1370_144430.jpg",
+  "slot": 0,
+  "truth": "战斗",
+  "ocr_texts": [
+   "等级",
+   "战斗"
+  ],
+  "icon": "station_battle",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/1370_144430.jpg",
+  "slot": 1,
+  "truth": "异常",
+  "ocr_texts": [
+   "等级",
+   "异常"
+  ],
+  "icon": "station_anomaly",
+  "icon_score": 0.999
+ },
+ {
+  "file": "debug/frames/20261218/1370_144430.jpg",
+  "slot": 2,
+  "truth": "财富",
+  "ocr_texts": [
+   "等级",
+   "财富"
+  ],
+  "icon": "station_wealth",
+  "icon_score": 0.998
+ },
+ {
+  "file": "debug/frames/20261218/1402_184551.jpg",
+  "slot": 0,
+  "truth": "异常",
+  "ocr_texts": [
+   "等级",
+   "异常"
+  ],
+  "icon": "station_anomaly",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/1402_184551.jpg",
+  "slot": 1,
+  "truth": "事件",
+  "ocr_texts": [
+   "等级",
+   "事件"
+  ],
+  "icon": "station_event",
+  "icon_score": 0.998
+ },
+ {
+  "file": "debug/frames/20261218/1402_184551.jpg",
+  "slot": 2,
+  "truth": "冒险",
+  "ocr_texts": [
+   "等级",
+   "冒险"
+  ],
+  "icon": "station_adventure",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/1404_184939.jpg",
+  "slot": 0,
+  "truth": "异常",
+  "ocr_texts": [
+   "等级",
+   "异常"
+  ],
+  "icon": "station_anomaly",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261218/1404_184939.jpg",
+  "slot": 1,
+  "truth": "冒险",
+  "ocr_texts": [
+   "等级",
+   "冒险"
+  ],
+  "icon": "station_adventure",
+  "icon_score": 0.999
+ },
+ {
+  "file": "debug/frames/20261218/1404_184939.jpg",
+  "slot": 2,
+  "truth": "铸造",
+  "ocr_texts": [
+   "等级",
+   "铸造"
+  ],
+  "icon": "station_forge",
+  "icon_score": 1.0
+ },
+ {
+  "file": "debug/frames/20261216/0047_150514.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261217/0302_164834.jpg",
+  "slot": 2,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/0717_001600.jpg",
+  "slot": 2,
+  "truth": "none",
+  "ocr_texts": [
+   "+"
+  ]
+ },
+ {
+  "file": "debug/frames/20261218/1112_105546.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1118_105636.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1124_105728.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1130_105925.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1136_110013.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1142_110107.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1148_110157.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1154_110249.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1160_110343.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1166_110435.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1172_110528.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1178_110618.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1184_110713.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1190_110803.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1196_110854.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1202_110947.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1208_111039.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1214_111131.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1220_111224.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1226_111314.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1232_111404.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1238_111455.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1244_111549.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1250_111640.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1256_111731.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1262_111824.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "debug/frames/20261218/1268_111917.jpg",
+  "slot": 0,
+  "truth": "none",
+  "ocr_texts": []
+ }
+]

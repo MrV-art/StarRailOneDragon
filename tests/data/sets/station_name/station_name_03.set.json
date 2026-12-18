@@ -1,0 +1,17 @@
+{
+ "name": "station_name:战斗",
+ "label": "战斗",
+ "kind": "text",
+ "patterns": [
+  "战斗"
+ ],
+ "priority": 3,
+ "region": [
+  0.18,
+  0.635,
+  0.64,
+  0.185
+ ],
+ "note": "站点卡名字（卡名带 OCR 文本 → 站点名）",
+ "source": "2026-12-19 scan_station_text（236 帧）；真值=站点卡图标分类（图像，独立）"
+}

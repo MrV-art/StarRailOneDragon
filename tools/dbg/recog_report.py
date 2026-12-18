@@ -43,6 +43,8 @@ GROUPS = [
      "tests/data/sets/prompt_text/samples.json"),
     ("choice_title", "tests/data/sets/choice_title/*.set.json",
      "tests/data/sets/choice_title/samples.json"),
+    ("station_name", "tests/data/sets/station_name/*.set.json",
+     "tests/data/sets/station_name/samples.json"),
 ]
 
 
