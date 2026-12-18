@@ -75,3 +75,27 @@ def test_no_false_positive_closed_on_non_door_frame():
     img = _img("station_select_zhuanhua.jpg")
     state, _box = R._door_lock_state(bgr=img)
     assert state != "closed", "非门画面被误判成闭眼门（假阳性）"
+
+
+def test_near_closed_template_registered():
+    R = _R()
+    names = [p.name for p in R._door_template_paths()]
+    assert "door_4k_closed_near.png" in names, "近距闭眼门模板必须在门模板清单里（run39 门 1361x1685）"
+
+
+def test_near_closed_door_recognized_and_closed():
+    """近距闭眼门：人贴在门前，几何闭眼判据被角色挡住 → 用闭眼模板名兜底判 closed。"""
+    R = _R()
+    img = _img("closed_door_near_4k.jpg")
+    box, sc, name = R._find_door_by_templates(bgr=img)
+    assert name == "door_4k_closed_near.png", f"应命中近距闭眼模板，实际 {name!r}（{sc:.3f}）"
+    assert sc >= 0.9, f"近距闭眼门命中分过低：{sc:.3f}"
+    state, bx = R._door_lock_state(bgr=img)
+    assert state == "closed", f"近距闭眼门应判 closed，实际 {state!r}"
+    assert bx is not None
+
+
+def test_blind_walk_recheck_treats_only_open_as_open():
+    """`_door_lock_state` 返回 "open"/"closed"/None —— "closed" 也 truthy；盲走复查只许认 open。"""
+    src = (ROOT / "src" / "sr_od" / "app" / "div_uni" / "m7a_port" / "runner.py").read_text(encoding="utf-8")
+    assert 'if _open2 == "open" and _box2' in src, '盲走复查必须 `_open2 == "open"`（closed 不能当睁眼）'

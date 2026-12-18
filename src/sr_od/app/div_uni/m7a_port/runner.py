@@ -3240,7 +3240,10 @@ def _door_template_paths():
              # ★ 2026-12-18：**闭眼（Zzz）门** —— 睁眼模板对它只有 0.36~0.41（<0.50）⇒
              #   铸造区（3/13）的闭眼门被判「不是门」→ 门态 unknown → 盲走/SEARCH/重置死循环。
              #   模板来自 debug/frames/20261218/1412_185228.jpg 的粉色门体（440x504 @1025,550）。
-             "door_4k_closed.png")
+             "door_4k_closed.png",
+             # ★ 2026-12-18：**近距闭眼门** —— 人贴到门前时门占满屏、顶部被裁，中距闭眼模板只有 0.37
+             #   （run39 20:45~20:48，门 1361x1685）。模板取 frame 1440_204703 的 (830,0)-(2150,1430)。
+             "door_4k_closed_near.png")
     return [base / n for n in names if (base / n).is_file()]
 
 
@@ -4178,7 +4181,6 @@ def _door_lock_state(bgr=None, box=None):
 
     if _door_has_eyes(box, bgr=bgr):
         return "open", box
-
     h_img, w_img = bgr.shape[:2]
     x1, y1 = max(0, int(box[0][0])), max(0, int(box[0][1]))
     x2, y2 = min(w_img, int(box[1][0])), min(h_img, int(box[1][1]))
@@ -4210,6 +4212,15 @@ def _door_lock_state(bgr=None, box=None):
             dm = (a[2] + b[2]) / 2
             if abs(a[1] - b[1]) <= 0.25 * H and 0.8 * dm <= abs(a[0] - b[0]) <= 3.0 * dm:
                 return "closed", box
+    # ★ 2026-12-18（近距闭眼门，run39 20:45~20:48 门 1361x1685）：几何闭眼判据被人挡住 ——
+    #   角色贴在门前，右眼的黑圈跟头发连成一片 ⇒ 圆度 0.23 < 0.55 ⇒ 只数到 1 个圆 ⇒ None。
+    #   ⇒ 用闭眼**模板名**当证据（放最后：中距闭眼走几何、不花这次模板；近了才多花）。
+    try:
+        _tb, _tsc, _tn = _find_door_by_templates(bgr=bgr)
+        if _tb is not None and "closed" in (_tn or ""):
+            return "closed", box
+    except Exception:                        # noqa: BLE001
+        pass
     return None, box
 
 
@@ -10815,7 +10826,9 @@ def _flow_step_once_raw(dry: bool = False) -> str:
                     _open2, _box2 = _door_lock_state(bgr=_f2)
             except Exception as exc:             # noqa: BLE001
                 log.debug("盲走后查门失败：%s", exc)
-            if _open2 and _box2 and _door_width(_box2) >= 120:
+            # ★ 2026-12-18：`_door_lock_state` 返回的是 "open"/"closed"/None —— **"closed" 也 truthy**；
+            #   原来写 `if _open2 and …` 把闭眼门当成了"门已进入视野且睁眼"（run39 20:45:07）。
+            if _open2 == "open" and _box2 and _door_width(_box2) >= 120:
                 # ★ 2026-12-13：**必须真有框且有宽度**才算"门已出现"。
                 #   旧写法只看 `_open2`：招牌被误判时 box=None ⇒ 宽=0 也算发现门 ⇒ 计数被清零。
                 #   真门实测最小 329px（远距），120px 是安全带。
