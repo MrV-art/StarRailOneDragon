@@ -59,6 +59,11 @@ def fake(monkeypatch):
         door.cx += -K * counts
 
     monkeypatch.setattr(R, "_mouse_move_rel", _fake_mouse, raising=False)
+    # ★ 2026-12-18：真函数会按「当前区域」从 runtime_state.json 查实机学到的 scale ——
+    #   本用例是假门，区域键必须固定成测试自己的（实机 12/20 商店留下的 scale=0.25 曾把这里毒成假失败）
+    monkeypatch.setattr(R, "_current_area_key", lambda: "TEST|center_sign", raising=False)
+    monkeypatch.setattr(R, "_overshoot_state", lambda *a, **k: {}, raising=False)
+    monkeypatch.setattr(R, "_overshoot_put", lambda *a, **k: None, raising=False)
     monkeypatch.setattr(R.time, "sleep", lambda *_: None, raising=False)
     return R, door
 
