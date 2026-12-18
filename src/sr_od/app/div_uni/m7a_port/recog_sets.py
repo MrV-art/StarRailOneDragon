@@ -1,0 +1,156 @@
+# -*- coding: utf-8 -*-
+"""识别集（set）：**一组图 + 参数 = 一个要认的东西**；两个 set 互喂 = 混淆矩阵。
+
+作者 2026-12-18：「把识别某个东西这件事做成可插的 —— 给定一组图片和每张图片的
+相关参数（正样本、负样本、距离、角度…）作为一个 set；另一组也作为一个 set；
+这样不仅能识别门睁眼、门闭眼，也能方便地检验会不会把一个东西错误识别成另一个东西」。
+
+第一刀（先只做**门**）：
+    · 一个 set = ``tests/data/sets/<name>.set.json``：
+      ``templates``（模板图路径）、``scales``（尺度）、``threshold``（阈值）、
+      ``positives`` / ``negatives``（人可读的素材清单，供核对与回归）；
+    · ``recognize(frame, spec)``  → 单个 set 的判定（hit / score / where）；
+    · ``classify(frame, specs)``  → 在所有 set 里取最高分；最高分都不到各自的阈值 ⇒ ``"none"``；
+    · ``confusion(specs, samples)`` → 混淆矩阵 + 每样本的分数与余量（margin）；
+    · 评测样本 ``tests/data/sets/samples.json``：``file`` + 人标的 ``truth``。
+
+**旁路评测**：不改任何现有判据（`_door_lock_state` 等）；这是先看「这些 set 能不能分清」。
+参数（阈值 / 尺度 / 模板）来自今天实机标定（见 docs/待办.md 的门相关条目）。
+
+用法（报告）：``python tools/dbg/confusion_report.py``
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import cv2
+
+_REPO = Path(__file__).resolve().parents[5]
+
+
+def _abs(p: str) -> Path:
+    q = Path(p)
+    return q if q.is_absolute() else (_REPO / q)
+
+
+def load_sets(sets_dir: str = "tests/data/sets") -> dict:
+    """读 ``<name>.set.json`` → ``{name: spec}``（按文件名排序）。"""
+    d = _abs(sets_dir)
+    out: dict = {}
+    for p in sorted(d.glob("*.set.json")):
+        spec = json.loads(p.read_text(encoding="utf-8"))
+        spec.setdefault("threshold", 0.5)
+        spec["_path"] = str(p)
+        out[spec["name"]] = spec
+    return out
+
+
+def load_samples(path: str = "tests/data/sets/samples.json") -> list:
+    """读评测样本：``[{"file": ..., "truth": ...}]``。"""
+    return json.loads(_abs(path).read_text(encoding="utf-8"))["samples"]
+
+
+def _gray(img):
+    if img is None:
+        return None
+    return img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+
+
+def match_templates(frame_bgr, templates, scales) -> dict:
+    """在 ``templates`` × ``scales`` 上找最高分（`TM_CCOEFF_NORMED`）。
+
+    返回 ``{"score", "template", "scale", "where": (x, y, w, h)}``（参考空间=帧本身，4K）。
+    """
+    gray = _gray(frame_bgr)
+    if gray is None or gray.size == 0:
+        return {"score": 0.0, "template": None, "scale": None, "where": None}
+    fh, fw = gray.shape[:2]
+    best_score, best = -1.0, {"template": None, "scale": None, "where": None}
+    for tp in (templates or []):
+        t0 = cv2.imread(str(_abs(tp)), cv2.IMREAD_GRAYSCALE)
+        if t0 is None:
+            continue
+        for sc in (scales or [1.0]):
+            tw, th = int(round(t0.shape[1] * float(sc))), int(round(t0.shape[0] * float(sc)))
+            if tw < 8 or th < 8 or tw > fw or th > fh:
+                continue
+            t = cv2.resize(t0, (tw, th), interpolation=cv2.INTER_AREA)
+            r = cv2.matchTemplate(gray, t, cv2.TM_CCOEFF_NORMED)
+            _, mx, _, loc = cv2.minMaxLoc(r)
+            if float(mx) > best_score:
+                best_score = float(mx)
+                best = {"template": tp, "scale": float(sc),
+                        "where": (int(loc[0]), int(loc[1]), int(tw), int(th))}
+    out = dict(best)
+    out["score"] = round(max(best_score, 0.0), 4)
+    return out
+
+
+def recognize(frame_bgr, spec: dict) -> dict:
+    """单个 set 的判定：``{hit, score, template, scale, where, name}``。"""
+    m = match_templates(frame_bgr, spec.get("templates", []), spec.get("scales", [1.0]))
+    thr = float(spec.get("threshold", 0.5))
+    m["hit"] = bool(m["score"] >= thr)
+    m["name"] = spec.get("name")
+    return m
+
+
+def classify(frame_bgr, specs: dict) -> dict:
+    """在所有 set 里取最高分；最高分不到自己阈值 ⇒ ``"none"``。
+
+    返回 ``{"label", "best", "score", "margin", "scores"}``；``margin`` = 最高 - 次高
+    （对「像不像两个东西都命中」的混淆很敏感）。
+    """
+    scores = {n: recognize(frame_bgr, s) for n, s in specs.items()}
+    if not scores:
+        return {"label": "none", "best": None, "score": 0.0, "margin": None, "scores": {}}
+    best_name = max(scores, key=lambda n: scores[n]["score"])
+    b = scores[best_name]
+    vals = sorted((v["score"] for v in scores.values()), reverse=True)
+    margin = round(vals[0] - vals[1], 4) if len(vals) > 1 else None
+    return {"label": best_name if b["hit"] else "none", "best": best_name,
+            "score": b["score"], "margin": margin,
+            "scores": {k: v["score"] for k, v in scores.items()}}
+
+
+def confusion(specs: dict, samples: list) -> dict:
+    """把每个样本喂给全部 set ⇒ 混淆矩阵 + 每样本明细。
+
+    ``labels`` = set 名 + ``"none"``；矩阵 ``matrix[truth][pred]``。
+    """
+    labels = list(specs.keys()) + ["none"]
+    matrix = {t: {p: 0 for p in labels} for t in labels}
+    rows = []
+    for s in samples:
+        truth = str(s.get("truth"))
+        img = cv2.imread(str(_abs(s["file"])), cv2.IMREAD_COLOR)
+        if img is None:
+            rows.append({"file": s["file"], "truth": truth, "pred": "MISSING",
+                         "score": None, "margin": None, "scores": {}})
+            continue
+        res = classify(img, specs)
+        rows.append({"file": s["file"], "truth": truth, "pred": res["label"],
+                     "score": res["score"], "margin": res["margin"], "scores": res["scores"]})
+        if truth in matrix and res["label"] in matrix[truth]:
+            matrix[truth][res["label"]] += 1
+    hit = sum(1 for r in rows if r["pred"] == r["truth"])
+    return {"labels": labels, "matrix": matrix, "rows": rows,
+            "correct": hit, "total": len(rows)}
+
+
+def format_report(rep: dict) -> str:
+    """把 ``confusion()`` 的结果排成文本表（人看 / 贴日志用）。"""
+    labels = rep["labels"]
+    w = max(len(x) for x in labels + ["truth"] + [Path(r["file"]).name for r in rep["rows"]]) + 2
+    out = []
+    out.append(("truth \\ pred").ljust(w) + "".join(x.rjust(w) for x in labels))
+    for t in labels:
+        out.append(t.ljust(w) + "".join(str(rep["matrix"][t][p]).rjust(w) for p in labels))
+    out.append("")
+    for r in rep["rows"]:
+        sc = " ".join("%s=%.3f" % (k, v) for k, v in (r.get("scores") or {}).items())
+        out.append("%-28s truth=%-11s pred=%-11s score=%s margin=%s  %s" % (
+            Path(r["file"]).name, r["truth"], r["pred"], r.get("score"), r.get("margin"), sc))
+    out.append("correct %d/%d" % (rep["correct"], rep["total"]))
+    return "\n".join(out)

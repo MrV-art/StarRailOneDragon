@@ -1,0 +1,48 @@
+{
+  "name": "door_open",
+  "kind": "template",
+  "description": "随意门·睁眼（眼球模板；尺度表=EYE_SCALES）",
+  "templates": [
+    "assets/m7a/images/du_4k/eye_4k.png"
+  ],
+  "scales": [
+    0.22,
+    0.246,
+    0.276,
+    0.309,
+    0.346,
+    0.388,
+    0.434,
+    0.486,
+    0.545,
+    0.61,
+    0.683,
+    0.765,
+    0.857,
+    0.96,
+    1.075,
+    1.204,
+    1.349,
+    1.511,
+    1.692,
+    1.895,
+    2.122,
+    2.377,
+    2.662,
+    2.982,
+    3.339,
+    3.74,
+    4.189
+  ],
+  "threshold": 0.76,
+  "positives": [
+    "tests/data/door_open_near_4k.jpg",
+    "tests/data/door_open_mid_4k.jpg",
+    "tests/data/door_open_midnear_4k.jpg"
+  ],
+  "negatives": [
+    "tests/data/closed_door_4k.jpg",
+    "tests/data/closed_door_near_4k.jpg",
+    "tests/data/station_select_zhuanhua.jpg"
+  ]
+}

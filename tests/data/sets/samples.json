@@ -1,0 +1,36 @@
+{
+  "samples": [
+    {
+      "file": "tests/data/door_open_near_4k.jpg",
+      "truth": "door_open"
+    },
+    {
+      "file": "tests/data/door_open_mid_4k.jpg",
+      "truth": "door_open"
+    },
+    {
+      "file": "tests/data/door_open_midnear_4k.jpg",
+      "truth": "door_open"
+    },
+    {
+      "file": "tests/data/closed_door_4k.jpg",
+      "truth": "door_closed"
+    },
+    {
+      "file": "tests/data/closed_door_near_4k.jpg",
+      "truth": "door_closed"
+    },
+    {
+      "file": "tests/data/station_select_zhuanhua.jpg",
+      "truth": "none"
+    },
+    {
+      "file": "tests/data/choice_single_card_4k.jpg",
+      "truth": "none"
+    },
+    {
+      "file": "tests/data/door_none_battle_4k.jpg",
+      "truth": "none"
+    }
+  ]
+}

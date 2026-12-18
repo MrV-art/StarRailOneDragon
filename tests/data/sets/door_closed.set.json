@@ -1,0 +1,39 @@
+{
+  "name": "door_closed",
+  "kind": "template",
+  "description": "随意门·闭眼 Zzz（未解锁；本区还有事件没做完）",
+  "templates": [
+    "assets/m7a/images/du_4k/door_4k_closed.png",
+    "assets/m7a/images/du_4k/door_4k_closed_near.png"
+  ],
+  "scales": [
+    0.75,
+    0.825,
+    0.908,
+    0.998,
+    1.098,
+    1.208,
+    1.329,
+    1.462,
+    1.608,
+    1.768,
+    1.945,
+    2.14,
+    2.354,
+    2.589,
+    2.848,
+    3.133,
+    3.446,
+    3.791
+  ],
+  "threshold": 0.6,
+  "positives": [
+    "tests/data/closed_door_4k.jpg",
+    "tests/data/closed_door_near_4k.jpg"
+  ],
+  "negatives": [
+    "tests/data/door_open_near_4k.jpg",
+    "tests/data/door_open_mid_4k.jpg",
+    "tests/data/station_select_zhuanhua.jpg"
+  ]
+}
