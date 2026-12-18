@@ -82,6 +82,13 @@ def _check_ocr(kind: str, raw: str, want):
         from sr_od.app.div_uni.m7a_port import ui_flow as F
 
         assert F.classify(raw) == want, f"{raw[:40]!r} 状态判定不符（期望 {want}）"
+    elif kind == "station_cards":
+        import json as _j
+
+        _rows = _j.loads(raw)
+        _got = R._station_cards_from_rows([(t, x, y) for (t, x, y) in _rows])
+        assert [n for (n, _rx, _ry) in _got] == want["names"], (
+            f"站点卡类型读取不符：{_got} vs {want['names']}")
     elif kind == "text_hit":
         from sr_od.app.div_uni.m7a_port.ocr_text import normalize
 

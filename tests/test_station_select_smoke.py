@@ -395,3 +395,18 @@ def test_save_last_selected_area_exception_swallowed(monkeypatch):
     ], save_boom=True)
     ok, why = R._handle_station_select()
     assert ok is True, why
+
+
+def test_zhuanhua_new_area_ranks_before_battle(monkeypatch):
+    """2026-12-18：新区域「转化」（常规演算·星阶模式，战斗类）——作者定优先级排在 战斗 前面。"""
+    from sr_od.app.div_uni.m7a_port import station_policy as SP
+
+    assert "转化" in SP.ALL_STATIONS
+    assert SP.rank("转化") < SP.rank("战斗")
+    assert "转化" in SP.STATION_PRIORITY[:4], "应在「可接受集合」里（不触发重抽）"
+    # 候选=[转化] 单卡页（实测 0.549,0.719）⇒ 选 转化 → 点卡 → 确定
+    R, clicks = _stub_env(monkeypatch, [("转化", 0.55)], stage_area="转化")
+    monkeypatch.setattr(R, "_is_known_area", lambda s: s == "转化", raising=False)
+    ok, why = R._handle_station_select()
+    assert ok is True, why
+    assert clicks[0] == (0.55, 0.55), clicks

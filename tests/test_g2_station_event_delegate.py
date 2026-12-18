@@ -34,6 +34,7 @@ def test_redraw_when_no_fight_class_or_better():
     assert w(["精英", "事件"]) is False
     assert w(["空白", "事件"]) is False
     assert w(["商店", "事件"]) is False
+    assert w(["转化", "事件"]) is False, "新增战斗类「转化」也不重抽（2026-12-18）"
     # 固定区（首领/休整）出现就只能选 ⇒ 不重抽
     assert w(["首领", "事件"]) is False
     assert w(["休整"]) is False

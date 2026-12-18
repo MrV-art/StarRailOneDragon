@@ -6743,7 +6743,13 @@ def _station_wants_redraw(names) -> bool:
 
     if any(_SP.is_fixed(n) for n in names):
         return False
-    return not any(n in set(_SP.STATION_PRIORITY[:4]) for n in names)
+    # ★ 2026-12-18（新增「转化」后）：原来写死 `[:4]`（空白/商店/战斗/精英）—— 插进「转化」后 精英 被挤出
+    #   ⇒ 精英卡会被误判「要重抽」。改成「空白…精英」这一段（更高优先级 + 战斗类三兄弟：转化/战斗/精英）。
+    try:
+        _ok = set(_SP.STATION_PRIORITY[: _SP.STATION_PRIORITY.index("精英") + 1])
+    except ValueError:
+        _ok = set(_SP.STATION_PRIORITY[:4])
+    return not any(n in _ok for n in names)
 
 
 def _handle_station_select() -> tuple[bool, str]:
