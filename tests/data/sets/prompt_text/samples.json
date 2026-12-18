@@ -205,5 +205,229 @@
   "file": "tests/data/prompt_crops/none__0025_190343.png",
   "truth": "none",
   "ocr_texts": []
+ },
+ {
+  "file": "tests/data/prompt_crops/_____0058_150719.png",
+  "truth": "随意门",
+  "ocr_texts": [
+   "随意门",
+   "F"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/_____0079_193437.png",
+  "truth": "随意门",
+  "ocr_texts": [
+   "F",
+   "随意门"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/_____0102_195609.png",
+  "truth": "随意门",
+  "ocr_texts": [
+   "F",
+   "随意门"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/_____0222_152404.png",
+  "truth": "随意门",
+  "ocr_texts": [
+   "F",
+   "随意门"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/_____0332_165610.png",
+  "truth": "随意门",
+  "ocr_texts": [
+   "随意门",
+   "F"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/_____0455_205825.png",
+  "truth": "随意门",
+  "ocr_texts": [
+   "随意门"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/_____0519_211707.png",
+  "truth": "随意门",
+  "ocr_texts": [
+   "随意门",
+   "F"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/_____0567_215639.png",
+  "truth": "随意门",
+  "ocr_texts": [
+   "随意门"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/_____0733_012828.png",
+  "truth": "随意门",
+  "ocr_texts": [
+   "随意门"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/_____0808_022134.png",
+  "truth": "随意门",
+  "ocr_texts": [
+   "随意门",
+   "F"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/_____0861_023431.png",
+  "truth": "随意门",
+  "ocr_texts": [
+   "随意门",
+   "F"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/_____0913_075548.png",
+  "truth": "随意门",
+  "ocr_texts": [
+   "随意门",
+   "F"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/_____0993_101900.png",
+  "truth": "随意门",
+  "ocr_texts": [
+   "随意门"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/_____1074_104627.png",
+  "truth": "随意门",
+  "ocr_texts": [
+   "随意门"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/-__0129_205040.png",
+  "truth": "none",
+  "ocr_texts": [
+   "00"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/5__0031_002623.png",
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "tests/data/prompt_crops/A__1069_104535.png",
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "tests/data/prompt_crops/G__0830_022814.png",
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "tests/data/prompt_crops/IYH__0697_000434.png",
+  "truth": "none",
+  "ocr_texts": [
+   "MH"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/N__0145_210451.png",
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "tests/data/prompt_crops/N__0159_150809.png",
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "tests/data/prompt_crops/N__0706_001312.png",
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "tests/data/prompt_crops/N__0803_022044.png",
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "tests/data/prompt_crops/N__0829_022803.png",
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "tests/data/prompt_crops/YH__0695_000408.png",
+  "truth": "none",
+  "ocr_texts": [
+   "MH"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/YH__0696_000421.png",
+  "truth": "none",
+  "ocr_texts": [
+   "MH"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/YH__0698_000444.png",
+  "truth": "none",
+  "ocr_texts": [
+   "一",
+   "MrH"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/___0130_205127.png",
+  "truth": "造物调试台",
+  "ocr_texts": [
+   "造物调试台",
+   "F"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/___0985_101730.png",
+  "truth": "阮·梅",
+  "ocr_texts": [
+   "阮·梅"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/___1363_144317.png",
+  "truth": "阮·梅",
+  "ocr_texts": [
+   "F",
+   "阮·梅"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/___1408_185124.png",
+  "truth": "造物调试台",
+  "ocr_texts": [
+   "造物调试台",
+   "F"
+  ]
+ },
+ {
+  "file": "tests/data/prompt_crops/___0851_023245.png",
+  "truth": "none",
+  "ocr_texts": []
+ },
+ {
+  "file": "tests/data/prompt_crops/___1026_103111.png",
+  "truth": "none",
+  "ocr_texts": []
  }
 ]

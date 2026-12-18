@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """文字类识别集（F 提示标签）：模式集 + 混淆矩阵回归。
 
-2026-12-18 第三类识别集：set = 一组 OCR 模式；样本 = 29 张 F 提示裁剪（人眼核对过
-debug/prompt_crops/sheet.jpg）+ OCR 文本。回归断言「29/29 不混淆」。
+2026-12-18 第三类识别集：set = 一组 OCR 模式；样本 = 62 张 F 提示裁剪（人眼核对过
+debug/prompt_crops/sheet.jpg）+ OCR 文本。回归断言「62/62 不混淆」（2026-12-18 晚间从全部 cont_run*.log 采 F 提示 + 人眼核对 contact sheet 扩样：29 → 62）。
 """
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def test_confusion_all_correct():
     specs = RT.load_sets()
     samples = RT.load_samples()
     rep = RT.confusion(specs, samples)
-    assert rep["total"] == 29, rep["total"]
+    assert rep["total"] == 62, rep["total"]
     assert rep["correct"] == rep["total"], RT.format_report(rep)
     for row in rep["rows"]:
         assert row["truth"] == row["pred"], row

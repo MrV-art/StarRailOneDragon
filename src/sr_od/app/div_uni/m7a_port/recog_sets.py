@@ -97,8 +97,30 @@ def match_templates(frame_bgr, templates, scales) -> dict:
     return out
 
 
+def _recognize_detector(frame_bgr, spec: dict) -> dict:
+    """``kind=detector``：**委托给生产检测器**（`detector` 字段选谁）。
+
+    · ``event_frame`` → `event_templates.find_event_boxes(frame, kind='in_run')`：
+      通用画框（YOLO 检测画框 + 材质校验），**不依赖「是哪幅画」**。
+    分数只有 0/1（检出/没检出）。
+    """
+    det = str(spec.get("detector") or "event_frame")
+    boxes = []
+    if det == "event_frame":
+        from sr_od.app.div_uni.m7a_port import event_templates as _ET
+
+        boxes = _ET.find_event_boxes(frame_bgr, kind="in_run")
+    score = 1.0 if boxes else 0.0
+    thr = float(spec.get("threshold", 0.5))
+    return {"hit": bool(score >= thr), "score": score, "template": det,
+            "scale": None, "where": (boxes[0] if boxes else None),
+            "name": spec.get("name")}
+
+
 def recognize(frame_bgr, spec: dict) -> dict:
     """单个 set 的判定：``{hit, score, template, scale, where, name}``。"""
+    if str(spec.get("kind") or "template") == "detector":
+        return _recognize_detector(frame_bgr, spec)
     m = match_templates(frame_bgr, spec.get("templates", []), spec.get("scales", [1.0]))
     thr = float(spec.get("threshold", 0.5))
     m["hit"] = bool(m["score"] >= thr)

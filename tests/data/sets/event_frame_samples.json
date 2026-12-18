@@ -1,0 +1,72 @@
+{
+ "samples": [
+  {
+   "file": "tests/data/event_frame_generic/pos_1445_205236.jpg",
+   "truth": "event_frame"
+  },
+  {
+   "file": "tests/data/event_frame_generic/pos_1446_205249.jpg",
+   "truth": "event_frame"
+  },
+  {
+   "file": "tests/data/event_frame_generic/pos_1448_205317.jpg",
+   "truth": "event_frame"
+  },
+  {
+   "file": "tests/data/event_frame_generic/pos_1450_205346.jpg",
+   "truth": "event_frame"
+  },
+  {
+   "file": "tests/data/event_frame_generic/pos_1452_205416.jpg",
+   "truth": "event_frame"
+  },
+  {
+   "file": "tests/data/event_frame_generic/pos_1454_205448.jpg",
+   "truth": "event_frame"
+  },
+  {
+   "file": "tests/data/event_frame_generic/pos_1456_205518.jpg",
+   "truth": "event_frame"
+  },
+  {
+   "file": "tests/data/event_frame_generic/pos_zz_after_reset_0.png",
+   "truth": "event_frame"
+  },
+  {
+   "file": "tests/data/event_frame_generic/neg_1306_113700.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/event_frame_generic/neg_1308_113730.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/event_frame_generic/neg_0808_022134.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/event_frame_generic/neg_1442_204757.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/event_frame_generic/neg_1444_205132.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/event_frame_generic/neg_1460_205746.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/event_frame_generic/neg_station_select.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/event_frame_generic/neg_choice_single_card.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/event_frame_generic/neg_door_none_battle.jpg",
+   "truth": "none"
+  }
+ ]
+}

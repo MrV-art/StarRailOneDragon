@@ -29,6 +29,8 @@ def test_sets_loaded_with_params():
     sets = S.load_sets()
     assert {"door_open", "door_closed"} <= set(sets), sets.keys()
     for name, spec in sets.items():
+        if spec.get("kind") != "template":
+            continue   # detector 类 set（第五组 event_frame_generic）没有 templates/scales
         assert spec.get("templates"), f"{name} 没有模板"
         assert spec.get("scales"), f"{name} 没有尺度表"
         th = float(spec.get("threshold", 0))

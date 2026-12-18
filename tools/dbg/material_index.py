@@ -104,12 +104,15 @@ MATERIALS = [
      "tiles 26 模板 + samples 77 大窗裁片（69 样本来源）", "采集（12-18）", "PNG/JPG",
      "长期", "`tests/data/sets/station/`"),
     ("识别集（set）", os.path.join(REPO, "tests", "data", "sets"),
-     "一组图+参数=要认的东西；door / station / events 三组 + samples", "人工/脚本（build_event_sets.py）",
+     "一组图+参数=要认的东西；door / station / events / prompt_text / event_frame + samples", "人工/脚本（build_event_sets.py）",
      "json + 素材", "长期", "`python tools/dbg/confusion_report.py`；docs/识别集-可插识别.md"),
     ("F 提示标签裁剪", os.path.join(REPO, "tests", "data", "prompt_crops"),
      "F 提示标签竖带的裁剪（360x384，29 张）+ `samples.json` 里的 OCR 文本与真值",
      "`tools/dbg/build_prompt_text_sets.py`（harvest 日志 + OCR）", "PNG 360x384 + json",
      "长期（识别集回归素材）", "`tests/test_recog_text.py`"),
+     ("通用画框检测样本（识别集第五组）", os.path.join(REPO, "tests", "data", "event_frame_generic"),
+      "8 正（铸造事件帧）+ 9 负 + 1 详情页注记", "采集（12-18）", "JPEG/PNG 4K",
+      "长期", "`tests/test_recog_sets_generic_frame.py`"),
 ]
 
 

@@ -1,0 +1,30 @@
+{
+ "name": "event_frame",
+ "label": "event_frame",
+ "kind": "detector",
+ "detector": "event_frame",
+ "threshold": 0.5,
+ "positives": [
+  "tests/data/event_frame_generic/pos_1445_205236.jpg",
+  "tests/data/event_frame_generic/pos_1446_205249.jpg",
+  "tests/data/event_frame_generic/pos_1448_205317.jpg",
+  "tests/data/event_frame_generic/pos_1450_205346.jpg",
+  "tests/data/event_frame_generic/pos_1452_205416.jpg",
+  "tests/data/event_frame_generic/pos_1454_205448.jpg",
+  "tests/data/event_frame_generic/pos_1456_205518.jpg",
+  "tests/data/event_frame_generic/pos_zz_after_reset_0.png"
+ ],
+ "negatives": [
+  "tests/data/event_frame_generic/neg_1306_113700.jpg",
+  "tests/data/event_frame_generic/neg_1308_113730.jpg",
+  "tests/data/event_frame_generic/neg_0808_022134.jpg",
+  "tests/data/event_frame_generic/neg_1442_204757.jpg",
+  "tests/data/event_frame_generic/neg_1444_205132.jpg",
+  "tests/data/event_frame_generic/neg_1460_205746.jpg",
+  "tests/data/event_frame_generic/neg_station_select.jpg",
+  "tests/data/event_frame_generic/neg_choice_single_card.jpg",
+  "tests/data/event_frame_generic/neg_door_none_battle.jpg"
+ ],
+ "note": "通用画框：event_templates.find_event_boxes (YOLO+材质校验)，不依赖哪幅画",
+ "source": "2026-12-18 铸造区实机帧 + 车库负样本"
+}
