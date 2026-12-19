@@ -144,6 +144,12 @@ def _recognize_detector(frame_bgr, spec: dict) -> dict:
         else:
             _g = _CH.green_ratio(frame_bgr, _rect)
             boxes = [True] if _g >= _CH.GREEN_MIN_RATIO else []
+    elif det == "badge_book":
+        # 2026-12-19（识别集第十六组）：「未见图鉴」黄书圆标 —— 委托 `badges.find_badges(frame)`
+        #   （圆形掩码 TM_CCORR_NORMED，阈值 0.95；全屏找）。
+        from sr_od.app.div_uni.m7a_port import badges as _BG
+
+        boxes = list(_BG.find_badges(frame_bgr) or [])
     elif det == "event_pill":
         # 2026-12-19（识别集第十四组）：事件选项页的白色「确定」药丸 —— 委托
         #   `event_select.find_confirm_pill(frame)`（未选选项/文字页/其他页 → None）。

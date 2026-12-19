@@ -1,0 +1,7 @@
+{
+  "name": "badge_book",
+  "kind": "detector",
+  "detector": "badge_book",
+  "threshold": 0.5,
+  "note": "「未见图鉴」黄书圆标（生产 `badges.find_badges`：圆掩码 TM_CCORR_NORMED 阈值 0.95）"
+}

@@ -1,0 +1,104 @@
+{
+ "samples": [
+  {
+   "file": "tests/data/badge_book/frames/pos_fixture_badge_book_frame.jpg",
+   "truth": "badge_book",
+   "src": "tests/data/badge_book_frame.jpg"
+  },
+  {
+   "file": "tests/data/badge_book/frames/pos_20261216_0028_145913.jpg",
+   "truth": "badge_book",
+   "src": "0028_145913"
+  },
+  {
+   "file": "tests/data/badge_book/frames/neg_20261216_0046_150346.jpg",
+   "truth": "none",
+   "src": "0046_150346"
+  },
+  {
+   "file": "tests/data/badge_book/frames/pos_20261217_0003_001428.jpg",
+   "truth": "badge_book",
+   "src": "0003_001428"
+  },
+  {
+   "file": "tests/data/badge_book/frames/neg_20261217_0004_001532.jpg",
+   "truth": "none",
+   "src": "0004_001532"
+  },
+  {
+   "file": "tests/data/badge_book/frames/neg_20261217_0052_003009.jpg",
+   "truth": "none",
+   "src": "0052_003009"
+  },
+  {
+   "file": "tests/data/badge_book/frames/neg_20261217_0058_003321.jpg",
+   "truth": "none",
+   "src": "0058_003321"
+  },
+  {
+   "file": "tests/data/badge_book/frames/neg_20261217_0059_003359.jpg",
+   "truth": "none",
+   "src": "0059_003359"
+  },
+  {
+   "file": "tests/data/badge_book/frames/pos_20261217_0070_003610.jpg",
+   "truth": "badge_book",
+   "src": "0070_003610"
+  },
+  {
+   "file": "tests/data/badge_book/frames/neg_20261217_0166_150923.jpg",
+   "truth": "none",
+   "src": "0166_150923"
+  },
+  {
+   "file": "tests/data/badge_book/frames/neg_20261217_0202_151811.jpg",
+   "truth": "none",
+   "src": "0202_151811"
+  },
+  {
+   "file": "tests/data/badge_book/frames/neg_20261217_0213_152156.jpg",
+   "truth": "none",
+   "src": "0213_152156"
+  },
+  {
+   "file": "tests/data/badge_book/frames/neg_20261217_0214_152222.jpg",
+   "truth": "none",
+   "src": "0214_152222"
+  },
+  {
+   "file": "tests/data/badge_book/frames/neg_20261217_0278_164324.jpg",
+   "truth": "none",
+   "src": "0278_164324"
+  },
+  {
+   "file": "tests/data/badge_book/frames/neg_20261217_0341_181840.jpg",
+   "truth": "none",
+   "src": "0341_181840"
+  },
+  {
+   "file": "tests/data/badge_book/frames/neg_20261217_0342_181905.jpg",
+   "truth": "none",
+   "src": "0342_181905"
+  },
+  {
+   "file": "tests/data/badge_book/frames/neg_20261217_0355_182247.jpg",
+   "truth": "none",
+   "src": "0355_182247"
+  },
+  {
+   "file": "tests/data/badge_book/frames/neg_20261217_0370_182627.jpg",
+   "truth": "none",
+   "src": "0370_182627"
+  },
+  {
+   "file": "tests/data/badge_book/frames/pos_20261217_0445_205521.jpg",
+   "truth": "badge_book",
+   "src": "0445_205521"
+  },
+  {
+   "file": "tests/data/badge_book/frames/pos_20261218_0726_012700.jpg",
+   "truth": "badge_book",
+   "src": "0726_012700"
+  }
+ ]
+}
