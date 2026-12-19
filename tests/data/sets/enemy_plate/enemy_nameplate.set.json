@@ -1,0 +1,7 @@
+{
+  "name": "enemy_nameplate",
+  "kind": "detector",
+  "detector": "enemy_nameplate",
+  "threshold": 0.5,
+  "note": "顶部敌人名牌（生产 `_see_enemy_fast`：nameplate_bar/z 模板 @160..0.80）"
+}

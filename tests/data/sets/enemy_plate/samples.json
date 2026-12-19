@@ -1,0 +1,124 @@
+{
+ "samples": [
+  {
+   "file": "tests/data/enemy_plate/frames/hit_00_0005_001604.jpg",
+   "truth": "enemy_nameplate"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/hit_01_0006_001624.jpg",
+   "truth": "enemy_nameplate"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/hit_02_0007_001641.jpg",
+   "truth": "enemy_nameplate"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/hit_03_0024_002303.jpg",
+   "truth": "enemy_nameplate"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/hit_04_0054_003057.jpg",
+   "truth": "enemy_nameplate"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/hit_05_0055_003115.jpg",
+   "truth": "enemy_nameplate"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/hit_06_0208_152036.jpg",
+   "truth": "enemy_nameplate"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/hit_07_0209_152052.jpg",
+   "truth": "enemy_nameplate"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/hit_08_0210_152110.jpg",
+   "truth": "enemy_nameplate"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/hit_09_0318_165254.jpg",
+   "truth": "enemy_nameplate"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/hit_10_0319_165310.jpg",
+   "truth": "enemy_nameplate"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/hit_11_0334_181559.jpg",
+   "truth": "enemy_nameplate"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/hit_12_0335_181616.jpg",
+   "truth": "enemy_nameplate"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/hit_13_0336_181635.jpg",
+   "truth": "enemy_nameplate"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/hit_14_0353_182143.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/hit_15_0364_182443.jpg",
+   "truth": "enemy_nameplate"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/miss_00_0425_194543.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/miss_01_0426_194610.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/miss_02_0427_194636.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/miss_03_0428_194703.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/miss_04_0429_194728.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/miss_05_0430_194755.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/miss_06_0431_194823.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/miss_07_0432_194850.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/miss_10_0790_014612.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/miss_11_0791_014639.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/miss_12_0792_014704.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/miss_13_0793_014729.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/miss_14_0794_014756.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/enemy_plate/frames/miss_15_0795_014822.jpg",
+   "truth": "none"
+  }
+ ]
+}

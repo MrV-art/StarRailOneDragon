@@ -118,6 +118,19 @@ def _recognize_detector(frame_bgr, spec: dict) -> dict:
         from sr_od.app.div_uni.m7a_port import weekly_claim as _WC
 
         boxes = list(_WC.unclaimed_tier_indexes(frame=frame_bgr) or [])
+    elif det == "enemy_nameplate":
+        # 2026-12-19（识别集第十一组）：顶部敌人名牌 —— 委托生产 `runner._see_enemy()`
+        #   （= 模板 nameplate_bar/z + OCR 两级，OR 起来；实测快模板单走 27/30，漏 3 张 boss 名牌）。
+        #   帧用 _frame_grab 注入。
+        from sr_od.app.div_uni.m7a_port import runner as _R
+
+        _old_grab = _R._frame_grab
+        _R._frame_grab = lambda *a, **k: frame_bgr   # noqa: E731
+        try:
+            _nm_hit = bool(_R._see_enemy())
+        finally:
+            _R._frame_grab = _old_grab
+        boxes = [True] if _nm_hit else []
     score = 1.0 if boxes else 0.0
     thr = float(spec.get("threshold", 0.5))
     return {"hit": bool(score >= thr), "score": score, "template": det,
