@@ -1,0 +1,19 @@
+{
+  "samples": [
+    {
+      "file": "tests/data/weekly_claim/weekly_panel_all_unclaimed.png",
+      "truth": "weekly_unclaimed",
+      "note": "10 张全带红 !（1920 fixture；本周还没领）"
+    },
+    {
+      "file": "tests/data/weekly_claim/weekly_panel_partial_1718.png",
+      "truth": "weekly_unclaimed",
+      "note": "部分领取：只有 1800 档还有红 !（12-17 19:18 实机；沉浸器满，一键领取跳过）"
+    },
+    {
+      "file": "tests/data/weekly_claim/weekly_panel_all_claimed.png",
+      "truth": "none",
+      "note": "已全部领取（勾选，无红 !）"
+    }
+  ]
+}

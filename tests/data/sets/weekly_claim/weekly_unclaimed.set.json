@@ -1,0 +1,7 @@
+{
+  "name": "weekly_unclaimed",
+  "kind": "detector",
+  "detector": "weekly_unclaimed",
+  "threshold": 0.5,
+  "note": "周奖励积分奖励页：10 张档位卡里有没有未领红 `!`（weekly_claim.unclaimed_tier_indexes）"
+}

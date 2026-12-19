@@ -113,6 +113,11 @@ def _recognize_detector(frame_bgr, spec: dict) -> dict:
         from sr_od.app.div_uni.m7a_port import event_templates as _ET
 
         boxes = _ET.find_event_boxes(frame_bgr, kind="in_run")
+    elif det == "weekly_unclaimed":
+        # 2026-12-19：周奖励「积分奖励」页的未领红 `!`（`weekly_claim.unclaimed_tier_indexes`）。
+        from sr_od.app.div_uni.m7a_port import weekly_claim as _WC
+
+        boxes = list(_WC.unclaimed_tier_indexes(frame=frame_bgr) or [])
     score = 1.0 if boxes else 0.0
     thr = float(spec.get("threshold", 0.5))
     return {"hit": bool(score >= thr), "score": score, "template": det,
