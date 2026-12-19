@@ -1,0 +1,129 @@
+{
+ "samples": [
+  {
+   "file": "tests/data/event_pill/frames/neg_0097_090209.jpg",
+   "truth": "none",
+   "src": "0097_090209"
+  },
+  {
+   "file": "tests/data/event_pill/frames/pos_0098_090331.jpg",
+   "truth": "event_pill",
+   "src": "0098_090331"
+  },
+  {
+   "file": "tests/data/event_pill/frames/pos_0099_090552.jpg",
+   "truth": "event_pill",
+   "src": "0099_090552"
+  },
+  {
+   "file": "tests/data/event_pill/frames/pos_0100_090711.jpg",
+   "truth": "event_pill",
+   "src": "0100_090711"
+  },
+  {
+   "file": "tests/data/event_pill/frames/pos_0101_090842.jpg",
+   "truth": "event_pill",
+   "src": "0101_090842"
+  },
+  {
+   "file": "tests/data/event_pill/frames/pos_0102_091123.jpg",
+   "truth": "event_pill",
+   "src": "0102_091123"
+  },
+  {
+   "file": "tests/data/event_pill/frames/pos_0103_091228.jpg",
+   "truth": "event_pill",
+   "src": "0103_091228"
+  },
+  {
+   "file": "tests/data/event_pill/frames/pos_0104_091342.jpg",
+   "truth": "event_pill",
+   "src": "0104_091342"
+  },
+  {
+   "file": "tests/data/event_pill/frames/pos_0105_091631.jpg",
+   "truth": "event_pill",
+   "src": "0105_091631"
+  },
+  {
+   "file": "tests/data/event_pill/frames/pos_0106_091756.jpg",
+   "truth": "event_pill",
+   "src": "0106_091756"
+  },
+  {
+   "file": "tests/data/event_pill/frames/pos_0107_091910.jpg",
+   "truth": "event_pill",
+   "src": "0107_091910"
+  },
+  {
+   "file": "tests/data/event_pill/frames/pos_0108_092130.jpg",
+   "truth": "event_pill",
+   "src": "0108_092130"
+  },
+  {
+   "file": "tests/data/event_pill/frames/neg_0138_100919.jpg",
+   "truth": "none",
+   "src": "0138_100919"
+  },
+  {
+   "file": "tests/data/event_pill/frames/pos_0139_101035.jpg",
+   "truth": "event_pill",
+   "src": "0139_101035"
+  },
+  {
+   "file": "tests/data/event_pill/frames/pos_0140_103506.jpg",
+   "truth": "event_pill",
+   "src": "0140_103506"
+  },
+  {
+   "file": "tests/data/event_pill/frames/pos_0141_103622.jpg",
+   "truth": "event_pill",
+   "src": "0141_103622"
+  },
+  {
+   "file": "tests/data/event_pill/frames/pos_0142_103735.jpg",
+   "truth": "event_pill",
+   "src": "0142_103735"
+  },
+  {
+   "file": "tests/data/event_pill/frames/neg_0143_105736.jpg",
+   "truth": "none",
+   "src": "0143_105736"
+  },
+  {
+   "file": "tests/data/event_pill/frames/neg_0187_151442.jpg",
+   "truth": "none",
+   "src": "0187_151442"
+  },
+  {
+   "file": "tests/data/event_pill/frames/neg_0235_152716.jpg",
+   "truth": "none",
+   "src": "0235_152716"
+  },
+  {
+   "file": "tests/data/event_pill/frames/pos_event_option_selected.png",
+   "truth": "event_pill",
+   "src": "event_option_selected.png"
+  },
+  {
+   "file": "tests/data/event_pill/frames/neg_event_option_page_none.png",
+   "truth": "none",
+   "src": "event_option_page_none.png"
+  },
+  {
+   "file": "tests/data/event_pill/frames/pos__after_option.png",
+   "truth": "event_pill",
+   "src": "_after_option.png"
+  },
+  {
+   "file": "tests/data/event_pill/frames/neg__panel_options.png",
+   "truth": "none",
+   "src": "_panel_options.png"
+  },
+  {
+   "file": "tests/data/event_pill/frames/neg__midfar_options.png",
+   "truth": "none",
+   "src": "_midfar_options.png"
+  }
+ ]
+}

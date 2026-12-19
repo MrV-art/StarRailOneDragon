@@ -1,0 +1,7 @@
+{
+  "name": "event_pill",
+  "kind": "detector",
+  "detector": "event_pill",
+  "threshold": 0.5,
+  "note": "事件选项页的白色「确定」药丸（委托 event_select.find_confirm_pill；未选选项时没有药丸）"
+}

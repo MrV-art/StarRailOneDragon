@@ -49,6 +49,8 @@ GROUPS = [
      "tests/data/sets/event_title/samples.json"),
     ("choice_mark", "tests/data/sets/choice_mark/*.set.json",
      "tests/data/sets/choice_mark/samples.json"),
+    ("event_pill", "tests/data/sets/event_pill/*.set.json",
+     "tests/data/sets/event_pill/samples.json"),
     ("enemy_plate", "tests/data/sets/enemy_plate/*.set.json",
      "tests/data/sets/enemy_plate/samples.json"),
     ("weekly_claim", "tests/data/sets/weekly_claim/*.set.json",
