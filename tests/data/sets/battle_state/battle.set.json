@@ -1,0 +1,12 @@
+{
+ "name": "battle",
+ "label": "battle",
+ "kind": "text",
+ "patterns": [
+  "战技点",
+  "我方行动中",
+  "敌方行动中"
+ ],
+ "priority": 0,
+ "threshold": null
+}
