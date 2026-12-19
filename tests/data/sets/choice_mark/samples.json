@@ -1,0 +1,340 @@
+{
+ "samples": [
+  {
+   "file": "tests/data/choice_marks/cards/badge_20261216_s0_0028_145913.jpg",
+   "truth": "choice_badge",
+   "src": "0028_145913",
+   "slot": 0
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261216_s1_0028_145913.jpg",
+   "truth": "none",
+   "src": "0028_145913",
+   "slot": 1
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261216_s2_0028_145913.jpg",
+   "truth": "none",
+   "src": "0028_145913",
+   "slot": 2
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261216_s0_0046_150346.jpg",
+   "truth": "none",
+   "src": "0046_150346",
+   "slot": 0
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261216_s1_0046_150346.jpg",
+   "truth": "none",
+   "src": "0046_150346",
+   "slot": 1
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261216_s2_0046_150346.jpg",
+   "truth": "none",
+   "src": "0046_150346",
+   "slot": 2
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261217_s0_0003_001428.jpg",
+   "truth": "none",
+   "src": "0003_001428",
+   "slot": 0
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261217_s1_0003_001428.jpg",
+   "truth": "none",
+   "src": "0003_001428",
+   "slot": 1
+  },
+  {
+   "file": "tests/data/choice_marks/cards/badge_20261217_s2_0003_001428.jpg",
+   "truth": "choice_badge",
+   "src": "0003_001428",
+   "slot": 2
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261217_s0_0004_001532.jpg",
+   "truth": "none",
+   "src": "0004_001532",
+   "slot": 0
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261217_s1_0004_001532.jpg",
+   "truth": "none",
+   "src": "0004_001532",
+   "slot": 1
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261217_s2_0004_001532.jpg",
+   "truth": "none",
+   "src": "0004_001532",
+   "slot": 2
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261217_s0_0052_003009.jpg",
+   "truth": "none",
+   "src": "0052_003009",
+   "slot": 0
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261217_s1_0052_003009.jpg",
+   "truth": "none",
+   "src": "0052_003009",
+   "slot": 1
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261217_s2_0052_003009.jpg",
+   "truth": "none",
+   "src": "0052_003009",
+   "slot": 2
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261217_s0_0058_003321.jpg",
+   "truth": "none",
+   "src": "0058_003321",
+   "slot": 0
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261217_s1_0058_003321.jpg",
+   "truth": "choice_green",
+   "src": "0058_003321",
+   "slot": 1
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261217_s2_0058_003321.jpg",
+   "truth": "none",
+   "src": "0058_003321",
+   "slot": 2
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261217_s0_0059_003359.jpg",
+   "truth": "none",
+   "src": "0059_003359",
+   "slot": 0
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261217_s1_0059_003359.jpg",
+   "truth": "none",
+   "src": "0059_003359",
+   "slot": 1
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261217_s2_0059_003359.jpg",
+   "truth": "none",
+   "src": "0059_003359",
+   "slot": 2
+  },
+  {
+   "file": "tests/data/choice_marks/cards/badge_20261217_s0_0070_003610.jpg",
+   "truth": "choice_badge",
+   "src": "0070_003610",
+   "slot": 0
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261217_s1_0070_003610.jpg",
+   "truth": "none",
+   "src": "0070_003610",
+   "slot": 1
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261217_s2_0070_003610.jpg",
+   "truth": "none",
+   "src": "0070_003610",
+   "slot": 2
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261217_s0_0166_150923.jpg",
+   "truth": "none",
+   "src": "0166_150923",
+   "slot": 0
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261217_s1_0166_150923.jpg",
+   "truth": "none",
+   "src": "0166_150923",
+   "slot": 1
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261217_s2_0166_150923.jpg",
+   "truth": "none",
+   "src": "0166_150923",
+   "slot": 2
+  },
+  {
+   "file": "tests/data/choice_marks/cards/none_20261217_s0_0202_151811.jpg",
+   "truth": "none",
+   "src": "0202_151811",
+   "slot": 0
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261217_s0_0341_181840.jpg",
+   "truth": "choice_green",
+   "src": "0341_181840",
+   "slot": 0
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261217_s2_0355_182247.jpg",
+   "truth": "choice_green",
+   "src": "0355_182247",
+   "slot": 2
+  },
+  {
+   "file": "tests/data/choice_marks/cards/badge_20261217_s1_0445_205521.jpg",
+   "truth": "choice_badge",
+   "src": "0445_205521",
+   "slot": 1
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261217_s1_0447_205615.jpg",
+   "truth": "choice_green",
+   "src": "0447_205615",
+   "slot": 1
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261217_s1_0460_205954.jpg",
+   "truth": "choice_green",
+   "src": "0460_205954",
+   "slot": 1
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261217_s2_0460_205954.jpg",
+   "truth": "choice_green",
+   "src": "0460_205954",
+   "slot": 2
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261217_s2_0461_210020.jpg",
+   "truth": "choice_green",
+   "src": "0461_210020",
+   "slot": 2
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261217_s1_0527_214417.jpg",
+   "truth": "choice_green",
+   "src": "0527_214417",
+   "slot": 1
+  },
+  {
+   "file": "tests/data/choice_marks/cards/badge_20261218_s1_0726_012700.jpg",
+   "truth": "choice_badge",
+   "src": "0726_012700",
+   "slot": 1
+  },
+  {
+   "file": "tests/data/choice_marks/cards/badge_20261218_s2_0726_012700.jpg",
+   "truth": "choice_badge",
+   "src": "0726_012700",
+   "slot": 2
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261218_s0_0813_022328.jpg",
+   "truth": "choice_green",
+   "src": "0813_022328",
+   "slot": 0
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261218_s1_0874_074615.jpg",
+   "truth": "choice_green",
+   "src": "0874_074615",
+   "slot": 1
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261218_s0_0875_074639.jpg",
+   "truth": "choice_green",
+   "src": "0875_074639",
+   "slot": 0
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261218_s2_0936_080335.jpg",
+   "truth": "choice_green",
+   "src": "0936_080335",
+   "slot": 2
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261218_s1_0960_093117.jpg",
+   "truth": "choice_green",
+   "src": "0960_093117",
+   "slot": 1
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261218_s1_1002_102452.jpg",
+   "truth": "choice_green",
+   "src": "1002_102452",
+   "slot": 1
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261218_s2_1002_102452.jpg",
+   "truth": "choice_green",
+   "src": "1002_102452",
+   "slot": 2
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261218_s1_1044_103819.jpg",
+   "truth": "choice_green",
+   "src": "1044_103819",
+   "slot": 1
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261218_s0_1063_104357.jpg",
+   "truth": "choice_green",
+   "src": "1063_104357",
+   "slot": 0
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261218_s1_1063_104357.jpg",
+   "truth": "choice_green",
+   "src": "1063_104357",
+   "slot": 1
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261218_s2_1063_104357.jpg",
+   "truth": "choice_green",
+   "src": "1063_104357",
+   "slot": 2
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261218_s1_1064_104423.jpg",
+   "truth": "choice_green",
+   "src": "1064_104423",
+   "slot": 1
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261218_s2_1064_104423.jpg",
+   "truth": "choice_green",
+   "src": "1064_104423",
+   "slot": 2
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261218_s1_1090_105124.jpg",
+   "truth": "choice_green",
+   "src": "1090_105124",
+   "slot": 1
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261218_s2_1388_184223.jpg",
+   "truth": "choice_green",
+   "src": "1388_184223",
+   "slot": 2
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261218_s0_1389_184246.jpg",
+   "truth": "choice_green",
+   "src": "1389_184246",
+   "slot": 0
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261218_s1_1389_184246.jpg",
+   "truth": "choice_green",
+   "src": "1389_184246",
+   "slot": 1
+  },
+  {
+   "file": "tests/data/choice_marks/cards/green_20261218_s2_1390_184310.jpg",
+   "truth": "choice_green",
+   "src": "1390_184310",
+   "slot": 2
+  }
+ ]
+}

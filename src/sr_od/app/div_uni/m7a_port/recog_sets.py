@@ -131,6 +131,19 @@ def _recognize_detector(frame_bgr, spec: dict) -> dict:
         finally:
             _R._frame_grab = _old_grab
         boxes = [True] if _nm_hit else []
+    elif det in ("choice_badge", "choice_green"):
+        # 2026-12-19（识别集第十三组）：选择页卡面右上角标记 —— 输入是**整张卡的裁片**，
+        #   rect=(0,0,w,h)（MARK_ROI 本来就是相对卡的）。委托 choice.mark_tier / green_ratio。
+        from sr_od.app.div_uni.m7a_port import choice as _CH
+
+        _h, _w = frame_bgr.shape[:2]
+        _rect = (0, 0, _w, _h)
+        if det == "choice_badge":
+            _t, _s, _w2 = _CH.mark_tier(frame_bgr, _rect)
+            boxes = [True] if _t >= 1 else []
+        else:
+            _g = _CH.green_ratio(frame_bgr, _rect)
+            boxes = [True] if _g >= _CH.GREEN_MIN_RATIO else []
     elif det == "event_title":
         # 2026-12-19（识别集第十二组）：事件标题牌 —— 委托生产 `runner._find_event_titles(bgr=frame)`
         #   （顶部 497px 带、黑底白字、event_mask 扣 UI；检出 ≥1 个算 hit）。

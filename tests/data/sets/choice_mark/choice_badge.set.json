@@ -1,0 +1,7 @@
+{
+  "name": "choice_badge",
+  "kind": "detector",
+  "detector": "choice_badge",
+  "threshold": 0.5,
+  "note": "选择页卡面右上角标记（委托 choice.mark_tier；输入=整张卡的裁片）"
+}
