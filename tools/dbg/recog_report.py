@@ -65,6 +65,16 @@ GROUPS = [
      "tests/data/sets/mask_name/samples.json"),
     ("badge_book", "tests/data/sets/badge_book/*.set.json",
      "tests/data/sets/badge_book/samples.json"),
+    ("auto_battle", "tests/data/sets/auto_battle/*.set.json",
+     "tests/data/sets/auto_battle/samples.json"),
+    ("ui_icon", "tests/data/sets/ui_icon/ui_icon_*.set.json",
+     "tests/data/sets/ui_icon/samples.json"),
+    ("weekly_panel", "tests/data/sets/weekly_text/weekly_panel.set.json",
+     "tests/data/sets/weekly_text/samples_panel.json"),
+    ("weekly_claim_btn", "tests/data/sets/weekly_text/weekly_claim_btn.set.json",
+     "tests/data/sets/weekly_text/samples_btn.json"),
+    ("weekly_claim_popup", "tests/data/sets/weekly_text/weekly_claim_popup.set.json",
+     "tests/data/sets/weekly_text/samples_popup.json"),
 ]
 
 

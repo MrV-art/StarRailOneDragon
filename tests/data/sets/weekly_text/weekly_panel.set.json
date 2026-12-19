@@ -1,0 +1,7 @@
+{
+  "name": "weekly_panel",
+  "kind": "detector",
+  "detector": "weekly_panel",
+  "threshold": 0.5,
+  "note": "周奖励文字判据（委托 weekly_claim.is_reward_panel；OCR 行 → 文本判据）"
+}

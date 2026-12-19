@@ -1,0 +1,123 @@
+{
+ "samples": [
+  {
+   "file": "tests/data/auto_battle/frames/on_0025_002335.jpg.jpg",
+   "truth": "auto_battle_on",
+   "auto_state": "on",
+   "score": 0.85,
+   "src": "0025_002335.jpg"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/on_0320_165340.jpg.jpg",
+   "truth": "auto_battle_on",
+   "auto_state": "on",
+   "score": 0.9,
+   "src": "0320_165340.jpg"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/off_0459_205940.jpg.jpg",
+   "truth": "none",
+   "auto_state": "unknown",
+   "score": 0.73,
+   "src": "0459_205940.jpg"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/off_0540_214844.jpg.jpg",
+   "truth": "none",
+   "auto_state": "unknown",
+   "score": 0.6,
+   "src": "0540_214844.jpg"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/off_0864_023603.jpg.jpg",
+   "truth": "none",
+   "auto_state": "unknown",
+   "score": 0.56,
+   "src": "0864_023603.jpg"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/on_0999_102359.jpg.jpg",
+   "truth": "auto_battle_on",
+   "auto_state": "on",
+   "score": 0.89,
+   "src": "0999_102359.jpg"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/off_1035_103332.jpg.jpg",
+   "truth": "none",
+   "auto_state": "unknown",
+   "score": 0.73,
+   "src": "1035_103332.jpg"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/off_1039_103431.jpg.jpg",
+   "truth": "none",
+   "auto_state": "unknown",
+   "score": 0.55,
+   "src": "1039_103431.jpg"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/off_1062_104343.jpg.jpg",
+   "truth": "none",
+   "auto_state": "unknown",
+   "score": 0.56,
+   "src": "1062_104343.jpg"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/on_1082_104906.jpg.jpg",
+   "truth": "auto_battle_on",
+   "auto_state": "on",
+   "score": 0.76,
+   "src": "1082_104906.jpg"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/off_1086_105004.jpg.jpg",
+   "truth": "none",
+   "auto_state": "unknown",
+   "score": 0.53,
+   "src": "1086_105004.jpg"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/off_1375_144643.jpg.jpg",
+   "truth": "none",
+   "auto_state": "unknown",
+   "score": 0.5,
+   "src": "1375_144643.jpg"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/none_0001_001315.jpg.jpg",
+   "truth": "none",
+   "auto_state": "unknown",
+   "score": 0.26,
+   "src": "0001_001315.jpg"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/none_0149_142111.jpg.jpg",
+   "truth": "none",
+   "auto_state": "unknown",
+   "score": -0.03,
+   "src": "0149_142111.jpg"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/none_0282_164430.jpg.jpg",
+   "truth": "none",
+   "auto_state": "unknown",
+   "score": 0.2,
+   "src": "0282_164430.jpg"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/none_0449_205716.jpg.jpg",
+   "truth": "none",
+   "auto_state": "unknown",
+   "score": 0.27,
+   "src": "0449_205716.jpg"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/on_battle_ult_animation.png.jpg",
+   "truth": "auto_battle_on",
+   "auto_state": "on",
+   "score": 1.0,
+   "src": "battle_ult_animation.png"
+  }
+ ]
+}

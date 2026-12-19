@@ -1,0 +1,7 @@
+{
+  "name": "ui_icon_planet_void",
+  "kind": "detector",
+  "detector": "ui_icon_planet_void",
+  "threshold": 0.5,
+  "note": "UI 字形图标（委托 ui_icons.find_icon；形状掩码、不吃底色）"
+}

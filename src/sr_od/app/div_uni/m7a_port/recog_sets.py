@@ -144,6 +144,34 @@ def _recognize_detector(frame_bgr, spec: dict) -> dict:
         else:
             _g = _CH.green_ratio(frame_bgr, _rect)
             boxes = [True] if _g >= _CH.GREEN_MIN_RATIO else []
+    elif det == "auto_battle_on":
+        # 2026-12-20（识别集第十九组）：自动战斗「金黄开启态」—— 委托 `battle_ui.auto_battle_state`
+        #   （== "on" 才算；off=白色图标 → unknown）。
+        from sr_od.app.div_uni.m7a_port import battle_ui as _BU
+
+        _ab_state, _ab_sc = _BU.auto_battle_state(frame_bgr)
+        boxes = [True] if _ab_state == "on" else []
+    elif det in ("ui_icon_guide", "ui_icon_planet_void"):
+        # 2026-12-20（识别集第十八组）：UI 字形图标（`ui_icons.find_icon`，形状掩码、不吃底色）。
+        from sr_od.app.div_uni.m7a_port import ui_icons as _UI
+
+        _icon_nm = "guide" if det == "ui_icon_guide" else "planet_void"
+        _icon_hit = _UI.find_icon(_icon_nm, screen_bgr=frame_bgr)
+        boxes = [True] if _icon_hit is not None else []
+    elif det in ("weekly_panel", "weekly_claim_btn", "weekly_claim_popup"):
+        # 2026-12-20（识别集第十七组）：周奖励文字判据 —— OCR 行 → weekly_claim 的三个文本谓词
+        #   （is_reward_panel / has_claim_button / is_claim_popup）。
+        from sr_od.app.div_uni.m7a_port import weekly_claim as _WC
+        from sr_od.app.div_uni.m7a_port import runner as _R2
+
+        _rows_wc = _R2._ocr_frame_norm(frame_bgr)
+        if det == "weekly_panel":
+            _hit_wc = _WC.is_reward_panel(_rows_wc)
+        elif det == "weekly_claim_btn":
+            _hit_wc = _WC.has_claim_button(_rows_wc)
+        else:
+            _hit_wc = _WC.is_claim_popup(_rows_wc)
+        boxes = [True] if _hit_wc else []
     elif det == "badge_book":
         # 2026-12-19（识别集第十六组）：「未见图鉴」黄书圆标 —— 委托 `badges.find_badges(frame)`
         #   （圆形掩码 TM_CCORR_NORMED，阈值 0.95；全屏找）。

@@ -1,0 +1,36 @@
+{
+ "samples": [
+  {
+   "file": "tests/data/weekly_text/frames/du_weekly_reward_panel.png",
+   "truth": "weekly_panel"
+  },
+  {
+   "file": "tests/data/weekly_text/frames/du_weekly_reward_claimed.png",
+   "truth": "weekly_panel"
+  },
+  {
+   "file": "tests/data/weekly_text/frames/du_weekly_claim_items.png",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/weekly_text/frames/du_weekly_home_capped.png",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/weekly_text/frames/du_home_weekly_capped.png",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/weekly_text/frames/weekly_claim__weekly_panel_all_unclaimed.png",
+   "truth": "weekly_panel"
+  },
+  {
+   "file": "tests/data/weekly_text/frames/weekly_claim__weekly_panel_all_claimed.png",
+   "truth": "weekly_panel"
+  },
+  {
+   "file": "tests/data/weekly_text/frames/weekly_claim__weekly_panel_partial_1718.png",
+   "truth": "weekly_panel"
+  }
+ ]
+}

@@ -1,0 +1,80 @@
+{
+ "samples": [
+  {
+   "file": "tests/data/20261210-082458_menu.jpg",
+   "truth": "ui_icon_guide"
+  },
+  {
+   "file": "tests/data/20261210-082458_guide.jpg",
+   "truth": "ui_icon_planet_void"
+  },
+  {
+   "file": "tests/data/guide_page_4k.jpg",
+   "truth": "ui_icon_planet_void"
+  },
+  {
+   "file": "tests/data/20261209-090401_choice2.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/20261209-111528_choice.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/20261209-111528_station.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/20261209-235936_inrun.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/20261209-235936_pause.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/20261209-235936_upgrade.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/20261210-082458_dutab.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/20261210-082458_fenxiang.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/20261210-122850_in_run_battle.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/20261210-150926_choice_bless.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/20261210-221942_station.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/_ult_bottom_strip.png",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/badge_book_frame.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/battle_area_6_13_4k.jpg",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/battle_ult_animation.png",
+   "truth": "none"
+  },
+  {
+   "file": "tests/data/chest_wealth_far.png",
+   "truth": "none"
+  }
+ ]
+}

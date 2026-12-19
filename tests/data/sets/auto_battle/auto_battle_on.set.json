@@ -1,0 +1,7 @@
+{
+  "name": "auto_battle_on",
+  "kind": "detector",
+  "detector": "auto_battle_on",
+  "threshold": 0.5,
+  "note": "自动战斗「金黄开启态」（生产 `battle_ui.auto_battle_state` == on）；off=白色图标 → unknown"
+}
