@@ -1,0 +1,9 @@
+{
+ "label": "《欧米茄城》",
+ "kind": "text",
+ "patterns": [
+  "《欧米茄城》"
+ ],
+ "priority": 13,
+ "region": "卡名带 (y 0.44~0.535)"
+}

@@ -1,0 +1,9 @@
+{
+ "label": "维弹球",
+ "kind": "text",
+ "patterns": [
+  "维弹球"
+ ],
+ "priority": 63,
+ "region": "卡名带 (y 0.44~0.535)"
+}

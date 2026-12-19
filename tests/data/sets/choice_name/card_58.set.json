@@ -1,0 +1,9 @@
+{
+ "label": "百夫决拾",
+ "kind": "text",
+ "patterns": [
+  "百夫决拾"
+ ],
+ "priority": 58,
+ "region": "卡名带 (y 0.44~0.535)"
+}

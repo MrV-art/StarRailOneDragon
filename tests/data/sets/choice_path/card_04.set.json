@@ -1,0 +1,9 @@
+{
+ "label": "繁育",
+ "kind": "text",
+ "patterns": [
+  "繁育"
+ ],
+ "priority": 4,
+ "region": "卡面下方命途带 (y 0.70~0.80)"
+}

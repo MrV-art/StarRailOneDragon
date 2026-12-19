@@ -1,0 +1,9 @@
+{
+ "label": "悬丝",
+ "kind": "text",
+ "patterns": [
+  "悬丝"
+ ],
+ "priority": 39,
+ "region": "卡名带 (y 0.44~0.535)"
+}

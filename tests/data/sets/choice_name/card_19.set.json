@@ -1,0 +1,9 @@
+{
+ "label": "丰裕滾石",
+ "kind": "text",
+ "patterns": [
+  "丰裕滾石"
+ ],
+ "priority": 19,
+ "region": "卡名带 (y 0.44~0.535)"
+}

@@ -1,0 +1,9 @@
+{
+ "label": "死将军",
+ "kind": "text",
+ "patterns": [
+  "死将军"
+ ],
+ "priority": 53,
+ "region": "卡名带 (y 0.44~0.535)"
+}

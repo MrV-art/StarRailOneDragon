@@ -1,0 +1,9 @@
+{
+ "label": "非凡奇迹",
+ "kind": "text",
+ "patterns": [
+  "非凡奇迹"
+ ],
+ "priority": 77,
+ "region": "卡名带 (y 0.44~0.535)"
+}

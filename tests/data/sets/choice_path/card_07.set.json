@@ -1,0 +1,9 @@
+{
+ "label": "同谐",
+ "kind": "text",
+ "patterns": [
+  "同谐"
+ ],
+ "priority": 7,
+ "region": "卡面下方命途带 (y 0.70~0.80)"
+}

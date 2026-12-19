@@ -1,0 +1,9 @@
+{
+ "label": "放射性衰变",
+ "kind": "text",
+ "patterns": [
+  "放射性衰变"
+ ],
+ "priority": 8,
+ "region": "卡名带 (y 0.44~0.535)"
+}

@@ -1,0 +1,9 @@
+{
+ "label": "逐影机神",
+ "kind": "text",
+ "patterns": [
+  "逐影机神"
+ ],
+ "priority": 72,
+ "region": "卡名带 (y 0.44~0.535)"
+}

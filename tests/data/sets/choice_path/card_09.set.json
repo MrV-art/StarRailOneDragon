@@ -1,0 +1,9 @@
+{
+ "label": "丰饶",
+ "kind": "text",
+ "patterns": [
+  "丰饶"
+ ],
+ "priority": 9,
+ "region": "卡面下方命途带 (y 0.70~0.80)"
+}

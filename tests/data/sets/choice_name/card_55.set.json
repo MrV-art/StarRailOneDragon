@@ -1,0 +1,9 @@
+{
+ "label": "激箭流星远",
+ "kind": "text",
+ "patterns": [
+  "激箭流星远"
+ ],
+ "priority": 55,
+ "region": "卡名带 (y 0.44~0.535)"
+}

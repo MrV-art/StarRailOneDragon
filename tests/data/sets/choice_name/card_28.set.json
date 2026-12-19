@@ -1,0 +1,9 @@
+{
+ "label": "厄运爵士",
+ "kind": "text",
+ "patterns": [
+  "厄运爵士"
+ ],
+ "priority": 28,
+ "region": "卡名带 (y 0.44~0.535)"
+}

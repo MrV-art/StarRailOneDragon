@@ -1,0 +1,9 @@
+{
+ "label": "欢愉",
+ "kind": "text",
+ "patterns": [
+  "欢愉"
+ ],
+ "priority": 0,
+ "region": "卡面下方命途带 (y 0.70~0.80)"
+}

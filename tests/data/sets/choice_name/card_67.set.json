@@ -1,0 +1,9 @@
+{
+ "label": "血锦之纪徽章",
+ "kind": "text",
+ "patterns": [
+  "血锦之纪徽章"
+ ],
+ "priority": 67,
+ "region": "卡名带 (y 0.44~0.535)"
+}

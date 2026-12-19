@@ -1,0 +1,9 @@
+{
+ "label": "亲爱的䗖",
+ "kind": "text",
+ "patterns": [
+  "亲爱的䗖"
+ ],
+ "priority": 20,
+ "region": "卡名带 (y 0.44~0.535)"
+}

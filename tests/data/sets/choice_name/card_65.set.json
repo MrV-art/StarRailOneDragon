@@ -1,0 +1,9 @@
+{
+ "label": "背翼",
+ "kind": "text",
+ "patterns": [
+  "背翼"
+ ],
+ "priority": 65,
+ "region": "卡名带 (y 0.44~0.535)"
+}

@@ -1,0 +1,9 @@
+{
+ "label": "穆氏拟态",
+ "kind": "text",
+ "patterns": [
+  "穆氏拟态"
+ ],
+ "priority": 12,
+ "region": "卡名带 (y 0.44~0.535)"
+}

@@ -1,0 +1,9 @@
+{
+ "label": "创想家",
+ "kind": "text",
+ "patterns": [
+  "创想家"
+ ],
+ "priority": 26,
+ "region": "卡名带 (y 0.44~0.535)"
+}

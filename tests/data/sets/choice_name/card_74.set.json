@@ -1,0 +1,9 @@
+{
+ "label": "钻石矿工",
+ "kind": "text",
+ "patterns": [
+  "钻石矿工"
+ ],
+ "priority": 74,
+ "region": "卡名带 (y 0.44~0.535)"
+}

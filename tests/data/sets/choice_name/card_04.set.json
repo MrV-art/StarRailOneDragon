@@ -1,0 +1,9 @@
+{
+ "label": "《遗世避难所》",
+ "kind": "text",
+ "patterns": [
+  "《遗世避难所》"
+ ],
+ "priority": 4,
+ "region": "卡名带 (y 0.44~0.535)"
+}

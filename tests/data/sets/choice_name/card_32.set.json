@@ -1,0 +1,9 @@
+{
+ "label": "唇须",
+ "kind": "text",
+ "patterns": [
+  "唇须"
+ ],
+ "priority": 32,
+ "region": "卡名带 (y 0.44~0.535)"
+}

@@ -1,0 +1,930 @@
+[
+ {
+  "file": "diag_card1_20261217-150931.jpg",
+  "truth": "寻常奇迹",
+  "ocr_texts": [
+   "寻常奇迹"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-150931.jpg",
+  "truth": "寻常奇迹",
+  "ocr_texts": [
+   "寻常奇迹"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-150931.jpg",
+  "truth": "寻常奇迹",
+  "ocr_texts": [
+   "寻常奇迹"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-152230.jpg",
+  "truth": "弹铁枕弓，世路干戈",
+  "ocr_texts": [
+   "弹铁枕弓，世路干戈"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-152230.jpg",
+  "truth": "无毛超光速暴涨",
+  "ocr_texts": [
+   "无毛超光速暴涨"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-152230.jpg",
+  "truth": "穆氏拟态",
+  "ocr_texts": [
+   "穆氏拟态"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-165128.jpg",
+  "truth": "敷衍面具·终",
+  "ocr_texts": [
+   "敷衍面具·终"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-165128.jpg",
+  "truth": "最后遇难者",
+  "ocr_texts": [
+   "最后遇难者"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-165128.jpg",
+  "truth": "失去日",
+  "ocr_texts": [
+   "失去日"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-181757.jpg",
+  "truth": "秋月行天",
+  "ocr_texts": [
+   "秋月行天"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-181757.jpg",
+  "truth": "感知：潮汐的故事",
+  "ocr_texts": [
+   "感知：潮汐的故事"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-181757.jpg",
+  "truth": "跗节",
+  "ocr_texts": [
+   "跗节"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-181757.jpg",
+  "truth": "none",
+  "ocr_texts": [
+   "+"
+  ],
+  "source": "diag_card1 卡名带（噪声）"
+ },
+ {
+  "file": "diag_card1_20261217-181913.jpg",
+  "truth": "壁上雷鸣",
+  "ocr_texts": [
+   "壁上雷鸣"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-181913.jpg",
+  "truth": "感知：兽爪的形状",
+  "ocr_texts": [
+   "感知：兽爪的形状"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-181913.jpg",
+  "truth": "唇须",
+  "ocr_texts": [
+   "唇须"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-182635.jpg",
+  "truth": "百夫决拾",
+  "ocr_texts": [
+   "百夫决拾"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-182635.jpg",
+  "truth": "矢摧月支",
+  "ocr_texts": [
+   "矢摧月支"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-182635.jpg",
+  "truth": "《海洋里的西蒙》",
+  "ocr_texts": [
+   "《海洋里的西蒙》"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-205530.jpg",
+  "truth": "死将军",
+  "ocr_texts": [
+   "死将军"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-205530.jpg",
+  "truth": "狂猎团",
+  "ocr_texts": [
+   "狂猎团"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-205530.jpg",
+  "truth": "还魂医师",
+  "ocr_texts": [
+   "还魂医师"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-205702.jpg",
+  "truth": "丰裕滾石",
+  "ocr_texts": [
+   "丰裕滾石"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-205702.jpg",
+  "truth": "血锦之纪徽章",
+  "ocr_texts": [
+   "血锦之纪徽章"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-205702.jpg",
+  "truth": "永不停嘴的羊皮卷",
+  "ocr_texts": [
+   "永不停嘴的羊皮卷"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-210253.jpg",
+  "truth": "敷衍面具·霸",
+  "ocr_texts": [
+   "敷衍面具·霸"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-210253.jpg",
+  "truth": "none",
+  "ocr_texts": [
+   "+"
+  ],
+  "source": "diag_card1 卡名带（噪声）"
+ },
+ {
+  "file": "diag_card1_20261217-210253.jpg",
+  "truth": "维弹球",
+  "ocr_texts": [
+   "维弹球"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-210253.jpg",
+  "truth": "枯坟野冢俏佳人",
+  "ocr_texts": [
+   "枯坟野家俏佳人"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-210809.jpg",
+  "truth": "寻常奇迹",
+  "ocr_texts": [
+   "寻常奇迹"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-210809.jpg",
+  "truth": "寻常奇迹",
+  "ocr_texts": [
+   "寻常奇迹"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-210809.jpg",
+  "truth": "寻常奇迹",
+  "ocr_texts": [
+   "寻常奇迹"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-211248.jpg",
+  "truth": "《海洋里的西蒙》",
+  "ocr_texts": [
+   "《海洋里的西蒙》"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-211248.jpg",
+  "truth": "不敬神明",
+  "ocr_texts": [
+   "不敬神明"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-211248.jpg",
+  "truth": "标准烛光",
+  "ocr_texts": [
+   "标准烛光"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-211248.jpg",
+  "truth": "none",
+  "ocr_texts": [
+   "+"
+  ],
+  "source": "diag_card1 卡名带（噪声）"
+ },
+ {
+  "file": "diag_card1_20261217-214425.jpg",
+  "truth": "随机自由程激波",
+  "ocr_texts": [
+   "随机自由程激波"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-214425.jpg",
+  "truth": "历久弥新的回忆",
+  "ocr_texts": [
+   "历久弥新的回忆"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-214425.jpg",
+  "truth": "超高速云际介质",
+  "ocr_texts": [
+   "超高速云际介质"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-215009.jpg",
+  "truth": "《猫镇》",
+  "ocr_texts": [
+   "《猫镇》"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-215009.jpg",
+  "truth": "结构色",
+  "ocr_texts": [
+   "结构色"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-215009.jpg",
+  "truth": "厄运爵士",
+  "ocr_texts": [
+   "厄运爵士"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-221313.jpg",
+  "truth": "敷衍面具·终",
+  "ocr_texts": [
+   "敷衍面具·终"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-221313.jpg",
+  "truth": "寒冰纹章",
+  "ocr_texts": [
+   "寒冰纹章"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-221313.jpg",
+  "truth": "枯坟野冢俏佳人",
+  "ocr_texts": [
+   "枯坟野冢俏佳人"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-221551.jpg",
+  "truth": "端感棒",
+  "ocr_texts": [
+   "端感棒"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-221551.jpg",
+  "truth": "放射性衰变",
+  "ocr_texts": [
+   "放射性衰变"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-221551.jpg",
+  "truth": "固态存储的甲冑",
+  "ocr_texts": [
+   "固态存储的甲冑"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-221847.jpg",
+  "truth": "寻常奇迹",
+  "ocr_texts": [
+   "寻常奇迹"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-221847.jpg",
+  "truth": "寻常奇迹",
+  "ocr_texts": [
+   "寻常奇迹"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261217-221847.jpg",
+  "truth": "寻常奇迹",
+  "ocr_texts": [
+   "寻常奇迹"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-012602.jpg",
+  "truth": "卡牌新星",
+  "ocr_texts": [
+   "卡牌新星"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-012602.jpg",
+  "truth": "打榜双子星",
+  "ocr_texts": [
+   "打榜双子星"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-012602.jpg",
+  "truth": "断舍离剑士",
+  "ocr_texts": [
+   "断舍离剑士"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-012859.jpg",
+  "truth": "敷衍面具·序",
+  "ocr_texts": [
+   "敷衍面具·序"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-012859.jpg",
+  "truth": "吃米人",
+  "ocr_texts": [
+   "吃米人"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-012859.jpg",
+  "truth": "钻石矿工",
+  "ocr_texts": [
+   "钻石矿工"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-021922.jpg",
+  "truth": "《遗世避难所》",
+  "ocr_texts": [
+   "《遗世避难所》"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-021922.jpg",
+  "truth": "双瓣结构",
+  "ocr_texts": [
+   "双瓣结构"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-021922.jpg",
+  "truth": "放射性衰变",
+  "ocr_texts": [
+   "放射性衰变"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-022336.jpg",
+  "truth": "穆氏拟态",
+  "ocr_texts": [
+   "穆氏拟态"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-022336.jpg",
+  "truth": "历久弥新的回忆",
+  "ocr_texts": [
+   "历久弥新的回忆"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-022336.jpg",
+  "truth": "未曾出错的直觉",
+  "ocr_texts": [
+   "未曾出错的直觉"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-074342.jpg",
+  "truth": "敷衍面具·破",
+  "ocr_texts": [
+   "敷衍面具·破"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-074342.jpg",
+  "truth": "最后遇难者",
+  "ocr_texts": [
+   "最后遇难者"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-074342.jpg",
+  "truth": "星际争雄",
+  "ocr_texts": [
+   "星际争雄"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-074623.jpg",
+  "truth": "领悟：装订波浪",
+  "ocr_texts": [
+   "领悟：装订波浪"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-074623.jpg",
+  "truth": "模棱两可",
+  "ocr_texts": [
+   "模棱两可"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-074623.jpg",
+  "truth": "激箭流星远",
+  "ocr_texts": [
+   "激箭流星远"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-074905.jpg",
+  "truth": "寻常奇迹",
+  "ocr_texts": [
+   "寻常奇迹"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-074905.jpg",
+  "truth": "寻常奇迹",
+  "ocr_texts": [
+   "寻常奇迹"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-074905.jpg",
+  "truth": "寻常奇迹",
+  "ocr_texts": [
+   "寻常奇迹"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-075758.jpg",
+  "truth": "大鼻子奶奶",
+  "ocr_texts": [
+   "大鼻子奶奶"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-075758.jpg",
+  "truth": "星系大乐透",
+  "ocr_texts": [
+   "星系大乐透"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-075758.jpg",
+  "truth": "创想家",
+  "ocr_texts": [
+   "创想家"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-075925.jpg",
+  "truth": "监督之眼",
+  "ocr_texts": [
+   "监督之眼"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-075925.jpg",
+  "truth": "同谐火漆",
+  "ocr_texts": [
+   "同谐火漆"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-075925.jpg",
+  "truth": "闪耀的偏方三八面骰",
+  "ocr_texts": [
+   "闪耀的偏方三八面骰"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-080409.jpg",
+  "truth": "《少尉深爱鱼子酱》",
+  "ocr_texts": [
+   "《少尉深爱鱼子酱》"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-080409.jpg",
+  "truth": "感知：潮汐的故事",
+  "ocr_texts": [
+   "感知：潮汐的故事"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-080409.jpg",
+  "truth": "领悟：编织云朵",
+  "ocr_texts": [
+   "领悟：编织云朵"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-080409.jpg",
+  "truth": "none",
+  "ocr_texts": [
+   "★"
+  ],
+  "source": "diag_card1 卡名带（噪声）"
+ },
+ {
+  "file": "diag_card1_20261218-091943.jpg",
+  "truth": "斗士面具·解",
+  "ocr_texts": [
+   "斗士面具·解"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-092423.jpg",
+  "truth": "斗士面具·解",
+  "ocr_texts": [
+   "斗士面具·解"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-092759.jpg",
+  "truth": "斗士面具·解",
+  "ocr_texts": [
+   "斗士面具·解"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-093235.jpg",
+  "truth": "斗士面具·解",
+  "ocr_texts": [
+   "斗士面具·解"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-101142.jpg",
+  "truth": "分区对齐的包裹",
+  "ocr_texts": [
+   "分区对齐的包裹"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-101142.jpg",
+  "truth": "《少尉深爱鱼子酱》",
+  "ocr_texts": [
+   "《少尉深爱鱼子酱》"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-101142.jpg",
+  "truth": "内在体验",
+  "ocr_texts": [
+   "内在体验"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-101257.jpg",
+  "truth": "领悟：浅海悼词",
+  "ocr_texts": [
+   "领悟：浅海悼词"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-101257.jpg",
+  "truth": "通奏的低音",
+  "ocr_texts": [
+   "通奏的低音"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-101257.jpg",
+  "truth": "传质次星",
+  "ocr_texts": [
+   "传质次星"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-102435.jpg",
+  "truth": "秋月行天",
+  "ocr_texts": [
+   "秋月行天"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-102435.jpg",
+  "truth": "《遗世避难所》",
+  "ocr_texts": [
+   "《遗世避难所》"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-102435.jpg",
+  "truth": "《灰币金黄》",
+  "ocr_texts": [
+   "《灰币金黄》"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-102935.jpg",
+  "truth": "悬丝",
+  "ocr_texts": [
+   "悬丝"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-102935.jpg",
+  "truth": "迭代：认知地图",
+  "ocr_texts": [
+   "迭代：认知地图"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-102935.jpg",
+  "truth": "《欧米茄城》",
+  "ocr_texts": [
+   "《欧米茄城》"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-103803.jpg",
+  "truth": "逐影机神",
+  "ocr_texts": [
+   "逐影机神"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-103803.jpg",
+  "truth": "俺寻思学士",
+  "ocr_texts": [
+   "俺寻思学士"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-103803.jpg",
+  "truth": "失心博士",
+  "ocr_texts": [
+   "失心博士"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-104058.jpg",
+  "truth": "寻常奇迹",
+  "ocr_texts": [
+   "寻常奇迹"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-104058.jpg",
+  "truth": "罕见奇迹",
+  "ocr_texts": [
+   "罕见奇迹"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-104058.jpg",
+  "truth": "寻常奇迹",
+  "ocr_texts": [
+   "寻常奇迹"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-104658.jpg",
+  "truth": "寻常奇迹",
+  "ocr_texts": [
+   "寻常奇迹"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-104658.jpg",
+  "truth": "非凡奇迹",
+  "ocr_texts": [
+   "非凡奇迹"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-104658.jpg",
+  "truth": "寻常奇迹",
+  "ocr_texts": [
+   "寻常奇迹"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-105133.jpg",
+  "truth": "壁上雷鸣",
+  "ocr_texts": [
+   "壁上雷鸣"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-105133.jpg",
+  "truth": "《少尉深爱鱼子酱》",
+  "ocr_texts": [
+   "《少尉深爱鱼子酱》"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-105133.jpg",
+  "truth": "疾病致死",
+  "ocr_texts": [
+   "疾病致死"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-184021.jpg",
+  "truth": "以太骇客",
+  "ocr_texts": [
+   "以太骇客"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-184021.jpg",
+  "truth": "背锅侠",
+  "ocr_texts": [
+   "背锅侠"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-184021.jpg",
+  "truth": "亲爱的䗖",
+  "ocr_texts": [
+   "亲爱的䗖"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-184254.jpg",
+  "truth": "《死神骑车来》",
+  "ocr_texts": [
+   "《死神骑车来》"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-184254.jpg",
+  "truth": "《点恋线》",
+  "ocr_texts": [
+   "《点恋线》"
+  ],
+  "source": "diag_card1 卡名带"
+ },
+ {
+  "file": "diag_card1_20261218-184254.jpg",
+  "truth": "背翼",
+  "ocr_texts": [
+   "背翼"
+  ],
+  "source": "diag_card1 卡名带"
+ }
+]

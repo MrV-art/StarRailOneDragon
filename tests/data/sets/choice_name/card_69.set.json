@@ -1,0 +1,9 @@
+{
+ "label": "跗节",
+ "kind": "text",
+ "patterns": [
+  "跗节"
+ ],
+ "priority": 69,
+ "region": "卡名带 (y 0.44~0.535)"
+}

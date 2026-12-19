@@ -1,0 +1,9 @@
+{
+ "label": "同谐火漆",
+ "kind": "text",
+ "patterns": [
+  "同谐火漆"
+ ],
+ "priority": 31,
+ "region": "卡名带 (y 0.44~0.535)"
+}

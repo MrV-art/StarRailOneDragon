@@ -1,0 +1,9 @@
+{
+ "label": "标准烛光",
+ "kind": "text",
+ "patterns": [
+  "标准烛光"
+ ],
+ "priority": 51,
+ "region": "卡名带 (y 0.44~0.535)"
+}

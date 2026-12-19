@@ -1,0 +1,9 @@
+{
+ "label": "巡猎",
+ "kind": "text",
+ "patterns": [
+  "巡猎"
+ ],
+ "priority": 2,
+ "region": "卡面下方命途带 (y 0.70~0.80)"
+}

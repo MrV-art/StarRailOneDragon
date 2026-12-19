@@ -1,0 +1,9 @@
+{
+ "label": "智识",
+ "kind": "text",
+ "patterns": [
+  "智识"
+ ],
+ "priority": 6,
+ "region": "卡面下方命途带 (y 0.70~0.80)"
+}

@@ -1,0 +1,9 @@
+{
+ "label": "记忆",
+ "kind": "text",
+ "patterns": [
+  "记忆"
+ ],
+ "priority": 1,
+ "region": "卡面下方命途带 (y 0.70~0.80)"
+}

@@ -1,0 +1,9 @@
+{
+ "label": "历久弥新的回忆",
+ "kind": "text",
+ "patterns": [
+  "历久弥新的回忆"
+ ],
+ "priority": 5,
+ "region": "卡名带 (y 0.44~0.535)"
+}

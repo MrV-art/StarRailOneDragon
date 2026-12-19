@@ -1,0 +1,9 @@
+{
+ "label": "通奏的低音",
+ "kind": "text",
+ "patterns": [
+  "通奏的低音"
+ ],
+ "priority": 73,
+ "region": "卡名带 (y 0.44~0.535)"
+}

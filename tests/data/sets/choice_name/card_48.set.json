@@ -1,0 +1,9 @@
+{
+ "label": "星际争雄",
+ "kind": "text",
+ "patterns": [
+  "星际争雄"
+ ],
+ "priority": 48,
+ "region": "卡名带 (y 0.44~0.535)"
+}

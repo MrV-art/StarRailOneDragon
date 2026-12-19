@@ -1,0 +1,9 @@
+{
+ "label": "敷衍面具·霸",
+ "kind": "text",
+ "patterns": [
+  "敷衍面具·霸"
+ ],
+ "priority": 44,
+ "region": "卡名带 (y 0.44~0.535)"
+}

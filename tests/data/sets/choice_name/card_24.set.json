@@ -1,0 +1,9 @@
+{
+ "label": "内在体验",
+ "kind": "text",
+ "patterns": [
+  "内在体验"
+ ],
+ "priority": 24,
+ "region": "卡名带 (y 0.44~0.535)"
+}

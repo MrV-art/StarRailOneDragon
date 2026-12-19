@@ -1,0 +1,9 @@
+{
+ "label": "监督之眼",
+ "kind": "text",
+ "patterns": [
+  "监督之眼"
+ ],
+ "priority": 59,
+ "region": "卡名带 (y 0.44~0.535)"
+}

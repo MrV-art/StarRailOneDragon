@@ -1,0 +1,9 @@
+{
+ "label": "断舍离剑士",
+ "kind": "text",
+ "patterns": [
+  "断舍离剑士"
+ ],
+ "priority": 45,
+ "region": "卡名带 (y 0.44~0.535)"
+}

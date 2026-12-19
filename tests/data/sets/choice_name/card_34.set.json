@@ -1,0 +1,9 @@
+{
+ "label": "大鼻子奶奶",
+ "kind": "text",
+ "patterns": [
+  "大鼻子奶奶"
+ ],
+ "priority": 34,
+ "region": "卡名带 (y 0.44~0.535)"
+}

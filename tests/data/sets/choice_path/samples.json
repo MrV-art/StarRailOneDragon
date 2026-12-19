@@ -1,0 +1,474 @@
+[
+ {
+  "file": "diag_card1_20261217-152230.jpg",
+  "truth": "巡猎",
+  "ocr_texts": [
+   "「巡猎」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261217-152230.jpg",
+  "truth": "毁灭",
+  "ocr_texts": [
+   "「毁灭」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261217-152230.jpg",
+  "truth": "繁育",
+  "ocr_texts": [
+   "「繁育」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261217-181757.jpg",
+  "truth": "巡猎",
+  "ocr_texts": [
+   "「巡猎」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261217-181757.jpg",
+  "truth": "记忆",
+  "ocr_texts": [
+   "「记忆」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261217-181757.jpg",
+  "truth": "繁育",
+  "ocr_texts": [
+   "「繁育」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261217-181913.jpg",
+  "truth": "巡猎",
+  "ocr_texts": [
+   "「巡猎」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261217-181913.jpg",
+  "truth": "记忆",
+  "ocr_texts": [
+   "「记忆」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261217-181913.jpg",
+  "truth": "繁育",
+  "ocr_texts": [
+   "「繁育」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261217-182635.jpg",
+  "truth": "巡猎",
+  "ocr_texts": [
+   "「巡猎」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261217-182635.jpg",
+  "truth": "巡猎",
+  "ocr_texts": [
+   "「巡猎」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261217-182635.jpg",
+  "truth": "欢愉",
+  "ocr_texts": [
+   "「欢愉」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261217-205530.jpg",
+  "truth": "none",
+  "ocr_texts": [
+   "敌方目标当前承受的持续伤害状"
+  ],
+  "source": "diag_card1 命途带（描述折行溢出）"
+ },
+ {
+  "file": "diag_card1_20261217-205530.jpg",
+  "truth": "none",
+  "ocr_texts": [
+   "陷入25层【逆会心】，对敌方全"
+  ],
+  "source": "diag_card1 命途带（描述折行溢出）"
+ },
+ {
+  "file": "diag_card1_20261217-211248.jpg",
+  "truth": "欢愉",
+  "ocr_texts": [
+   "「欢愉」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261217-211248.jpg",
+  "truth": "虚无",
+  "ocr_texts": [
+   "「虚无」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261217-211248.jpg",
+  "truth": "毁灭",
+  "ocr_texts": [
+   "「毁灭」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261217-214425.jpg",
+  "truth": "毁灭",
+  "ocr_texts": [
+   "「毁灭」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261217-214425.jpg",
+  "truth": "记忆",
+  "ocr_texts": [
+   "「记忆」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261217-214425.jpg",
+  "truth": "毁灭",
+  "ocr_texts": [
+   "「毁灭」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261217-215009.jpg",
+  "truth": "欢愉",
+  "ocr_texts": [
+   "「欢愉」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261217-215009.jpg",
+  "truth": "繁育",
+  "ocr_texts": [
+   "「繁育」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261217-215009.jpg",
+  "truth": "同谐",
+  "ocr_texts": [
+   "「同谐」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261217-221551.jpg",
+  "truth": "繁育",
+  "ocr_texts": [
+   "「繁育」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261217-221551.jpg",
+  "truth": "毁灭",
+  "ocr_texts": [
+   "「毁灭」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261217-221551.jpg",
+  "truth": "智识",
+  "ocr_texts": [
+   "「智识」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-021922.jpg",
+  "truth": "欢愉",
+  "ocr_texts": [
+   "「欢愉」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-021922.jpg",
+  "truth": "毁灭",
+  "ocr_texts": [
+   "「毁灭」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-021922.jpg",
+  "truth": "毁灭",
+  "ocr_texts": [
+   "「毁灭」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-022336.jpg",
+  "truth": "繁育",
+  "ocr_texts": [
+   "「繁育」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-022336.jpg",
+  "truth": "记忆",
+  "ocr_texts": [
+   "「记忆」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-022336.jpg",
+  "truth": "记忆",
+  "ocr_texts": [
+   "「记忆」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-074623.jpg",
+  "truth": "记忆",
+  "ocr_texts": [
+   "「记忆」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-074623.jpg",
+  "truth": "虚无",
+  "ocr_texts": [
+   "「虚无」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-074623.jpg",
+  "truth": "巡猎",
+  "ocr_texts": [
+   "「巡猎」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-075758.jpg",
+  "truth": "none",
+  "ocr_texts": [
+   "5%，并使攻击目标的【呢喃】产"
+  ],
+  "source": "diag_card1 命途带（描述折行溢出）"
+ },
+ {
+  "file": "diag_card1_20261218-075758.jpg",
+  "truth": "none",
+  "ocr_texts": [
+   "小概率获得特等奖：对敌方全体"
+  ],
+  "source": "diag_card1 命途带（描述折行溢出）"
+ },
+ {
+  "file": "diag_card1_20261218-080409.jpg",
+  "truth": "欢愉",
+  "ocr_texts": [
+   "「欢愉」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-080409.jpg",
+  "truth": "记忆",
+  "ocr_texts": [
+   "「记忆」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-080409.jpg",
+  "truth": "记忆",
+  "ocr_texts": [
+   "「记忆」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-101142.jpg",
+  "truth": "智识",
+  "ocr_texts": [
+   "「智识」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-101142.jpg",
+  "truth": "欢愉",
+  "ocr_texts": [
+   "「欢愉」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-101142.jpg",
+  "truth": "虚无",
+  "ocr_texts": [
+   "「虚无」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-101257.jpg",
+  "truth": "记忆",
+  "ocr_texts": [
+   "「记忆」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-101257.jpg",
+  "truth": "同谐",
+  "ocr_texts": [
+   "「同谐]"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-101257.jpg",
+  "truth": "毁灭",
+  "ocr_texts": [
+   "「毁灭」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-102435.jpg",
+  "truth": "巡猎",
+  "ocr_texts": [
+   "「巡猎」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-102435.jpg",
+  "truth": "欢愉",
+  "ocr_texts": [
+   "「欢愉」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-102435.jpg",
+  "truth": "欢愉",
+  "ocr_texts": [
+   "「欢愉」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-102935.jpg",
+  "truth": "繁育",
+  "ocr_texts": [
+   "「繁育」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-102935.jpg",
+  "truth": "智识",
+  "ocr_texts": [
+   "「智识」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-102935.jpg",
+  "truth": "欢愉",
+  "ocr_texts": [
+   "「欢愉」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-105133.jpg",
+  "truth": "巡猎",
+  "ocr_texts": [
+   "「巡猎」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-105133.jpg",
+  "truth": "欢愉",
+  "ocr_texts": [
+   "「欢愉」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-105133.jpg",
+  "truth": "虚无",
+  "ocr_texts": [
+   "「虚无」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-184021.jpg",
+  "truth": "none",
+  "ocr_texts": [
+   "多触发1次该效果。"
+  ],
+  "source": "diag_card1 命途带（描述折行溢出）"
+ },
+ {
+  "file": "diag_card1_20261218-184254.jpg",
+  "truth": "欢愉",
+  "ocr_texts": [
+   "「欢愉」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-184254.jpg",
+  "truth": "欢愉",
+  "ocr_texts": [
+   "「欢愉」"
+  ],
+  "source": "diag_card1 命途带"
+ },
+ {
+  "file": "diag_card1_20261218-184254.jpg",
+  "truth": "繁育",
+  "ocr_texts": [
+   "「繁育」"
+  ],
+  "source": "diag_card1 命途带"
+ }
+]

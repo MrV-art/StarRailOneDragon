@@ -1,0 +1,9 @@
+{
+ "label": "最后遇难者",
+ "kind": "text",
+ "patterns": [
+  "最后遇难者"
+ ],
+ "priority": 10,
+ "region": "卡名带 (y 0.44~0.535)"
+}

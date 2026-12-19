@@ -1,0 +1,9 @@
+{
+ "label": "寻常奇迹",
+ "kind": "text",
+ "patterns": [
+  "寻常奇迹"
+ ],
+ "priority": 0,
+ "region": "卡名带 (y 0.44~0.535)"
+}

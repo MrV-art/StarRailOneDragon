@@ -1,0 +1,9 @@
+{
+ "label": "结构色",
+ "kind": "text",
+ "patterns": [
+  "结构色"
+ ],
+ "priority": 62,
+ "region": "卡名带 (y 0.44~0.535)"
+}

@@ -1,0 +1,9 @@
+{
+ "label": "矢摧月支",
+ "kind": "text",
+ "patterns": [
+  "矢摧月支"
+ ],
+ "priority": 60,
+ "region": "卡名带 (y 0.44~0.535)"
+}

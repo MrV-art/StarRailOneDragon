@@ -1,0 +1,9 @@
+{
+ "label": "毁灭",
+ "kind": "text",
+ "patterns": [
+  "毁灭"
+ ],
+ "priority": 3,
+ "region": "卡面下方命途带 (y 0.70~0.80)"
+}

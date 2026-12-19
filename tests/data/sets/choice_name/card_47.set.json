@@ -1,0 +1,9 @@
+{
+ "label": "星系大乐透",
+ "kind": "text",
+ "patterns": [
+  "星系大乐透"
+ ],
+ "priority": 47,
+ "region": "卡名带 (y 0.44~0.535)"
+}

@@ -1,0 +1,9 @@
+{
+ "label": "狂猎团",
+ "kind": "text",
+ "patterns": [
+  "狂猎团"
+ ],
+ "priority": 56,
+ "region": "卡名带 (y 0.44~0.535)"
+}

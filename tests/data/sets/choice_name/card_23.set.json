@@ -1,0 +1,9 @@
+{
+ "label": "俺寻思学士",
+ "kind": "text",
+ "patterns": [
+  "俺寻思学士"
+ ],
+ "priority": 23,
+ "region": "卡名带 (y 0.44~0.535)"
+}

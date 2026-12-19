@@ -1,0 +1,9 @@
+{
+ "label": "《灰币金黄》",
+ "kind": "text",
+ "patterns": [
+  "《灰币金黄》"
+ ],
+ "priority": 15,
+ "region": "卡名带 (y 0.44~0.535)"
+}

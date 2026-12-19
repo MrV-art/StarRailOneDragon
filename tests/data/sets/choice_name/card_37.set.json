@@ -1,0 +1,9 @@
+{
+ "label": "寒冰纹章",
+ "kind": "text",
+ "patterns": [
+  "寒冰纹章"
+ ],
+ "priority": 37,
+ "region": "卡名带 (y 0.44~0.535)"
+}

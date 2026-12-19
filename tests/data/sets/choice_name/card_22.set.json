@@ -1,0 +1,9 @@
+{
+ "label": "传质次星",
+ "kind": "text",
+ "patterns": [
+  "传质次星"
+ ],
+ "priority": 22,
+ "region": "卡名带 (y 0.44~0.535)"
+}

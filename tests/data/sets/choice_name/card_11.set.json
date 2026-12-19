@@ -1,0 +1,9 @@
+{
+ "label": "秋月行天",
+ "kind": "text",
+ "patterns": [
+  "秋月行天"
+ ],
+ "priority": 11,
+ "region": "卡名带 (y 0.44~0.535)"
+}

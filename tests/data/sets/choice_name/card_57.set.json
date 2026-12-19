@@ -1,0 +1,9 @@
+{
+ "label": "疾病致死",
+ "kind": "text",
+ "patterns": [
+  "疾病致死"
+ ],
+ "priority": 57,
+ "region": "卡名带 (y 0.44~0.535)"
+}

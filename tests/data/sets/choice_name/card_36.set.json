@@ -1,0 +1,9 @@
+{
+ "label": "失心博士",
+ "kind": "text",
+ "patterns": [
+  "失心博士"
+ ],
+ "priority": 36,
+ "region": "卡名带 (y 0.44~0.535)"
+}

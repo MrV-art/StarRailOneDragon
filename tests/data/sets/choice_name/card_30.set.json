@@ -1,0 +1,9 @@
+{
+ "label": "吃米人",
+ "kind": "text",
+ "patterns": [
+  "吃米人"
+ ],
+ "priority": 30,
+ "region": "卡名带 (y 0.44~0.535)"
+}

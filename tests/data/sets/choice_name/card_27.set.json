@@ -1,0 +1,9 @@
+{
+ "label": "卡牌新星",
+ "kind": "text",
+ "patterns": [
+  "卡牌新星"
+ ],
+ "priority": 27,
+ "region": "卡名带 (y 0.44~0.535)"
+}

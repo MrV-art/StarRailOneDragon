@@ -1,0 +1,9 @@
+{
+ "label": "端感棒",
+ "kind": "text",
+ "patterns": [
+  "端感棒"
+ ],
+ "priority": 61,
+ "region": "卡名带 (y 0.44~0.535)"
+}

@@ -1,0 +1,9 @@
+{
+ "label": "以太骇客",
+ "kind": "text",
+ "patterns": [
+  "以太骇客"
+ ],
+ "priority": 21,
+ "region": "卡名带 (y 0.44~0.535)"
+}

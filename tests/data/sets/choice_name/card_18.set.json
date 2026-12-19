@@ -1,0 +1,9 @@
+{
+ "label": "不敬神明",
+ "kind": "text",
+ "patterns": [
+  "不敬神明"
+ ],
+ "priority": 18,
+ "region": "卡名带 (y 0.44~0.535)"
+}

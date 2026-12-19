@@ -1,0 +1,9 @@
+{
+ "label": "背锅侠",
+ "kind": "text",
+ "patterns": [
+  "背锅侠"
+ ],
+ "priority": 66,
+ "region": "卡名带 (y 0.44~0.535)"
+}

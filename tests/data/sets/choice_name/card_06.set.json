@@ -1,0 +1,9 @@
+{
+ "label": "壁上雷鸣",
+ "kind": "text",
+ "patterns": [
+  "壁上雷鸣"
+ ],
+ "priority": 6,
+ "region": "卡名带 (y 0.44~0.535)"
+}

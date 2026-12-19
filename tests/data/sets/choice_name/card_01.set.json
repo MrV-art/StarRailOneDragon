@@ -1,0 +1,9 @@
+{
+ "label": "斗士面具·解",
+ "kind": "text",
+ "patterns": [
+  "斗士面具·解"
+ ],
+ "priority": 1,
+ "region": "卡名带 (y 0.44~0.535)"
+}

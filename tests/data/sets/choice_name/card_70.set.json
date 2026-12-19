@@ -1,0 +1,9 @@
+{
+ "label": "还魂医师",
+ "kind": "text",
+ "patterns": [
+  "还魂医师"
+ ],
+ "priority": 70,
+ "region": "卡名带 (y 0.44~0.535)"
+}

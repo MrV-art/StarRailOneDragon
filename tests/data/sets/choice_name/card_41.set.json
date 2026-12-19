@@ -1,0 +1,9 @@
+{
+ "label": "打榜双子星",
+ "kind": "text",
+ "patterns": [
+  "打榜双子星"
+ ],
+ "priority": 41,
+ "region": "卡名带 (y 0.44~0.535)"
+}

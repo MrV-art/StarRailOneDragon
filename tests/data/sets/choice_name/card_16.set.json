@@ -1,0 +1,9 @@
+{
+ "label": "《点恋线》",
+ "kind": "text",
+ "patterns": [
+  "《点恋线》"
+ ],
+ "priority": 16,
+ "region": "卡名带 (y 0.44~0.535)"
+}
