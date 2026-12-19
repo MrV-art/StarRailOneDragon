@@ -1,0 +1,7 @@
+{
+  "name": "event_title",
+  "kind": "detector",
+  "detector": "event_title",
+  "threshold": 0.5,
+  "note": "事件标题牌（生产 `_find_event_titles`：顶部 497px 带、黑底白字 经 event_mask 扣 UI）"
+}

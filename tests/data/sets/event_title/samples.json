@@ -1,0 +1,280 @@
+{
+ "samples": [
+  {
+   "file": "tests/data/event_title/frames/pos_00_0090_090010.jpg",
+   "truth": "event_title",
+   "src": "0090_090010",
+   "n_titles": 2
+  },
+  {
+   "file": "tests/data/event_title/frames/pos_01_0096_090200.jpg",
+   "truth": "event_title",
+   "src": "0096_090200",
+   "n_titles": 1
+  },
+  {
+   "file": "tests/data/event_title/frames/pos_02_0129_100724.jpg",
+   "truth": "event_title",
+   "src": "0129_100724",
+   "n_titles": 1
+  },
+  {
+   "file": "tests/data/event_title/frames/pos_03_0135_100842.jpg",
+   "truth": "event_title",
+   "src": "0135_100842",
+   "n_titles": 1
+  },
+  {
+   "file": "tests/data/event_title/frames/pos_04_0137_100908.jpg",
+   "truth": "event_title",
+   "src": "0137_100908",
+   "n_titles": 1
+  },
+  {
+   "file": "tests/data/event_title/frames/pos_05_0183_151354.jpg",
+   "truth": "event_title",
+   "src": "0183_151354",
+   "n_titles": 1
+  },
+  {
+   "file": "tests/data/event_title/frames/pos_06_0186_151433.jpg",
+   "truth": "event_title",
+   "src": "0186_151433",
+   "n_titles": 1
+  },
+  {
+   "file": "tests/data/event_title/frames/pos_07_0225_152515.jpg",
+   "truth": "event_title",
+   "src": "0225_152515",
+   "n_titles": 2
+  },
+  {
+   "file": "tests/data/event_title/frames/pos_08_0226_152528.jpg",
+   "truth": "event_title",
+   "src": "0226_152528",
+   "n_titles": 2
+  },
+  {
+   "file": "tests/data/event_title/frames/pos_09_0231_152629.jpg",
+   "truth": "event_title",
+   "src": "0231_152629",
+   "n_titles": 1
+  },
+  {
+   "file": "tests/data/event_title/frames/pos_10_0234_152708.jpg",
+   "truth": "event_title",
+   "src": "0234_152708",
+   "n_titles": 1
+  },
+  {
+   "file": "tests/data/event_title/frames/pos_11_0269_164023.jpg",
+   "truth": "event_title",
+   "src": "0269_164023",
+   "n_titles": 1
+  },
+  {
+   "file": "tests/data/event_title/frames/pos_12_0272_164102.jpg",
+   "truth": "event_title",
+   "src": "0272_164102",
+   "n_titles": 1
+  },
+  {
+   "file": "tests/data/event_title/frames/pos_13_0276_164154.jpg",
+   "truth": "event_title",
+   "src": "0276_164154",
+   "n_titles": 1
+  },
+  {
+   "file": "tests/data/event_title/frames/pos_14_0365_182500.jpg",
+   "truth": "event_title",
+   "src": "0365_182500",
+   "n_titles": 1
+  },
+  {
+   "file": "tests/data/event_title/frames/pos_15_0752_013417.jpg",
+   "truth": "event_title",
+   "src": "0752_013417",
+   "n_titles": 1
+  },
+  {
+   "file": "tests/data/event_title/frames/pos_16_0758_013531.jpg",
+   "truth": "event_title",
+   "src": "0758_013531",
+   "n_titles": 1
+  },
+  {
+   "file": "tests/data/event_title/frames/pos_17_1445_205236.jpg",
+   "truth": "event_title",
+   "src": "1445_205236",
+   "n_titles": 1
+  },
+  {
+   "file": "tests/data/event_title/frames/pos_18_1446_205249.jpg",
+   "truth": "event_title",
+   "src": "1446_205249",
+   "n_titles": 1
+  },
+  {
+   "file": "tests/data/event_title/frames/pos_19_1448_205317.jpg",
+   "truth": "event_title",
+   "src": "1448_205317",
+   "n_titles": 1
+  },
+  {
+   "file": "tests/data/event_title/frames/pos_20_1453_205431.jpg",
+   "truth": "event_title",
+   "src": "1453_205431",
+   "n_titles": 1
+  },
+  {
+   "file": "tests/data/event_title/frames/pos_21_1457_205534.jpg",
+   "truth": "event_title",
+   "src": "1457_205534",
+   "n_titles": 1
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_00_0020_002122.jpg",
+   "truth": "none",
+   "src": "0020_002122",
+   "n_titles": 0
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_01_0068_003549.jpg",
+   "truth": "none",
+   "src": "0068_003549",
+   "n_titles": 0
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_02_0086_004259.jpg",
+   "truth": "none",
+   "src": "0086_004259",
+   "n_titles": 0
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_03_0125_100635.jpg",
+   "truth": "none",
+   "src": "0125_100635",
+   "n_titles": 0
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_04_0164_150900.jpg",
+   "truth": "none",
+   "src": "0164_150900",
+   "n_titles": 0
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_05_0222_152404.jpg",
+   "truth": "none",
+   "src": "0222_152404",
+   "n_titles": 0
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_06_0301_164824.jpg",
+   "truth": "none",
+   "src": "0301_164824",
+   "n_titles": 0
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_07_0349_182031.jpg",
+   "truth": "none",
+   "src": "0349_182031",
+   "n_titles": 0
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_08_0455_205825.jpg",
+   "truth": "none",
+   "src": "0455_205825",
+   "n_titles": 0
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_09_0508_211442.jpg",
+   "truth": "none",
+   "src": "0508_211442",
+   "n_titles": 0
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_10_0549_215139.jpg",
+   "truth": "none",
+   "src": "0549_215139",
+   "n_titles": 0
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_11_0573_220008.jpg",
+   "truth": "none",
+   "src": "0573_220008",
+   "n_titles": 0
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_12_0733_012828.jpg",
+   "truth": "none",
+   "src": "0733_012828",
+   "n_titles": 0
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_13_0785_014411.jpg",
+   "truth": "none",
+   "src": "0785_014411",
+   "n_titles": 0
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_14_0834_022854.jpg",
+   "truth": "none",
+   "src": "0834_022854",
+   "n_titles": 0
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_15_0866_023652.jpg",
+   "truth": "none",
+   "src": "0866_023652",
+   "n_titles": 0
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_16_0913_075548.jpg",
+   "truth": "none",
+   "src": "0913_075548",
+   "n_titles": 0
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_17_0976_101432.jpg",
+   "truth": "none",
+   "src": "0976_101432",
+   "n_titles": 0
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_18_1031_103205.jpg",
+   "truth": "none",
+   "src": "1031_103205",
+   "n_titles": 0
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_19_1098_105309.jpg",
+   "truth": "none",
+   "src": "1098_105309",
+   "n_titles": 0
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_20_1304_113633.jpg",
+   "truth": "none",
+   "src": "1304_113633",
+   "n_titles": 0
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_21_1399_184457.jpg",
+   "truth": "none",
+   "src": "1399_184457",
+   "n_titles": 0
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_22_0067_192657.jpg",
+   "truth": "none",
+   "src": "0067_192657",
+   "n_titles": 0
+  },
+  {
+   "file": "tests/data/event_title/frames/neg_23_0099_195231.jpg",
+   "truth": "none",
+   "src": "0099_195231",
+   "n_titles": 0
+  }
+ ]
+}

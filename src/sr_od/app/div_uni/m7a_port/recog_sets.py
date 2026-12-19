@@ -131,6 +131,13 @@ def _recognize_detector(frame_bgr, spec: dict) -> dict:
         finally:
             _R._frame_grab = _old_grab
         boxes = [True] if _nm_hit else []
+    elif det == "event_title":
+        # 2026-12-19（识别集第十二组）：事件标题牌 —— 委托生产 `runner._find_event_titles(bgr=frame)`
+        #   （顶部 497px 带、黑底白字、event_mask 扣 UI；检出 ≥1 个算 hit）。
+        from sr_od.app.div_uni.m7a_port import runner as _R
+
+        _titles = _R._find_event_titles(bgr=frame_bgr) or []
+        boxes = list(_titles)
     score = 1.0 if boxes else 0.0
     thr = float(spec.get("threshold", 0.5))
     return {"hit": bool(score >= thr), "score": score, "template": det,
