@@ -61,6 +61,8 @@ GROUPS = [
      "tests/data/sets/choice_path/samples.json"),
     ("choice_name", "tests/data/sets/choice_name/*.set.json",
      "tests/data/sets/choice_name/samples.json"),
+    ("mask_name", "tests/data/sets/mask_name/*.set.json",
+     "tests/data/sets/mask_name/samples.json"),
 ]
 
 

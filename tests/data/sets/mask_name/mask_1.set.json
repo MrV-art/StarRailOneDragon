@@ -1,0 +1,17 @@
+{
+ "name": "mask:斗士面具",
+ "label": "斗士面具",
+ "kind": "text",
+ "patterns": [
+  "斗士面具"
+ ],
+ "priority": 1,
+ "region": [
+  0.206,
+  0.48,
+  0.09,
+  0.45
+ ],
+ "note": "面具列表区「…面具」名字（生产 `ui_flow.mask_candidates`：以面具结尾 len>2 + MASK_LIST_BOX）",
+ "source": "2026-12-19 实机帧 12 张 + 日志 mask 候选 + 人眼 sheet"
+}

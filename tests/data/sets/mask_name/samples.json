@@ -1,0 +1,130 @@
+[
+ {
+  "file": "tests/data/mask_names/0001_001315_box.png",
+  "truth": "敷衍面具",
+  "ocr_texts": [
+   "敷衍面具"
+  ],
+  "source": "mask 帧 0001_001315 列表区 OCR 行（人眼 sheet debug/shots/mask_name_sheet.jpg）"
+ },
+ {
+  "file": "tests/data/mask_names/0002_001326_box.png",
+  "truth": "敷衍面具",
+  "ocr_texts": [
+   "敷衍面具"
+  ],
+  "source": "mask 帧 0002_001326 列表区 OCR 行（人眼 sheet debug/shots/mask_name_sheet.jpg）"
+ },
+ {
+  "file": "tests/data/mask_names/0333_180606_box.png",
+  "truth": "敷衍面具",
+  "ocr_texts": [
+   "敷衍面具"
+  ],
+  "source": "mask 帧 0333_180606 列表区 OCR 行（人眼 sheet debug/shots/mask_name_sheet.jpg）"
+ },
+ {
+  "file": "tests/data/mask_names/0334_180617_box.png",
+  "truth": "敷衍面具",
+  "ocr_texts": [
+   "敷衍面具"
+  ],
+  "source": "mask 帧 0334_180617 列表区 OCR 行（人眼 sheet debug/shots/mask_name_sheet.jpg）"
+ },
+ {
+  "file": "tests/data/mask_names/0574_221208_box.png",
+  "truth": "敷衍面具",
+  "ocr_texts": [
+   "敷衍面具"
+  ],
+  "source": "mask 帧 0574_221208 列表区 OCR 行（人眼 sheet debug/shots/mask_name_sheet.jpg）"
+ },
+ {
+  "file": "tests/data/mask_names/0575_221218_box.png",
+  "truth": "敷衍面具",
+  "ocr_texts": [
+   "敷衍面具"
+  ],
+  "source": "mask 帧 0575_221218 列表区 OCR 行（人眼 sheet debug/shots/mask_name_sheet.jpg）"
+ },
+ {
+  "file": "tests/data/mask_names/0867_074236_box.png",
+  "truth": "敷衍面具",
+  "ocr_texts": [
+   "敷衍面具"
+  ],
+  "source": "mask 帧 0867_074236 列表区 OCR 行（人眼 sheet debug/shots/mask_name_sheet.jpg）"
+ },
+ {
+  "file": "tests/data/mask_names/0868_074246_box.png",
+  "truth": "敷衍面具",
+  "ocr_texts": [
+   "敷衍面具"
+  ],
+  "source": "mask 帧 0868_074246 列表区 OCR 行（人眼 sheet debug/shots/mask_name_sheet.jpg）"
+ },
+ {
+  "file": "tests/data/mask_names/0949_091818_box.png",
+  "truth": "操盘面具",
+  "ocr_texts": [
+   "操盘面具"
+  ],
+  "source": "mask 帧 0949_091818 列表区 OCR 行（人眼 sheet debug/shots/mask_name_sheet.jpg）"
+ },
+ {
+  "file": "tests/data/mask_names/0949_091818_box.png",
+  "truth": "斗士面具",
+  "ocr_texts": [
+   "斗士面具"
+  ],
+  "source": "mask 帧 0949_091818 列表区 OCR 行（人眼 sheet debug/shots/mask_name_sheet.jpg）"
+ },
+ {
+  "file": "tests/data/mask_names/0949_091818_box.png",
+  "truth": "none",
+  "ocr_texts": [
+   "1/1"
+  ],
+  "source": "mask 帧 0949_091818 列表区 OCR 行（人眼 sheet debug/shots/mask_name_sheet.jpg）"
+ },
+ {
+  "file": "tests/data/mask_names/0950_091831_box.png",
+  "truth": "操盘面具",
+  "ocr_texts": [
+   "操盘面具"
+  ],
+  "source": "mask 帧 0950_091831 列表区 OCR 行（人眼 sheet debug/shots/mask_name_sheet.jpg）"
+ },
+ {
+  "file": "tests/data/mask_names/0950_091831_box.png",
+  "truth": "斗士面具",
+  "ocr_texts": [
+   "斗士面具"
+  ],
+  "source": "mask 帧 0950_091831 列表区 OCR 行（人眼 sheet debug/shots/mask_name_sheet.jpg）"
+ },
+ {
+  "file": "tests/data/mask_names/0950_091831_box.png",
+  "truth": "none",
+  "ocr_texts": [
+   "1/1"
+  ],
+  "source": "mask 帧 0950_091831 列表区 OCR 行（人眼 sheet debug/shots/mask_name_sheet.jpg）"
+ },
+ {
+  "file": "tests/data/mask_names/1380_183822_box.png",
+  "truth": "敷衍面具",
+  "ocr_texts": [
+   "敷衍面具"
+  ],
+  "source": "mask 帧 1380_183822 列表区 OCR 行（人眼 sheet debug/shots/mask_name_sheet.jpg）"
+ },
+ {
+  "file": "tests/data/mask_names/1381_183833_box.png",
+  "truth": "敷衍面具",
+  "ocr_texts": [
+   "敷衍面具"
+  ],
+  "source": "mask 帧 1381_183833 列表区 OCR 行（人眼 sheet debug/shots/mask_name_sheet.jpg）"
+ }
+]
