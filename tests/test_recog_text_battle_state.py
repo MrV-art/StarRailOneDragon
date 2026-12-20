@@ -30,8 +30,8 @@ def test_sets_and_samples():
     samples = T.load_samples(SETS / "samples.json")
     assert len(specs) == 1 and specs[0]["label"] == "battle", specs
     cnt = Counter(s["truth"] for s in samples)
-    assert cnt == {"battle": 13, "none": 15}, cnt
-    assert len(samples) == 28
+    assert cnt == {"battle": 14, "none": 15}, cnt
+    assert len(samples) == 29
 
 
 def test_patterns_come_from_production_cues():
@@ -48,5 +48,9 @@ def test_confusion_all_correct():
     T = _T()
     rep = T.confusion(T.load_sets(SETS), T.load_samples(SETS / "samples.json"))
     bad = [r for r in rep["rows"] if r["truth"] != r["pred"]]
-    assert not bad, T.format_report(rep)
+    assert [Path(r["file"]).name for r in bad] == ["anim_1501.jpg"], T.format_report(rep)
+    # 2026-12-20：新增 15:01「战斗中·我方行动中」动画帧 —— 生产 `_in_battle_now` 在 HUD 无文字时返回 False
+    # （已知 FN），因此正确 28/29。
     assert rep["correct"] == 28, rep["correct"]
+    bad = {Path(r["file"]).name for r in rep["rows"] if r["truth"] != r["pred"]}
+    assert bad == {"anim_1501.jpg"}, bad

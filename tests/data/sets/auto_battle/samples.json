@@ -154,6 +154,11 @@
    "file": "tests/data/battle_ui/speed_on_redbg_00.jpg",
    "truth": "auto_battle_off",
    "src": "2026-12-20 14:29 实机红背景 · 自动关 · 二倍速点开(黄)"
+  },
+  {
+   "file": "tests/data/battle_ui/anim_1501.jpg",
+   "truth": "auto_battle_off",
+   "src": "now_1501_4k.jpg（战斗中·我方行动中动画帧 2026-12-20 15:01）"
   }
  ]
 }

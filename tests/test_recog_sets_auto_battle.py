@@ -35,7 +35,7 @@ def test_sets_and_counts():
     samples = S.load_samples(SETS / "samples.json")
     assert set(specs) == {"auto_battle_on", "auto_battle_off"}, sorted(specs)
     c = Counter(s["truth"] for s in samples)
-    assert c["auto_battle_on"] == 14 and c["auto_battle_off"] == 13 and c["none"] == 4, c
+    assert c["auto_battle_on"] == 14 and c["auto_battle_off"] == 14 and c["none"] == 4, c
 
 
 def test_confusion_all_correct():
@@ -43,7 +43,7 @@ def test_confusion_all_correct():
     rep = S.confusion(S.load_sets(SETS), S.load_samples(SETS / "samples.json"))
     bad = [r for r in rep["rows"] if (r["pred"] or "none") != r["truth"]]
     assert not bad, S.format_report(rep)
-    assert rep["correct"] == 31, rep["correct"]
+    assert rep["correct"] == 32, rep["correct"]
 
 
 def test_detector_delegates_to_battle_ui():

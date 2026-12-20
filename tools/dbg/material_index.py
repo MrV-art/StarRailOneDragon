@@ -119,7 +119,7 @@ MATERIALS = [
      "日志「确认有敌人」/「未见到敌人」帧（debug/frames）", "PNG 顶部带 + JPG 4K 整帧", "长期",
      "`tests/test_recog_sets_enemy_plate.py`"),
     ("自动战斗开关样本（识别集第十九组）", os.path.join(REPO, "tests", "data", "auto_battle"),
-     "31 帧：14 张金黄 on（含红背景 on_redbg_00）/ 13 张白色 off（暗 6 + 雪 3 + 红 3 + speed_on_redbg_00）/ 4 张非战斗 none",
+     "32 帧：14 张金黄 on（含红背景 on_redbg_00）/ 14 张白色 off（暗 6 + 雪 3 + 红 3 + speed_on_redbg_00 + 15:01 行动演出）/ 4 张非战斗 none",
      "battle_state 帧（debug/frames）复制 + fixture", "JPG 4K", "长期",
      "`tests/test_recog_sets_auto_battle.py`"),
     ("UI 字形图标样本（识别集第十八组）", os.path.join(REPO, "tests", "data", "sets", "ui_icon"),
@@ -131,7 +131,7 @@ MATERIALS = [
      "tests/data/du_weekly_* / du_home_weekly_capped / weekly_claim 3 帧（复制）", "PNG", "长期",
      "`tests/test_recog_sets_weekly_text.py`"),
     ("战斗开关素材（2026-12-20 作者实机，二倍速+自动都关）", os.path.join(REPO, "tests", "data", "battle_ui"),
-     "14 帧 4K 整帧：12 帧双关 off（暗 6 + 雪地 3 + 红色 boss 3）+ 2 帧作者点开截图（on_redbg_00=自动黄 / speed_on_redbg_00=二倍速黄，14:27/14:29 点开→截图→立刻点回）",
+     "15 帧 4K 整帧：12 帧双关 off（暗 6 + 雪地 3 + 红色 boss 3）+ 2 帧作者点开截图（on_redbg_00=自动黄 / speed_on_redbg_00=二倍速黄，14:27/14:29 点开→截图→立刻点回）+ anim_1501（15:01 战斗中·我方行动中演出帧，双关）",
      "作者 2026-12-20 实机截图（frame_source.grab4k）", "JPG 4K（q92）", "长期",
      "`tests/test_battle_ui_states.py`"),
 

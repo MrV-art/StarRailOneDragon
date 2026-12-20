@@ -118,3 +118,15 @@ def test_red_background_on_frames_from_author_click():
     s = _read(OFF / "speed_on_redbg_00.jpg")
     assert ui.auto_battle_state(s)[0] == "off"
     assert ui.speed_state(s) == ("on", 1.0)
+
+def test_action_animation_frame_auto_and_speed_off():
+    """2026-12-20 15:01 战斗中·我方行动中动画帧（HUD 可见、敌人暂不在场）：自动/二倍速都 off。"""
+    import numpy as np
+
+    ui = _ui()
+    img = cv2.imdecode(np.fromfile(str(_ROOT / "tests" / "data" / "battle_ui" / "anim_1501.jpg"), dtype=np.uint8),
+                          cv2.IMREAD_COLOR)
+    st, sc = ui.auto_battle_state(img)
+    assert st == "off", (st, sc)
+    st, sc = ui.speed_state(img)
+    assert st == "off", (st, sc)

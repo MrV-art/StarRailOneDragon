@@ -214,5 +214,17 @@
    "暂离",
    "结束并结算"
   ]
+ },
+ {
+  "file": "D:\\_GAME_MiHoYo_StarRail_OneDragon\\tests\\data\\battle_ui\\anim_1501.jpg",
+  "truth": "battle",
+  "ocr_texts": [
+   "3361",
+   "防御",
+   "14",
+   "Q",
+   "3"
+  ],
+  "note": "2026-12-20 15:01 战斗中·我方行动中动画帧：HUD 无「战技点/我方行动中」文字 → _in_battle_now=False（已知 FN）"
  }
 ]
