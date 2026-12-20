@@ -88,3 +88,9 @@ def test_flow_step_calls_oracle_and_branch_notes_exist():
     assert "_oracle_step_check(kind)" in src, "主循环开头必须调跨步 oracle"
     n = src.count('_note_action("') + src.count("_note_action(kind)")
     assert n >= 16, f"_note_action 调用点太少：{n}"
+
+def test_main_allows_in_run_after_entry_chain():
+    """2026-12-21（run40 实机误报）：main 分支的动作是入口链，走完直接落 in_run。"""
+    A = _UF().MAIN_NEXT_ALLOW
+    assert "in_run" in A["main"], A["main"]
+

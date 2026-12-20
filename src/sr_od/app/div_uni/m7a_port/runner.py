@@ -5682,6 +5682,11 @@ BATTLE_CUES = CueSet(
     positive=(
         ("skill_point", ("战技点",)),                    # 充分条件（2026-12-01 裁定）
         ("turn_action", ("我方行动中", "敌方行动中")),      # 终结技过场期间仍显示
+        # ★ 2026-12-21（作者裁定，run40 实机）：我方回合等待输入时，HUD 只有技能类型标签
+        #   （「单攻」「防御」…）与战技点数字，**没有「战技点」文字** → 原判据返回 False
+        #   （anim_1501 那帧；实机在 4/13 首领战斗里整局被当成"无阶段行"）。
+        #   167 帧非战斗抽样（choice/事件/随机）HUD 区 0 命中（debug/battle_cue_scan.json）。
+        ("hud_skill_type", ("单攻", "群攻", "扩散", "防御", "强化", "回复")),
     ),
     veto=(
         ("pause_panel", ("结束并结算", "差分宇宙·周期演算")),
@@ -5709,6 +5714,43 @@ def _log_battle_toggles(tag: str = "") -> str:
     except Exception as exc:                    # noqa: BLE001
         log.debug("战斗开关识别失败：%s", exc)
         return ""
+
+
+#: 战斗右上角两个开关的归一化点击中心（= `battle_ui.BATTLE_BTN_ROIS` 的中心）
+_BATTLE_TOGGLE_CENTERS = (("auto", 0.9225, 0.06), ("speed", 0.865, 0.06))
+
+
+def _ensure_battle_toggles(tag: str = "") -> str:
+    """战斗中把右上角「自动战斗 / 二倍速」点到开（作者 2026-12-21）。
+
+    · 只对识别为 ``off`` 的开关点一次；``slashed``（灰+斜杠＝不可调）与 ``unknown`` 一律不点；
+    · 点后轮询重读（≤2s）确认；本函数只报结论，不改调用方的分支走向。
+    """
+    from sr_od.app.div_uni.m7a_port import battle_ui as _bui
+
+    notes = []
+    for key, rx, ry in _BATTLE_TOGGLE_CENTERS:
+        _lab = "自动" if key == "auto" else "二倍速"
+        try:
+            _fn = _bui.auto_battle_state if key == "auto" else _bui.speed_state
+            _st, _sc = _fn()
+            if _st != "off":
+                notes.append("%s=%s" % (_lab, _st))
+                continue
+            _send_click_norm(rx, ry)
+            _st2, _sc2 = _st, _sc
+            for _ in range(8):
+                time.sleep(0.25)
+                _st2, _sc2 = _fn()
+                if _st2 != "off":
+                    break
+            log.info("战斗开关（%s）：%s=off（%.2f）⇒ 点 (%.3f,%.2f) ⇒ 现在 %s（%.2f）",
+                     tag or "-", _lab, _sc, rx, ry, _st2, _sc2)
+            notes.append("%s off→点→%s" % (_lab, _st2))
+        except Exception as exc:              # noqa: BLE001
+            log.debug("战斗开关点击失败（%s）：%s", _lab, exc)
+            notes.append("%s 异常" % _lab)
+    return "；".join(notes)
 
 
 def _battle_now_from_texts(bottom_text: str) -> bool:
@@ -5746,6 +5788,10 @@ def _battle_step(max_walk: float = 3.0) -> str:
     if not _mp.move_allowed("approach_enemy"):
         return "开怪被策略拒绝（approach_enemy 未允许）"
     if _in_battle_now():
+        try:
+            _ensure_battle_toggles("已在战斗")      # ★ 2026-12-21：战斗中确保自动/二倍速开
+        except Exception as exc:               # noqa: BLE001
+            log.debug("确保战斗开关忽略异常：%s", exc)
         return "已在战斗中（本轮不动作）"
 
     # ★ 2026-12-01（作者裁定）：**首次进本战斗区允许盲走一轮**。
@@ -9648,6 +9694,13 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
                 _inrun_esc_pending = True
                 _inrun_esc_at = _t.monotonic()
                 last_action = _inrun_esc_at
+        elif kind == "main":
+            # ★ 2026-12-21（run40 实机）：玩家手动离开对局 ⇒ 界面=main（局外）。
+            #   重置没有意义（原来落进 else=unknown 空等 90s）；直接交回主循环，
+            #   下一步 kind==main 分支会走入口链（navigate_to_mode_select）回局内。
+            _decide("reset_position", result="in_main", trail=history[-6:])
+            return False, "IN_MAIN（人在局外）⇒ 交给入口链"
+
         elif kind == "pause":
             if _act_allowed():
                 # ★ 2026-12-18（run30）：面板淡入未完成时点「暂离」= 点空（还关面板）。先等它完全不透明。
@@ -10776,6 +10829,10 @@ def _flow_step_once_raw(dry: bool = False) -> str:
     #   战斗中 ⇒ 只报告；未进战 ⇒ 走一轮 `_battle_step()`。
     try:
         if _in_battle_now():
+            try:
+                _ensure_battle_toggles("战斗中")      # ★ 2026-12-21：战斗中确保自动/二倍速开
+            except Exception as exc:               # noqa: BLE001
+                log.debug("确保战斗开关忽略异常：%s", exc)
             return "战斗中 ⇒ 本轮只观察（等战斗结束）"
         # ★ 2026-12-01（作者裁定 A）：阶段行**读不到**时，用画面特征兜底判"是否战斗区"：
         #   顶部有 BOSS 名牌（"等级xx"）或 `_see_enemy()` 命中 ⇒ 也算战斗区。

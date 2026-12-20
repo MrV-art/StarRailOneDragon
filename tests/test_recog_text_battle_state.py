@@ -2,7 +2,7 @@
 """战斗状态（文字 · 战斗 HUD 判据）识别集（第九组）：战技点 / 我方行动中 / 敌方行动中。
 
 生产判据 = `runner._in_battle_now`（`BATTLE_HUD_CROP` OCR → `BATTLE_CUES`）。
-样本 (28) = 24 帧实机（`debug/frames`，人眼看 contact sheet 标的）+ 4 个离线 fixture（tests/data，人标）。
+样本 (29) = 25 帧实机（`debug/frames`，人眼看 contact sheet 标的）+ 4 个离线 fixture（tests/data，人标）。
 *仅* 覆盖文字判据；**界面否决**（BATTLE_VETO_UI：选卡/暂停/弹窗/选站点）不在本组。
 """
 from __future__ import annotations
@@ -48,9 +48,6 @@ def test_confusion_all_correct():
     T = _T()
     rep = T.confusion(T.load_sets(SETS), T.load_samples(SETS / "samples.json"))
     bad = [r for r in rep["rows"] if r["truth"] != r["pred"]]
-    assert [Path(r["file"]).name for r in bad] == ["anim_1501.jpg"], T.format_report(rep)
-    # 2026-12-20：新增 15:01「战斗中·我方行动中」动画帧 —— 生产 `_in_battle_now` 在 HUD 无文字时返回 False
-    # （已知 FN），因此正确 28/29。
-    assert rep["correct"] == 28, rep["correct"]
-    bad = {Path(r["file"]).name for r in rep["rows"] if r["truth"] != r["pred"]}
-    assert bad == {"anim_1501.jpg"}, bad
+    # ★ 2026-12-21：BATTLE_CUES 加「技能类型标签」（单攻/防御…）后，anim_1501 那帧也命中 → 29/29。
+    assert not bad, T.format_report(rep)
+    assert rep["correct"] == 29, rep["correct"]

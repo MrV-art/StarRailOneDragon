@@ -549,7 +549,9 @@ MAIN_NEXT_ALLOW: dict[str, tuple[str, ...]] = {
     "login": ("main", "world_entrance", "phone_menu", "du_home"),
     "kicked": ("login", "main"),
     "world_entrance": ("du_home", "du_mode_select", "in_run", "phone_menu", "guide"),
-    "main": ("phone_menu", "guide", "du_home", "world_entrance", "du_mode_select"),
+    # ★ 2026-12-21（run40 实机误报）：主循环 main 分支的动作是入口链（navigate_to_mode_select），
+    #   走完直接落到 in_run —— 允许集原来没它 ⇒ 记了一条「实际=in_run」的假警告。
+    "main": ("phone_menu", "guide", "du_home", "world_entrance", "du_mode_select", "in_run"),
     "guide": ("du_mode_select", "du_home", "main", "world_entrance", "phone_menu"),
     "phone_menu": ("world_entrance", "guide", "main", "du_home"),
     "supply_popup": ("main", "world_entrance", "du_home"),
