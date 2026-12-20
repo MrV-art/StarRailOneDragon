@@ -64,11 +64,18 @@ def test_branch_falls_back_to_search_two_rounds():
 
 
 def test_walk_is_short_step():
-    """盲走必须是小步（≤1 秒按下），不能长按冲过头。"""
+    """盲走必须是小步（≤1 秒按下），不能长按冲过头。
+
+    ★ 2026-12-20：盲走也按门宽分级 → 现在 `time.sleep(_step_bw)`，`_step_bw = _door_step_s(门宽)`；
+      分级表最大值必须 ≤1.0（复用 `runner._door_step_s` 取值验证）。
+    """
     text = _src()
     i = text.index('if _door_state in ("closed", "unknown") and not _has_event_now:')
-    block = text[i:i + 3200]
-    # 只检查"按下 W 之后"的那次 sleep（前面还有读标签/侧移的 sleep）
+    block = text[i:i + 3600]
+    assert "_door_step_s(" in block, "盲走步长必须走分级实现 `_door_step_s`"
     j = block.index('_send_key_raw("w", up=False)')
-    m = re.search(r'time\.sleep\(([0-9.]+)\)', block[j:])
-    assert m and float(m.group(1)) <= 1.0, "盲走步长必须 ≤1.0 秒"
+    assert "time.sleep(_step_bw)" in block[j:], "盲走必须用 _step_bw（分级后的步长）"
+    from sr_od.app.div_uni.m7a_port import runner as _R
+
+    for w in (0, 100, 299, 300, 499, 500, 699, 700, 899, 900, 1400, 3000):
+        assert 0 < _R._door_step_s(w) <= 1.0, ("步长越界", w, _R._door_step_s(w))

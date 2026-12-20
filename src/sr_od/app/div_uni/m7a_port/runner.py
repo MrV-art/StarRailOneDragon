@@ -2235,6 +2235,28 @@ _BLIND_WALK_MAX = 6                 #: 普通区盲走预算（步）
 #: ★ 2026-12-13（作者口述）：**财富区宝箱多、位置不定** ⇒ 盲走久一点再交搜索。
 _BLIND_WALK_MAX_WEALTH = 12
 
+
+#: ★ 2026-12-20（作者提议）：**越接近门、每步走的时间越短** —— 三级 → 五级。
+#:   原实现 `_step_s = 1.0/0.7/0.5`（<300 / <500 / ≥500）：≥500px 一律 0.5s（≈2.5m 步行）→
+#:   门宽 800~1000（≈1.5~2m）时每步都越过门；而且**盲走分支**历史上固定 0.5s（不看门宽）。
+#:   实测标定：门宽 263 → 0.5s W → 516（约 2.5m/0.5s）；成功按 F 的帧门宽 ≈1450。
+#:   width 是 4K 参考空间 px；<=0（没有框）⇒ 0.5（旧默认）。
+_DOOR_STEP_TIERS = ((300, 1.0), (500, 0.7), (700, 0.4), (900, 0.25))
+
+
+def _door_step_s(width) -> float:
+    """按门宽（4K px）给「走一步 W」的时长：**越近越短**（远 1.0s → 近 0.15s）。"""
+    try:
+        w = int(width or 0)
+    except Exception:                              # noqa: BLE001
+        w = 0
+    if w <= 0:
+        return 0.5
+    for lim, sec in _DOOR_STEP_TIERS:
+        if w < lim:
+            return sec
+    return 0.15
+
 #: 盲走计数（键=区域键）
 _BLIND_WALK_COUNT: dict = {}
 
@@ -10856,7 +10878,7 @@ def _flow_step_once_raw(dry: bool = False) -> str:
             #   实测 22:11 休整区(12/13)：固定 0.5s 时门宽每步只 +20~30px（210→294 用了 6 步，
             #   每步 20 秒 ⇒ 进一个区要 5 分钟）。门宽是可靠的距离信号，用它定步长：
             #     宽 <300px（远）⇒ 1.0s ≈2 米；<500px ⇒ 0.7s；≥500px（近）⇒ 0.5s 保持稳。
-            _step_s = 1.0 if _w_d < 300 else (0.7 if _w_d < 500 else 0.5)
+            _step_s = _door_step_s(_w_d)
             _send_key_raw("w", up=False)
             import time as _t6
             _t6.sleep(_step_s)
@@ -10913,8 +10935,11 @@ def _flow_step_once_raw(dry: bool = False) -> str:
             _BLIND_WALK_COUNT[_key_bw] = _n_bw + 1
             _disk_bw[_key_bw] = _n_bw + 1
             _save_blind_walk(_disk_bw)
+            # ★ 2026-12-20（作者提议）：盲走也按门宽分级（有框才分；没框 0.5s 旧默认）
+            _w_bw = int(abs(_door_box[1][0] - _door_box[0][0])) if _door_box else 0
+            _step_bw = _door_step_s(_w_bw) if _w_bw > 0 else 0.5
             _send_key_raw("w", up=False)
-            time.sleep(0.5)
+            time.sleep(_step_bw)
             _send_key_raw("w", up=True)
             # ★★ 2026-12-13（作者口述设计）：走完之后**用同一帧顺手再查一次**：
             #   ① F 提示（宝箱就在跟前时省一轮）；② **门是否已进入视野且睁眼**。
@@ -10957,7 +10982,7 @@ def _flow_step_once_raw(dry: bool = False) -> str:
                 _w2 = _door_width(_box2) if _box2 else 0
                 return (f"**门已进入视野且睁眼**（宽={_w2}px）⇒ 下一步走门"
                         f"（盲走第 {_n_bw + 1}/{_budget_bw} 步后被动发现，未额外转向）")
-            return (f"**门态={_door_state} + 无事件** ⇒ 盲走第 {_n_bw + 1}/{_budget_bw} 步"
+            return (f"**门态={_door_state} + 无事件** ⇒ 盲走第 {_n_bw + 1}/{_budget_bw} 步（门宽 {_w_bw} ⇒ W {_step_bw:.2f}s）"
                     f"（顺手查门=未出现｜F 标签={_lab_bw!r}")
         # ★ 2026-12-17（实机 cont_run14 10:03~10:13）：以前这里只 `return` 一句话「交给既有
         #   `_search_two_rounds()`」——而它是 `_exit_door_strict` 的**内嵌函数**，主循环里没人调它
