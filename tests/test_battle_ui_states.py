@@ -100,3 +100,21 @@ def test_new_background_snow_auto_and_speed_off():
         assert ui.auto_battle_state(img)[0] == "off", fn
         st, sc = ui.speed_state(img)
         assert st == "off", (fn, st, sc)
+
+def test_red_background_boss_new_off_frames():
+    """★ 2026-12-20 14:19 第三背景（红色 boss 战，双关 3 帧）：自动 off + 二倍速 off。"""
+    ui = _ui()
+    for i in range(3):
+        img = _read(OFF / ("off_redbg_%02d.jpg" % i))
+        assert ui.auto_battle_state(img)[0] == "off", i
+        assert ui.speed_state(img)[0] == "off", i
+
+def test_red_background_on_frames_from_author_click():
+    """作者 2026-12-20 14:27/14:29「点一下截图然后马上取消」：红背景黄色 on 两帧（自动 / 二倍速）。"""
+    ui = _ui()
+    a = _read(OFF / "on_redbg_00.jpg")
+    assert ui.auto_battle_state(a) == ("on", 1.0)
+    assert ui.speed_state(a)[0] == "off"
+    s = _read(OFF / "speed_on_redbg_00.jpg")
+    assert ui.auto_battle_state(s)[0] == "off"
+    assert ui.speed_state(s) == ("on", 1.0)

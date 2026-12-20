@@ -129,6 +129,31 @@
    "file": "tests/data/battle_ui/off_newbg_02.jpg",
    "truth": "auto_battle_off",
    "src": "作者 2026-12-20 新背景（雪地/亮灰）双关实机"
+  },
+  {
+   "file": "tests/data/battle_ui/off_redbg_00.jpg",
+   "truth": "auto_battle_off",
+   "src": "作者 2026-12-20 14:19 红背景 boss 战（自动+二倍速都关）"
+  },
+  {
+   "file": "tests/data/battle_ui/off_redbg_01.jpg",
+   "truth": "auto_battle_off",
+   "src": "作者 2026-12-20 14:19 红背景 boss 战（自动+二倍速都关）"
+  },
+  {
+   "file": "tests/data/battle_ui/off_redbg_02.jpg",
+   "truth": "auto_battle_off",
+   "src": "作者 2026-12-20 14:19 红背景 boss 战（自动+二倍速都关）"
+  },
+  {
+   "file": "tests/data/battle_ui/on_redbg_00.jpg",
+   "truth": "auto_battle_on",
+   "src": "2026-12-20 14:27 实机红背景 · 自动点开(黄) · 二倍速关"
+  },
+  {
+   "file": "tests/data/battle_ui/speed_on_redbg_00.jpg",
+   "truth": "auto_battle_off",
+   "src": "2026-12-20 14:29 实机红背景 · 自动关 · 二倍速点开(黄)"
   }
  ]
 }

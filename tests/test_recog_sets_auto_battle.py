@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""自动战斗开关识别集（第十九组，2026-12-20 修正）：26 帧 = 13 on / 9 off / 4 none，26/26。
+"""自动战斗开关识别集（第十九组，2026-12-20 修正）：29 帧 = 13 on / 12 off / 4 none，26/26。
 
 **修正 2026-12-20**：上一版把 8 张「模板分 <0.75」的战斗帧标成了 off 白色（真值=被测判据的输出，
 循环论证；其实人眼一看都是金黄 on）。这次按作者实机素材更正真值：
@@ -35,7 +35,7 @@ def test_sets_and_counts():
     samples = S.load_samples(SETS / "samples.json")
     assert set(specs) == {"auto_battle_on", "auto_battle_off"}, sorted(specs)
     c = Counter(s["truth"] for s in samples)
-    assert c["auto_battle_on"] == 13 and c["auto_battle_off"] == 9 and c["none"] == 4, c
+    assert c["auto_battle_on"] == 14 and c["auto_battle_off"] == 13 and c["none"] == 4, c
 
 
 def test_confusion_all_correct():
@@ -43,7 +43,7 @@ def test_confusion_all_correct():
     rep = S.confusion(S.load_sets(SETS), S.load_samples(SETS / "samples.json"))
     bad = [r for r in rep["rows"] if (r["pred"] or "none") != r["truth"]]
     assert not bad, S.format_report(rep)
-    assert rep["correct"] == 26, rep["correct"]
+    assert rep["correct"] == 31, rep["correct"]
 
 
 def test_detector_delegates_to_battle_ui():
