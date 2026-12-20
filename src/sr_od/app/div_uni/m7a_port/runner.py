@@ -7973,7 +7973,7 @@ def _interact_candidates_sorted(self):
 _EV_TITLE_MASK: dict = {}
 
 
-def _find_event_titles(bgr=None):
+def _find_event_titles(bgr=None, boxes=None):
     """**事件标题牌检测**（照抄 M7A `utils/diver/utils.py::get_text_position`）。
 
     作者 2026-11-30 定：把这段"检测"抄过来，作为本区域**事件数量**的依据。
@@ -7984,8 +7984,15 @@ def _find_event_titles(bgr=None):
       · 找"纯白像素" ∩ "黑色底" ⇒ 剩下标题牌上的白字；
       · 用两张 mask 图（`event_mask.jpg` / `event_mask_clean.jpg`）扣掉固定 UI（血条/称号等）；
       · 膨胀(8×55)+腐蚀(6×40)×2 把字连成块；只要扁长块(h≤22)。
+    ★ 2026-12-20（作者裁定 A）**画框锚定 + 黑底阈值 21∪40 并集**：
+      · 事件名一定浮在**画框正上方** ⇒ 传了 `boxes`（`event_templates.find_event_boxes`
+        返回的 4K 参考空间框）时，只留「x 落在某框 x 范围、y 在某框顶边之上」的候选
+        （事件选项页白字等假阳性被排掉）；
+      · 同时跑 mx<21 与 mx<40 两档并集（深蓝建筑上的标题牌 0096/0137 原本漏检）；
+      · **没 boxes 时回退旧行为**（只 21 档、不筛）—— 有些正样本 YOLO 没框（3/22）。
+      离线：event_title 46 帧 44/46 → 46/46；420 帧抽样 vs 旧 +2 真标题 / −7 假阳性。
     返回：标题牌中心点列表 [(cx, cy)]，**参考空间（4K）坐标**（作者 2026-12-02：
-          「所有参考空间都改成 4K」）。内部仍按 M7A 的 1920 尺度做检测，出口 ×k 换算一次。
+           「所有参考空间都改成 4K」）。内部仍按 M7A 的 1920 尺度做检测，出口 ×k 换算一次。
     """
     import cv2
     import numpy as np
@@ -8015,47 +8022,70 @@ def _find_event_titles(bgr=None):
     #   右侧 UI（状态效果/角色名/延迟）一律在 86% 宽之后。
     _TITLE_UI_X0 = int(0.86 * 1920)
     scr = bgr[:497]
-    mask = np.zeros((497, scr.shape[1]), dtype=np.uint8)
-    mask_zero = np.zeros((497, scr.shape[1]), dtype=np.uint8)
-    mx = scr.max(axis=-1).astype("int16")
-    mn = scr.min(axis=-1).astype("int16")
-    flat = (mx - mn) < 3
-    mask[flat & (mx > 247)] = 255
-    mask_zero[flat & (mx < 21)] = 255
-    mask_zero = cv2.dilate(mask_zero, np.ones((10, 30), np.uint8), iterations=1)
-    mask &= mask_zero
     m_normal = _EV_TITLE_MASK["normal"]
-    if m_normal is not None:
-        hh = min(m_normal.shape[0], mask.shape[0])
-        mask[:hh][m_normal[:hh]] = 0
-    mask = cv2.dilate(mask, np.ones((8, 55), np.uint8), iterations=1)
-    mask = cv2.erode(mask, np.ones((6, 40), np.uint8), iterations=2)
-    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    best_area, best_y = 0, None
-    for cnt in contours:
-        _x, y, w, h = cv2.boundingRect(cnt)
-        if h > 22:
-            continue
-        if best_area < w * h:
-            best_area, best_y = w * h, y
-    if best_area < 4 or best_y is None:
-        return []
-    out = []
-    for cnt in contours:
-        x, y, w, h = cv2.boundingRect(cnt)
-        if w * h >= 4 and abs(y - best_y) < 20:
-            out.append((x + w // 2, y + h // 2))
-    # ★ 2026-12-01（作者裁定 A）：**排除右侧固定 UI 区**的假阳性
-    #   （实测：队伍栏角色名「大丽花」x=1749/1920=91%，与标题牌同为"黑底纯白字+扁长块"）
-    out = [(x, y) for (x, y) in out if int(x) < int(0.86 * 1920)]
+
+    def _at_darkness(thr):
+        """某一档「黑底」阈值（mx<thr）下的标题牌候选（1920 空间）。"""
+        mask = np.zeros((497, scr.shape[1]), dtype=np.uint8)
+        mask_zero = np.zeros((497, scr.shape[1]), dtype=np.uint8)
+        mx = scr.max(axis=-1).astype("int16")
+        mn = scr.min(axis=-1).astype("int16")
+        flat = (mx - mn) < 3
+        mask[flat & (mx > 247)] = 255
+        mask_zero[flat & (mx < thr)] = 255
+        mask_zero = cv2.dilate(mask_zero, np.ones((10, 30), np.uint8), iterations=1)
+        mask &= mask_zero
+        if m_normal is not None:
+            hh = min(m_normal.shape[0], mask.shape[0])
+            mask[:hh][m_normal[:hh]] = 0
+        mask = cv2.dilate(mask, np.ones((8, 55), np.uint8), iterations=1)
+        mask = cv2.erode(mask, np.ones((6, 40), np.uint8), iterations=2)
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        best_area, best_y = 0, None
+        for cnt in contours:
+            _x, y, w, h = cv2.boundingRect(cnt)
+            if h > 22:
+                continue
+            if best_area < w * h:
+                best_area, best_y = w * h, y
+        if best_area < 4 or best_y is None:
+            return []
+        cand = []
+        for cnt in contours:
+            x, y, w, h = cv2.boundingRect(cnt)
+            if w * h >= 4 and abs(y - best_y) < 20:
+                cand.append((x + w // 2, y + h // 2))
+        # 排除右侧固定 UI 区
+        return [(x, y) for (x, y) in cand if int(x) < _TITLE_UI_X0]
+
+    _thrs = (21, 40) if boxes else (21,)
+    _cand1920 = []
+    for _thr in _thrs:
+        for (x, y) in _at_darkness(_thr):
+            if all(abs(x - x0) > 60 or abs(y - y0) > 25 for (x0, y0) in _cand1920):
+                _cand1920.append((x, y))
     # ★ 2026-12-02（作者裁定）：出口统一换算到**参考空间（4K）**，全链路一个空间。
     #   原来返回 1920，调用方要么忘记换算（实战事故），要么各写一次 ×2（重复实现）。
     _k_title = REF_W / 1920.0
-    out = [(int(round(x * _k_title)), int(round(y * _k_title))) for (x, y) in out]
+    out = [(int(round(x * _k_title)), int(round(y * _k_title))) for (x, y) in _cand1920]
     out.sort()
+    if boxes:
+        _keep = []
+        for (x, y) in out:
+            for b in boxes:
+                try:
+                    _x1, _y1 = int(b[0][0]), int(b[0][1])
+                    _x2 = int(b[1][0])
+                except Exception:            # noqa: BLE001
+                    continue
+                if min(_x1, _x2) <= x <= max(_x1, _x2) and y < _y1:
+                    _keep.append((x, y))
+                    break
+        out = _keep
     if len(out) == 2 and out[1][0] - out[0][0] < 150:
         out = [((out[0][0] + out[1][0]) // 2, out[0][1])]
     return out
+
 
 def _enumerate_events(self):
     """**完整枚举**当前区域的事件（作者 I11 规格）。
@@ -8087,15 +8117,18 @@ def _enumerate_events(self):
                 collected.append((bearing, h, b))
 
     # ★★ 作者 2026-11-30 定：用 M7A 的**事件标题牌检测**作为本区域**事件数量**的依据。
+    # ★ 2026-12-20（作者裁定 A）：标题牌改「画框锚定」⇒ 先算画框候选再找标题；
+    #   没框时 `_find_event_titles` 自动回退旧行为（只 21 档、不筛）。
+    boxes = _interact_candidates_sorted(self)
     _rec_titles_frame = _frame_grab()
     try:
         from sr_od.app.div_uni.m7a_port import recorder as _rec
 
         _rec.record("event_scan", _rec_titles_frame,
-                    titles=[int(x) for x, _y in (_find_event_titles(bgr=_rec_titles_frame) or [])])
+                    titles=[int(x) for x, _y in (_find_event_titles(bgr=_rec_titles_frame, boxes=boxes) or [])])
     except Exception:                        # noqa: BLE001
         pass
-    _titles = _find_event_titles()
+    _titles = _find_event_titles(boxes=boxes)
     _decide("event_titles", n=len(_titles), xs=[int(t[0]) for t in _titles])
     if _titles:
         log.info("事件标题牌：检出 %d 个（x=%s）⇒ 本区域事件数量以它为准",
@@ -8104,7 +8137,6 @@ def _enumerate_events(self):
         log.info("事件标题牌：没看到（可能已淡出或在背面）⇒ 退回模型框检测")
 
     cam = 0.0
-    boxes = _interact_candidates_sorted(self)
     try:                                     # ★ 作者要求：检测到候选的**那一帧**必须留证据
         from sr_od.app.div_uni.m7a_port import recorder as _rec
 
@@ -10424,14 +10456,15 @@ def _flow_step_once_raw(dry: bool = False) -> str:
     titles = []
     boxes = []
     try:
-        titles = _find_event_titles(bgr=frame)
-    except Exception:                              # noqa: BLE001
-        titles = []
-    try:
         from sr_od.app.div_uni.m7a_port import event_templates as _ET
         boxes = _ET.find_event_boxes(frame, kind=kind)
     except Exception:                              # noqa: BLE001
         boxes = []
+    try:
+        # ★ 2026-12-20（作者裁定 A）：先算画框再找标题牌（画框锚定；没框回退旧行为）
+        titles = _find_event_titles(bgr=frame, boxes=boxes)
+    except Exception:                              # noqa: BLE001
+        titles = []
 
     # ★ 2026-12-14（作者裁决 A）：结算报告页 ⇒ 点「返回主界面」收尾（唯一实现 ui_flow）。
     # ★ 2026-12-14（作者裁决 A）：大厅（du_home）顺手读**本周积分**并记日志。
