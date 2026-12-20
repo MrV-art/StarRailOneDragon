@@ -69,6 +69,16 @@ def test_mask_candidates_sorted_by_y_and_in_box():
     assert [c[0] for c in cands] == ["惊喜面具", "敷衍面具"]
 
 
+
+
+def test_selected_state_name_at_x034_is_still_a_candidate():
+    """2026-12-20：选中态名字高亮宽条、OCR 框中心 x≈0.34（未选 0.251）→ 必须在框内。"""
+    F = _F()
+    rows = [("敷衍面具", 0.341, 0.825), ("操盘面具", 0.341, 0.553), ("1/1", 0.188, 0.876)]
+    cands = F.mask_candidates(rows)
+    assert [c[0] for c in cands] == ["操盘面具", "敷衍面具"]
+
+
 def test_exit_table_has_mask_row_and_action():
     F = _F()
     row = next((r for r in F.EXIT if r[0] == "mask"), None)

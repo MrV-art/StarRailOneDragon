@@ -61,7 +61,10 @@ UNSUPPORTED_AREA_ACTIONS: dict[str, str] = {"冒险": "settle_exit"}
 #:   必须判在 in_run 之前 —— 左上有「差分宇宙」标题，screen.is_in_run() 会先命中。
 MASK_KEYS: tuple[str, ...] = ("欢愉假面", "选择一张面具")
 #: 面具列表区（沿用 M7A 的 crop：x 396..568 / y 519..1004 @1920×1080 ⇒ 归一化）
-MASK_LIST_BOX = (0.206, 0.480, 0.090, 0.450)   # x, y, w, h（归一化）
+#: ★ 2026-12-20：x 宽 0.090 → 0.174（到 0.38）。**选中态**面具名变成高亮宽条，OCR 框中心跑到
+#:   x≈0.34（未选 0.251）——原框上界 0.296 把选中态名字裁掉 ⇒ 5/12 帧 `mask_candidates` 返回 []、
+#:   生产走「兜底点中间」。证据 tests/data/sets/mask_name/（12 帧，见 debug/mask_scan.json）。
+MASK_LIST_BOX = (0.206, 0.480, 0.174, 0.450)   # x, y, w, h（归一化）
 #: 一个名字都读不到时的兜底点击位置（M7A `mask_positions[1]` 中心）
 MASK_FALLBACK_XY = (0.2516, 0.6833)
 
