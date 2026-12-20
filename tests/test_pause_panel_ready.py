@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-SHOTS = ROOT / "debug" / "shots"
+SHOTS = ROOT / "tests" / "data" / "pause_panel"   # ★ 2026-12-20 拷入仓库（原来读 debug/，CI 上会 skip）
 
 
 def _R():
@@ -44,8 +44,7 @@ def _imread(p):
 )
 def test_pause_panel_ready_on_real_frames(name, expect):
     p = SHOTS / name
-    if not p.is_file():
-        pytest.skip("缺实机帧 %s" % name)
+    assert p.is_file(), "缺实机帧 %s" % name
     R = _R()
     img = _imread(p)
     assert img is not None

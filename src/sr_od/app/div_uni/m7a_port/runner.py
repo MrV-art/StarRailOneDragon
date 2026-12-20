@@ -646,6 +646,24 @@ def _see_enemy(fast_only: bool = False) -> bool:
     return _see_enemy_ocr()
 
 
+def _see_enemy_fast_or_ocr() -> bool:
+    """快模板（5ms）没命中时**再用 OCR 复核**（2026-12-20 作者裁定 B）。
+
+    背景：快模板 `nameplate_bar/z` 漏 **boss/精英名牌** —— 30 帧 `enemy_plate` 集实测
+    TP 12 / FN 3（`等级87凶梦传染` / `等级88黑日狮鹫` / `等级95示死祸源：`）/ FP 0；
+    `_see_enemy()`（模板+OCR）30/30。用于「见怪就停」这类漏了会从 boss 旁边走过去的调用点。
+    """
+    try:
+        if _see_enemy_fast():
+            return True
+    except Exception as exc:                 # noqa: BLE001
+        log.debug("_see_enemy_fast 异常: %s", exc)
+    try:
+        return bool(_see_enemy_ocr())
+    except Exception as exc:                 # noqa: BLE001
+        log.debug("_see_enemy_ocr 异常: %s", exc)
+        return False
+
 #: 闭环动作的默认重试次数与"验一次"的间隔
 VERIFY_TRIES = 2
 VERIFY_INTERVAL = 0.45
@@ -1638,11 +1656,11 @@ def _scan_enemy_by_turning(max_steps: int = 0, dx_ratio: float = 0.14) -> bool:
       （r48 实测：转身 10 步≈200° 才看到名牌，然后一路被挡）。
       ⇒ 只允许 ±2 步（≈±40°）微调，转不到就说明怪不在附近，交给上层"向前走"。
     """
-    if _see_enemy_fast():
+    if _see_enemy_fast_or_ocr():
         return True
     for i in range(max_steps):
         _turn_ctx("battle_search_enemy", "search", dx_ratio if i % 2 == 0 else -dx_ratio * 2)
-        if _see_enemy_fast():
+        if _see_enemy_fast_or_ocr():
             log.info("小范围转身 %d 步后看到敌人名牌", i + 1)
             return True
     return False
@@ -2974,13 +2992,18 @@ def _walk_f_gated(seconds: float, key0=None) -> str:
     deadline = time.monotonic() + seconds
     prev_sig = _screen_sig()
     still_since = time.monotonic()
+    _last_ocr = 0.0
     auto.press_key_down("w")
     try:
         while time.monotonic() < deadline:
             time.sleep(0.2)
             # ★ 2026-11-29 13:2x（作者：所有怪必打）：走门途中**一出现名牌就停**，
             #   返回 "enemy_seen" 交给上层开怪 —— 绝不再"从怪旁边插肩而过"。
-            if _see_enemy_fast():
+            _enemy_seen = _see_enemy_fast()
+            if not _enemy_seen and time.monotonic() - _last_ocr >= 1.0:
+                _last_ocr = time.monotonic()
+                _enemy_seen = _see_enemy_fast_or_ocr()   # 快模板漏 boss 名牌 → OCR 兜底（作者 B）
+            if _enemy_seen:
                 auto.press_key_up("w")
                 log.info("直走途中看到敌人名牌 ⇒ 立刻停下（不找门，先打怪）")
                 _decide("walk_f", phase="enemy_seen")
@@ -5130,7 +5153,7 @@ def _approach_door_until_f(max_seconds: float = 8.0):
                 return "f_pressed"
             # 每 0.9 秒看一次门框宽度（变大=在靠近）
             if int((_t.time() - _t0) * 10) % 9 == 0:
-                if _see_enemy_fast():
+                if _see_enemy_fast_or_ocr():
                     log.info("走向门：路上看到敌人名牌 ⇒ 停止前进，交回开怪")
                     _send_key_raw("w", up=True)
                     return "enemy_seen"
@@ -5350,7 +5373,7 @@ def _check_divergent_z() -> bool:
     # ★ 2026-11-29 12:1x 提速：先跑 125ms 的**模板**判名牌；模板说没有 ⇒ 直接 False，
     #   省掉 1.6s 的全屏 OCR（无怪时的常见情况）。名牌有没有 → Z 才有意义。
     try:
-        if not _see_enemy_fast():
+        if not _see_enemy_fast_or_ocr():
             return False
     except Exception as exc:                        # noqa: BLE001
         log.debug('_check_divergent_z 忽略异常', exc)
