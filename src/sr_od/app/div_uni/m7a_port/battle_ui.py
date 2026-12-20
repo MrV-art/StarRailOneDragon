@@ -8,10 +8,12 @@
     · 判据：**黄色（开）或 被划掉/不可调节（游戏强制）都算正常**，
       只有「白色且可调节」才是要处理的。
 
-本模块当前只实现**「黄色=开」的确认**（作者裁决 A）：
-    · 能确认"黄" ⇒ 放心走；
-    · 确认不了 ⇒ 返回 "unknown"，**绝不盲点按钮**（右上角旁边就是敌方名牌，点错代价高）。
-    · 「白色可调」与「划掉不可调」需要真机样本才能区分，等采样后补（见 docs/状态素材索引.md）。
+2026-12-20 起**两种开关都实现**（作者给了「二倍速+自动都关」的实机素材，并要求判据跨背景通用）：
+    · `auto_battle_state` → on（金黄 + 金星标）/ off（灰白、无星）/ unknown；
+    · `speed_state` → on（亮白 + 金星标）/ off（灰白、无斜杠）/ slashed（灰 + 斜杠 = 不可调）/ unknown；
+    · 判据 = 金星标（`STAR_ROIS`）+ 字形墨水高通二值 IoU（`GLYPH_ROIS` + `assets/.../battle_ui/*_ink.png`）
+      + 字形存在闸门；旧 `auto_on.png`（带背景）只作兜底。
+    · 认不出 ⇒ "unknown"，**绝不盲点按钮**（右上角旁边就是敌方名牌，点错代价高）。
 
 为什么不用「金色像素占比」：实测非战斗帧（金黄落叶背景）占比高达 0.70，
 而战斗帧里自动战斗图标占比才 0.085 ⇒ 颜色占比不可用。改用**图标模板匹配**：
@@ -79,25 +81,139 @@ def _roi_score(frame, roi, tpl) -> float:
     return float(np.nanmax(res))
 
 
-def auto_battle_state(frame=None) -> tuple[str, float]:
-    """自动战斗按钮状态：``("on", 分数)`` / ``("unknown", 分数)``。
+#: ★ 2026-12-20（作者：「右上角的二倍速和自动都关掉了，可以截图取素材了。注意不同战斗场景的
+#:   背景不一样，所以这次取的素材要想办法通用」）——
+#:   旧 `auto_on.png` 是**带背景的裁片**：13 张真·金黄 on 的战斗帧里只有 5 张 ≥0.75，另 8 张
+#:   0.52~0.73 判 unknown（背景蓝/绿/粉/暗一变就掉分）。所以新判据尽量**与背景无关**：
+#:     ① 「开启星标」：图标正下方一颗金色四角星（只有 on 有）→ 数金色像素；
+#:     ② 「字形墨水」：`gray - 高斯模糊(σ25)` 高通后二值化（背景被减掉）→ 与字形模板 IoU。
+#:   实测（tests/test_battle_ui_states.py）：星标 on 11~28（auto）/ 12~18（speed），off 与非战斗中 0；
+#:   字形 IoU：off 0.99~1.00、斜杠 0.80~0.89、on 0.59~0.84、非战斗 ≤0.34。
+STAR_ROIS = {
+    "speed": (0.858333, 0.055556, 0.015104, 0.008333),   # x, y, w, h（1920 归一化）
+    "auto": (0.910417, 0.055556, 0.014583, 0.008333),
+}
+GLYPH_ROIS = {
+    "speed": (0.852083, 0.027778, 0.028125, 0.027778),
+    "auto": (0.905208, 0.030556, 0.023958, 0.024074),
+}
+STAR_MIN_PX = 6        # 实测 on 最低 11（auto）/ 12（speed）；off / 非战斗 0
+ICON_MIN_IOU = 0.50    # 字形「在」闸门（真图标 0.59~1.00；非战斗 ≤0.34）—— 金黄落叶背景也有金色像素，
+                       #   光数星标会误判 on，必须先确认字形在
+SHAPE_MIN_IOU = 0.85   # off 字形 0.99~1.00；on 帧 0.59~0.84；非战斗 ≤0.34
+SLASH_MIN_IOU = 0.78   # 斜杠字形 0.80~0.89；其余 ≤0.54
 
-    只认「金黄开启态」。返回 unknown 时**调用方不许点按钮**（等样本补齐）。
+
+def _std_frame(frame):
+    """统一到 1920 尺度（ROI/模板都是 1920 标定；4K 帧先缩小）。"""
+    import cv2
+
+    if frame is not None and frame.shape[1] > 2200:
+        frame = cv2.resize(frame, (1920, 1080), interpolation=cv2.INTER_AREA)
+    return frame
+
+
+def _crop_norm(frame, roi):
+    h_img, w_img = frame.shape[:2]
+    x, y, w, h = roi
+    return frame[int(y * h_img):int((y + h) * h_img), int(x * w_img):int((x + w) * w_img)]
+
+
+def _gold_px(sub) -> int:
+    """金色像素数（HSV：H 12~40、S≥70、V≥130）。"""
+    import cv2
+
+    hsv = cv2.cvtColor(sub, cv2.COLOR_BGR2HSV)
+    m = ((hsv[:, :, 0] >= 12) & (hsv[:, :, 0] <= 40)
+         & (hsv[:, :, 1] >= 70) & (hsv[:, :, 2] >= 130))
+    return int(m.sum())
+
+
+def _ink_mask(sub):
+    """字形墨水：高通二值（背景被高斯模糊减掉 ⇒ 与场景无关）。"""
+    import cv2
+    import numpy as np
+
+    g = cv2.cvtColor(sub, cv2.COLOR_BGR2GRAY)
+    bg = cv2.GaussianBlur(g, (0, 0), 25)
+    return ((g.astype(np.int16) - bg.astype(np.int16)) > 20).astype(np.uint8)
+
+
+def _ink_template(name: str):
+    import cv2
+
+    p = os.path.join(_TPL_DIR, name)
+    if not os.path.isfile(p):
+        return None
+    img = cv2.imread(p, cv2.IMREAD_GRAYSCALE)
+    return None if img is None else (img > 127).astype("uint8")
+
+
+def _shape_iou(ink, tpl, rad: int = 3) -> float:
+    """二值字形 IoU（允许 ±rad px 抖动）。"""
+    import numpy as np
+
+    if tpl is None or ink is None or ink.shape != tpl.shape:
+        return 0.0
+    a = ink.astype(bool)
+    best = 0.0
+    for dy in range(-rad, rad + 1):
+        for dx in range(-rad, rad + 1):
+            b = np.roll(np.roll(tpl, dy, 0), dx, 1).astype(bool)
+            u = int((a | b).sum())
+            if u:
+                best = max(best, int((a & b).sum()) / float(u))
+    return best
+
+
+def auto_battle_state(frame=None) -> tuple[str, float]:
+    """自动战斗按钮状态：``on``（金星标 / 金黄模板）/ ``off``（灰白字形、无星）/ ``unknown``。
+
+    只读；``unknown`` 时调用方不许点按钮。
     """
     if frame is None:
         from sr_od.app.div_uni.m7a_compat import auto
 
         frame = auto.screenshot()
+    f = _std_frame(frame)
+    if f is None:
+        return "unknown", -1.0
+    star = _gold_px(_crop_norm(f, STAR_ROIS["auto"]))
+    ink = _ink_mask(_crop_norm(f, GLYPH_ROIS["auto"]))
+    iou = _shape_iou(ink, _ink_template("auto_off_ink.png"))
+    gate = max(iou, _shape_iou(ink, _ink_template("auto_on_ink.png")))
+    if gate >= ICON_MIN_IOU and star >= STAR_MIN_PX:
+        return "on", min(1.0, star / 20.0)
     tpl = _load("auto_on", AUTO_ON_TEMPLATE)
-    sc = _roi_score(frame, BATTLE_BTN_ROIS["auto"], tpl)
-    if sc < 0:
-        return "unknown", sc
-    return ("on" if sc >= TOGGLE_ON_MIN else "unknown"), sc
+    sc = _roi_score(f, BATTLE_BTN_ROIS["auto"], tpl)     # 旧模板（带背景）保留作兜底
+    if sc >= TOGGLE_ON_MIN:
+        return "on", sc
+    if iou >= SHAPE_MIN_IOU:
+        return "off", iou
+    return "unknown", max(sc, gate)
 
 
 def speed_state(frame=None) -> tuple[str, float]:
-    """二倍速按钮状态。**暂无「开启态」模板**（素材缺口），恒为 unknown。"""
-    return "unknown", -1.0
+    """二倍速按钮状态：``on``（亮白+金星标）/ ``off``（灰白、无斜杠）/ ``slashed``（灰+斜杠=不可调）/ ``unknown``。"""
+    if frame is None:
+        from sr_od.app.div_uni.m7a_compat import auto
+
+        frame = auto.screenshot()
+    f = _std_frame(frame)
+    if f is None:
+        return "unknown", -1.0
+    star = _gold_px(_crop_norm(f, STAR_ROIS["speed"]))
+    ink = _ink_mask(_crop_norm(f, GLYPH_ROIS["speed"]))
+    ioff = _shape_iou(ink, _ink_template("speed_off_ink.png"))
+    isl = _shape_iou(ink, _ink_template("speed_slash_ink.png"))
+    gate = max(ioff, isl, _shape_iou(ink, _ink_template("speed_on_ink.png")))
+    if gate >= ICON_MIN_IOU and star >= STAR_MIN_PX:
+        return "on", min(1.0, star / 20.0)
+    if isl >= SLASH_MIN_IOU and isl > ioff:
+        return "slashed", isl
+    if ioff >= SHAPE_MIN_IOU:
+        return "off", ioff
+    return "unknown", max(ioff, isl)
 
 
 def describe(frame=None) -> str:

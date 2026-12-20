@@ -1,123 +1,119 @@
 {
  "samples": [
   {
-   "file": "tests/data/auto_battle/frames/on_0025_002335.jpg.jpg",
+   "file": "tests/data/auto_battle/frames/0025_002335.jpg",
    "truth": "auto_battle_on",
-   "auto_state": "on",
-   "score": 0.85,
-   "src": "0025_002335.jpg"
+   "src": "0025_002335"
   },
   {
-   "file": "tests/data/auto_battle/frames/on_0320_165340.jpg.jpg",
+   "file": "tests/data/auto_battle/frames/0320_165340.jpg",
    "truth": "auto_battle_on",
-   "auto_state": "on",
-   "score": 0.9,
-   "src": "0320_165340.jpg"
+   "src": "0320_165340"
   },
   {
-   "file": "tests/data/auto_battle/frames/off_0459_205940.jpg.jpg",
-   "truth": "none",
-   "auto_state": "unknown",
-   "score": 0.73,
-   "src": "0459_205940.jpg"
-  },
-  {
-   "file": "tests/data/auto_battle/frames/off_0540_214844.jpg.jpg",
-   "truth": "none",
-   "auto_state": "unknown",
-   "score": 0.6,
-   "src": "0540_214844.jpg"
-  },
-  {
-   "file": "tests/data/auto_battle/frames/off_0864_023603.jpg.jpg",
-   "truth": "none",
-   "auto_state": "unknown",
-   "score": 0.56,
-   "src": "0864_023603.jpg"
-  },
-  {
-   "file": "tests/data/auto_battle/frames/on_0999_102359.jpg.jpg",
+   "file": "tests/data/auto_battle/frames/0459_205940.jpg",
    "truth": "auto_battle_on",
-   "auto_state": "on",
-   "score": 0.89,
-   "src": "0999_102359.jpg"
+   "src": "0459_205940"
   },
   {
-   "file": "tests/data/auto_battle/frames/off_1035_103332.jpg.jpg",
-   "truth": "none",
-   "auto_state": "unknown",
-   "score": 0.73,
-   "src": "1035_103332.jpg"
-  },
-  {
-   "file": "tests/data/auto_battle/frames/off_1039_103431.jpg.jpg",
-   "truth": "none",
-   "auto_state": "unknown",
-   "score": 0.55,
-   "src": "1039_103431.jpg"
-  },
-  {
-   "file": "tests/data/auto_battle/frames/off_1062_104343.jpg.jpg",
-   "truth": "none",
-   "auto_state": "unknown",
-   "score": 0.56,
-   "src": "1062_104343.jpg"
-  },
-  {
-   "file": "tests/data/auto_battle/frames/on_1082_104906.jpg.jpg",
+   "file": "tests/data/auto_battle/frames/0540_214844.jpg",
    "truth": "auto_battle_on",
-   "auto_state": "on",
-   "score": 0.76,
-   "src": "1082_104906.jpg"
+   "src": "0540_214844"
   },
   {
-   "file": "tests/data/auto_battle/frames/off_1086_105004.jpg.jpg",
-   "truth": "none",
-   "auto_state": "unknown",
-   "score": 0.53,
-   "src": "1086_105004.jpg"
-  },
-  {
-   "file": "tests/data/auto_battle/frames/off_1375_144643.jpg.jpg",
-   "truth": "none",
-   "auto_state": "unknown",
-   "score": 0.5,
-   "src": "1375_144643.jpg"
-  },
-  {
-   "file": "tests/data/auto_battle/frames/none_0001_001315.jpg.jpg",
-   "truth": "none",
-   "auto_state": "unknown",
-   "score": 0.26,
-   "src": "0001_001315.jpg"
-  },
-  {
-   "file": "tests/data/auto_battle/frames/none_0149_142111.jpg.jpg",
-   "truth": "none",
-   "auto_state": "unknown",
-   "score": -0.03,
-   "src": "0149_142111.jpg"
-  },
-  {
-   "file": "tests/data/auto_battle/frames/none_0282_164430.jpg.jpg",
-   "truth": "none",
-   "auto_state": "unknown",
-   "score": 0.2,
-   "src": "0282_164430.jpg"
-  },
-  {
-   "file": "tests/data/auto_battle/frames/none_0449_205716.jpg.jpg",
-   "truth": "none",
-   "auto_state": "unknown",
-   "score": 0.27,
-   "src": "0449_205716.jpg"
-  },
-  {
-   "file": "tests/data/auto_battle/frames/on_battle_ult_animation.png.jpg",
+   "file": "tests/data/auto_battle/frames/0864_023603.jpg",
    "truth": "auto_battle_on",
-   "auto_state": "on",
-   "score": 1.0,
+   "src": "0864_023603"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/0999_102359.jpg",
+   "truth": "auto_battle_on",
+   "src": "0999_102359"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/1035_103332.jpg",
+   "truth": "auto_battle_on",
+   "src": "1035_103332"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/1039_103431.jpg",
+   "truth": "auto_battle_on",
+   "src": "1039_103431"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/1062_104343.jpg",
+   "truth": "auto_battle_on",
+   "src": "1062_104343"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/1082_104906.jpg",
+   "truth": "auto_battle_on",
+   "src": "1082_104906"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/1086_105004.jpg",
+   "truth": "auto_battle_on",
+   "src": "1086_105004"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/1375_144643.jpg",
+   "truth": "auto_battle_on",
+   "src": "1375_144643"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/0001_001315.jpg",
+   "truth": "none",
+   "src": "0001_001315"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/0149_142111.jpg",
+   "truth": "none",
+   "src": "0149_142111"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/0282_164430.jpg",
+   "truth": "none",
+   "src": "0282_164430"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/0449_205716.jpg",
+   "truth": "none",
+   "src": "0449_205716"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/battle_ult_animation.png",
+   "truth": "auto_battle_on",
    "src": "battle_ult_animation.png"
+  },
+  {
+   "file": "tests/data/battle_ui/off_00.jpg",
+   "truth": "auto_battle_off",
+   "src": "作者 2026-12-20 实机（二倍速+自动都关）"
+  },
+  {
+   "file": "tests/data/battle_ui/off_01.jpg",
+   "truth": "auto_battle_off",
+   "src": "作者 2026-12-20 实机（二倍速+自动都关）"
+  },
+  {
+   "file": "tests/data/battle_ui/off_02.jpg",
+   "truth": "auto_battle_off",
+   "src": "作者 2026-12-20 实机（二倍速+自动都关）"
+  },
+  {
+   "file": "tests/data/battle_ui/off_03.jpg",
+   "truth": "auto_battle_off",
+   "src": "作者 2026-12-20 实机（二倍速+自动都关）"
+  },
+  {
+   "file": "tests/data/battle_ui/off_04.jpg",
+   "truth": "auto_battle_off",
+   "src": "作者 2026-12-20 实机（二倍速+自动都关）"
+  },
+  {
+   "file": "tests/data/battle_ui/off_05.jpg",
+   "truth": "auto_battle_off",
+   "src": "作者 2026-12-20 实机（二倍速+自动都关）"
   }
  ]
 }

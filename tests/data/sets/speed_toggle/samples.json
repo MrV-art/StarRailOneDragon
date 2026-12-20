@@ -1,0 +1,119 @@
+{
+ "samples": [
+  {
+   "file": "tests/data/auto_battle/frames/0025_002335.jpg",
+   "truth": "speed_on",
+   "src": "0025_002335"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/0320_165340.jpg",
+   "truth": "speed_on",
+   "src": "0320_165340"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/0459_205940.jpg",
+   "truth": "speed_slashed",
+   "src": "0459_205940"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/0540_214844.jpg",
+   "truth": "speed_slashed",
+   "src": "0540_214844"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/0864_023603.jpg",
+   "truth": "speed_slashed",
+   "src": "0864_023603"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/0999_102359.jpg",
+   "truth": "speed_on",
+   "src": "0999_102359"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/1035_103332.jpg",
+   "truth": "speed_slashed",
+   "src": "1035_103332"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/1039_103431.jpg",
+   "truth": "speed_slashed",
+   "src": "1039_103431"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/1062_104343.jpg",
+   "truth": "speed_slashed",
+   "src": "1062_104343"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/1082_104906.jpg",
+   "truth": "speed_slashed",
+   "src": "1082_104906"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/1086_105004.jpg",
+   "truth": "speed_on",
+   "src": "1086_105004"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/1375_144643.jpg",
+   "truth": "speed_slashed",
+   "src": "1375_144643"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/0001_001315.jpg",
+   "truth": "none",
+   "src": "0001_001315"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/0149_142111.jpg",
+   "truth": "none",
+   "src": "0149_142111"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/0282_164430.jpg",
+   "truth": "none",
+   "src": "0282_164430"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/0449_205716.jpg",
+   "truth": "none",
+   "src": "0449_205716"
+  },
+  {
+   "file": "tests/data/auto_battle/frames/battle_ult_animation.png",
+   "truth": "speed_slashed",
+   "src": "battle_ult_animation.png"
+  },
+  {
+   "file": "tests/data/battle_ui/off_00.jpg",
+   "truth": "speed_off",
+   "src": "作者 2026-12-20 实机（二倍速+自动都关）"
+  },
+  {
+   "file": "tests/data/battle_ui/off_01.jpg",
+   "truth": "speed_off",
+   "src": "作者 2026-12-20 实机（二倍速+自动都关）"
+  },
+  {
+   "file": "tests/data/battle_ui/off_02.jpg",
+   "truth": "speed_off",
+   "src": "作者 2026-12-20 实机（二倍速+自动都关）"
+  },
+  {
+   "file": "tests/data/battle_ui/off_03.jpg",
+   "truth": "speed_off",
+   "src": "作者 2026-12-20 实机（二倍速+自动都关）"
+  },
+  {
+   "file": "tests/data/battle_ui/off_04.jpg",
+   "truth": "speed_off",
+   "src": "作者 2026-12-20 实机（二倍速+自动都关）"
+  },
+  {
+   "file": "tests/data/battle_ui/off_05.jpg",
+   "truth": "speed_off",
+   "src": "作者 2026-12-20 实机（二倍速+自动都关）"
+  }
+ ]
+}

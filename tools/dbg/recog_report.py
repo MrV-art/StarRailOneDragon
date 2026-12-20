@@ -65,6 +65,8 @@ GROUPS = [
      "tests/data/sets/mask_name/samples.json"),
     ("badge_book", "tests/data/sets/badge_book/*.set.json",
      "tests/data/sets/badge_book/samples.json"),
+    ("speed_toggle", "tests/data/sets/speed_toggle/*.set.json",
+     "tests/data/sets/speed_toggle/samples.json"),
     ("auto_battle", "tests/data/sets/auto_battle/*.set.json",
      "tests/data/sets/auto_battle/samples.json"),
     ("ui_icon", "tests/data/sets/ui_icon/ui_icon_*.set.json",

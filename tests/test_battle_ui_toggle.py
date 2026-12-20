@@ -68,11 +68,11 @@ def test_no_false_positive(name):
     assert state == "unknown", f"{name} 误判为 {state}（分 {sc:.3f}）"
 
 
-def test_speed_state_is_unknown_without_template():
-    """二倍速暂无开启态模板 ⇒ 必须诚实返回 unknown，不许猜。"""
+def test_speed_state_is_implemented_since_1220():
+    """2026-12-20 已补二倍速判据（金星标 + 字形墨水）：终结技帧里二倍速是「灰+斜杠」= slashed。"""
     ui = _ui()
-    state, _ = ui.speed_state(_frame("battle_ult_animation.png"))
-    assert state == "unknown"
+    state, sc = ui.speed_state(_frame("battle_ult_animation.png"))
+    assert state == "slashed", (state, sc)
 
 
 def test_rois_are_in_top_right():

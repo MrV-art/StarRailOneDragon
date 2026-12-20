@@ -1,0 +1,7 @@
+{
+  "name": "speed_off",
+  "kind": "detector",
+  "detector": "speed_off",
+  "threshold": 0.5,
+  "note": "二倍速「关闭」（灰白、无斜杠、无星；battle_ui.speed_state == off）"
+}

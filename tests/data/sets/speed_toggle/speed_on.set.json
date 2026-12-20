@@ -1,0 +1,7 @@
+{
+  "name": "speed_on",
+  "kind": "detector",
+  "detector": "speed_on",
+  "threshold": 0.5,
+  "note": "二倍速「开启」（亮白+金星标；battle_ui.speed_state == on）"
+}

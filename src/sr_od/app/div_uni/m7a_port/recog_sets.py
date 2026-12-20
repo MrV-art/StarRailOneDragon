@@ -144,6 +144,17 @@ def _recognize_detector(frame_bgr, spec: dict) -> dict:
         else:
             _g = _CH.green_ratio(frame_bgr, _rect)
             boxes = [True] if _g >= _CH.GREEN_MIN_RATIO else []
+    elif det in ("auto_battle_off", "speed_on", "speed_off", "speed_slashed"):
+        # 2026-12-20（作者实机素材）：自动战斗 off / 二倍速 on·off·slashed —— 委托 battle_ui 的状态函数
+        from sr_od.app.div_uni.m7a_port import battle_ui as _BU
+
+        if det == "auto_battle_off":
+            _st, _sc = _BU.auto_battle_state(frame_bgr)
+            _want = "off"
+        else:
+            _st, _sc = _BU.speed_state(frame_bgr)
+            _want = det[len("speed_"):]
+        boxes = [True] if _st == _want else []
     elif det == "auto_battle_on":
         # 2026-12-20（识别集第十九组）：自动战斗「金黄开启态」—— 委托 `battle_ui.auto_battle_state`
         #   （== "on" 才算；off=白色图标 → unknown）。

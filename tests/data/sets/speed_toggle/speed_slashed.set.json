@@ -1,0 +1,7 @@
+{
+  "name": "speed_slashed",
+  "kind": "detector",
+  "detector": "speed_slashed",
+  "threshold": 0.5,
+  "note": "二倍速「不可调」（灰+斜杠；battle_ui.speed_state == slashed）"
+}

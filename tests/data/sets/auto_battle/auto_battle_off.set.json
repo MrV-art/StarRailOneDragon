@@ -1,0 +1,7 @@
+{
+  "name": "auto_battle_off",
+  "kind": "detector",
+  "detector": "auto_battle_off",
+  "threshold": 0.5,
+  "note": "自动战斗「关闭态」（灰白 bowtie、无金星标；生产 battle_ui.auto_battle_state == off）"
+}
