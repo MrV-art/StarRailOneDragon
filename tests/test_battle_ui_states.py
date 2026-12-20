@@ -23,6 +23,8 @@ OFF = _ROOT / "tests" / "data" / "battle_ui"
 SPEED_ON = {"0025_002335", "0320_165340", "0999_102359", "1086_105004"}
 DARK4 = ("0001_001315", "0149_142111", "0282_164430", "0449_205716")
 
+NEWBG_OFF = (("off_newbg_00.jpg", "newbg_00"), ("off_newbg_01.jpg", "newbg_01"), ("off_newbg_02.jpg", "newbg_02"))
+
 
 def _ui():
     from sr_od.app.div_uni.m7a_port import battle_ui
@@ -87,3 +89,14 @@ def test_no_false_positive_on_golden_leaves(name):
     img = _read(_ROOT / "tests" / "data" / name)
     assert ui.auto_battle_state(img)[0] == "unknown", name
     assert ui.speed_state(img)[0] == "unknown", name
+
+
+def test_new_background_snow_auto_and_speed_off():
+    """★ 2026-12-20 作者第二背景（雪地/亮灰，双关 3 帧）：自动 off + 二倍速 off。
+    亮背景上白图标有光晕 —— IoU 会掉到 0.64~0.83 ⇒ 判据改用高通墨水强度 + NCC。"""
+    ui = _ui()
+    for fn, _tag in NEWBG_OFF:
+        img = _read(OFF / fn)
+        assert ui.auto_battle_state(img)[0] == "off", fn
+        st, sc = ui.speed_state(img)
+        assert st == "off", (fn, st, sc)

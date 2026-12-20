@@ -98,10 +98,12 @@ GLYPH_ROIS = {
     "auto": (0.905208, 0.030556, 0.023958, 0.024074),
 }
 STAR_MIN_PX = 6        # 实测 on 最低 11（auto）/ 12（speed）；off / 非战斗 0
-ICON_MIN_IOU = 0.50    # 字形「在」闸门（真图标 0.59~1.00；非战斗 ≤0.34）—— 金黄落叶背景也有金色像素，
-                       #   光数星标会误判 on，必须先确认字形在
-SHAPE_MIN_IOU = 0.85   # off 字形 0.99~1.00；on 帧 0.59~0.84；非战斗 ≤0.34
-SLASH_MIN_IOU = 0.78   # 斜杠字形 0.80~0.89；其余 ≤0.54
+# ★ 2026-12-20 作者新背景（雪地/亮灰）：**IoU 在亮背景上会掉**（白色光晕把笔画加粗：off 0.99→0.79~0.83、
+#   auto 0.99→0.64~0.81）；改用**高通墨水强度 vs 二值字形的归一化相关 NCC**（对笔画粗细/背景亮度不敏感）：
+#   新背景 auto off 0.83~0.92、speed off 0.92（与暗背景 0.92 一样）；on 0.73~0.89；非战斗 ≤0.50。
+ICON_MIN_NCC = 0.60    # 字形「在」闸门（真图标 ≥0.68；非战斗 ≤0.50；金黄落叶 0.03）
+SHAPE_MIN_NCC = 0.80   # off 字形 off 0.83~0.92；on 帧 0.76~0.89；未知/非战斗 ≤0.42
+SLASH_MIN_NCC = 0.80   # 斜杠 0.90（4K）/ 0.8457（1920 的 battle_ult fixture）；on 0.71~0.72；off 0.74~0.75
 
 
 def _std_frame(frame):
@@ -129,14 +131,18 @@ def _gold_px(sub) -> int:
     return int(m.sum())
 
 
-def _ink_mask(sub):
-    """字形墨水：高通二值（背景被高斯模糊减掉 ⇒ 与场景无关）。"""
+def _ink_float(sub):
+    """字形墨水**强度**（float32，0~255）：高通 = 灰度 − 高斯模糊(σ25) 的正部（背景被减掉 ⇒ 与场景无关）。
+
+    为什么不二值化后 IoU：亮背景（雪地）上图标有白色光晕，笔画被加粗 ⇒ IoU 从 0.99 掉到 0.64~0.83；
+    强度图 + NCC 不看"多粗"，只看"形状对不对"。
+    """
     import cv2
     import numpy as np
 
     g = cv2.cvtColor(sub, cv2.COLOR_BGR2GRAY)
     bg = cv2.GaussianBlur(g, (0, 0), 25)
-    return ((g.astype(np.int16) - bg.astype(np.int16)) > 20).astype(np.uint8)
+    return np.clip(g.astype(np.float32) - bg.astype(np.float32), 0.0, None)
 
 
 def _ink_template(name: str):
@@ -149,21 +155,14 @@ def _ink_template(name: str):
     return None if img is None else (img > 127).astype("uint8")
 
 
-def _shape_iou(ink, tpl, rad: int = 3) -> float:
-    """二值字形 IoU（允许 ±rad px 抖动）。"""
-    import numpy as np
+def _shape_ncc(ink, tpl) -> float:
+    """高通墨水强度图 vs 二值字形模板的**归一化相关**（TM_CCOEFF_NORMED，对笔画粗细/背景亮度不敏感）。"""
+    import cv2
 
     if tpl is None or ink is None or ink.shape != tpl.shape:
         return 0.0
-    a = ink.astype(bool)
-    best = 0.0
-    for dy in range(-rad, rad + 1):
-        for dx in range(-rad, rad + 1):
-            b = np.roll(np.roll(tpl, dy, 0), dx, 1).astype(bool)
-            u = int((a | b).sum())
-            if u:
-                best = max(best, int((a & b).sum()) / float(u))
-    return best
+    r = cv2.matchTemplate(ink.astype("float32"), tpl.astype("float32"), cv2.TM_CCOEFF_NORMED)
+    return float(r.max())
 
 
 def auto_battle_state(frame=None) -> tuple[str, float]:
@@ -179,17 +178,17 @@ def auto_battle_state(frame=None) -> tuple[str, float]:
     if f is None:
         return "unknown", -1.0
     star = _gold_px(_crop_norm(f, STAR_ROIS["auto"]))
-    ink = _ink_mask(_crop_norm(f, GLYPH_ROIS["auto"]))
-    iou = _shape_iou(ink, _ink_template("auto_off_ink.png"))
-    gate = max(iou, _shape_iou(ink, _ink_template("auto_on_ink.png")))
-    if gate >= ICON_MIN_IOU and star >= STAR_MIN_PX:
+    ink = _ink_float(_crop_norm(f, GLYPH_ROIS["auto"]))
+    n_off = _shape_ncc(ink, _ink_template("auto_off_ink.png"))
+    gate = max(n_off, _shape_ncc(ink, _ink_template("auto_on_ink.png")))
+    if gate >= ICON_MIN_NCC and star >= STAR_MIN_PX:
         return "on", min(1.0, star / 20.0)
     tpl = _load("auto_on", AUTO_ON_TEMPLATE)
     sc = _roi_score(f, BATTLE_BTN_ROIS["auto"], tpl)     # 旧模板（带背景）保留作兜底
     if sc >= TOGGLE_ON_MIN:
         return "on", sc
-    if iou >= SHAPE_MIN_IOU:
-        return "off", iou
+    if n_off >= SHAPE_MIN_NCC:
+        return "off", n_off
     return "unknown", max(sc, gate)
 
 
@@ -203,17 +202,17 @@ def speed_state(frame=None) -> tuple[str, float]:
     if f is None:
         return "unknown", -1.0
     star = _gold_px(_crop_norm(f, STAR_ROIS["speed"]))
-    ink = _ink_mask(_crop_norm(f, GLYPH_ROIS["speed"]))
-    ioff = _shape_iou(ink, _ink_template("speed_off_ink.png"))
-    isl = _shape_iou(ink, _ink_template("speed_slash_ink.png"))
-    gate = max(ioff, isl, _shape_iou(ink, _ink_template("speed_on_ink.png")))
-    if gate >= ICON_MIN_IOU and star >= STAR_MIN_PX:
+    ink = _ink_float(_crop_norm(f, GLYPH_ROIS["speed"]))
+    n_off = _shape_ncc(ink, _ink_template("speed_off_ink.png"))
+    n_sl = _shape_ncc(ink, _ink_template("speed_slash_ink.png"))
+    gate = max(n_off, n_sl, _shape_ncc(ink, _ink_template("speed_on_ink.png")))
+    if gate >= ICON_MIN_NCC and star >= STAR_MIN_PX:
         return "on", min(1.0, star / 20.0)
-    if isl >= SLASH_MIN_IOU and isl > ioff:
-        return "slashed", isl
-    if ioff >= SHAPE_MIN_IOU:
-        return "off", ioff
-    return "unknown", max(ioff, isl)
+    if n_sl >= SLASH_MIN_NCC and n_sl > n_off:
+        return "slashed", n_sl
+    if n_off >= SHAPE_MIN_NCC:
+        return "off", n_off
+    return "unknown", max(n_off, n_sl)
 
 
 def describe(frame=None) -> str:

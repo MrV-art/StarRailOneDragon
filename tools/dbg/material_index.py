@@ -131,7 +131,7 @@ MATERIALS = [
      "tests/data/du_weekly_* / du_home_weekly_capped / weekly_claim 3 帧（复制）", "PNG", "长期",
      "`tests/test_recog_sets_weekly_text.py`"),
     ("战斗开关素材（2026-12-20 作者实机，二倍速+自动都关）", os.path.join(REPO, "tests", "data", "battle_ui"),
-     "6 帧 4K 整帧：自动 off（灰白 bowtie 无星）+ 二倍速 off（灰白无斜杠）",
+     "9 帧 4K 整帧：自动 off（灰白 bowtie 无星）+ 二倍速 off（灰白无斜杠）；暗背景 6 + 雪地亮背景 3（off_newbg_*）",
      "作者 2026-12-20 实机截图（frame_source.grab4k）", "JPG 4K（q92）", "长期",
      "`tests/test_battle_ui_states.py`"),
 

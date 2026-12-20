@@ -114,6 +114,21 @@
    "file": "tests/data/battle_ui/off_05.jpg",
    "truth": "speed_off",
    "src": "作者 2026-12-20 实机（二倍速+自动都关）"
+  },
+  {
+   "file": "tests/data/battle_ui/off_newbg_00.jpg",
+   "truth": "speed_off",
+   "src": "作者 2026-12-20 新背景（雪地/亮灰）双关实机"
+  },
+  {
+   "file": "tests/data/battle_ui/off_newbg_01.jpg",
+   "truth": "speed_off",
+   "src": "作者 2026-12-20 新背景（雪地/亮灰）双关实机"
+  },
+  {
+   "file": "tests/data/battle_ui/off_newbg_02.jpg",
+   "truth": "speed_off",
+   "src": "作者 2026-12-20 新背景（雪地/亮灰）双关实机"
   }
  ]
 }
