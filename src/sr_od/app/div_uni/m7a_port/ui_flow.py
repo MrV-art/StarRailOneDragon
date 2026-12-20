@@ -529,6 +529,33 @@ PICK_NEXT_ALLOW: dict[str, tuple[str, ...]] = {
 }
 
 
+#: ★ 2026-12-20（作者裁定「做」）：**主循环各界面分支**动作发出后的「预期下一个节点」允许集
+#:   （`_flow_step_once_raw` 的每个 `if kind == ...` 分支；跨步判：下一步读到的界面）。
+#:   依据 docs/状态机.md 的「期望去向」；多步链（入口链/恢复链）用落点集合；unknown 一律算过渡。
+MAIN_NEXT_ALLOW: dict[str, tuple[str, ...]] = {
+    "enemy_info": ("in_run", "pause", "reward_popup", "choice_page", "station_select"),
+    "adventure_exit": ("world_entrance", "du_home", "main", "login"),
+    "settle_report": ("world_entrance", "du_home", "main", "du_mode_select"),
+    "pause": ("world_entrance", "du_home", "du_mode_select", "main"),
+    "reward_panel": ("du_home", "du_mode_select", "in_run"),
+    "du_confirm": ("in_run", "du_home", "du_mode_select", "unknown"),
+    "du_home": ("du_confirm", "du_mode_select", "in_run"),
+    "du_mode_select": ("du_confirm",),
+    "reward_popup": ("in_run", "du_home", "station_select", "choice_page", "event_panel"),
+    "event_panel": ("in_run", "station_select", "choice_page", "reward_popup", "reward_panel"),
+    "station_select": ("in_run", "choice_page", "event_panel", "reward_popup"),
+    "choice_page": ("in_run", "station_select", "event_panel", "reward_popup"),
+    "mask": ("choice_page", "in_run"),
+    "login": ("main", "world_entrance", "phone_menu", "du_home"),
+    "kicked": ("login", "main"),
+    "world_entrance": ("du_home", "du_mode_select", "in_run", "phone_menu", "guide"),
+    "main": ("phone_menu", "guide", "du_home", "world_entrance", "du_mode_select"),
+    "guide": ("du_mode_select", "du_home", "main", "world_entrance", "phone_menu"),
+    "phone_menu": ("world_entrance", "guide", "main", "du_home"),
+    "supply_popup": ("main", "world_entrance", "du_home"),
+    "item_desc": ("supply_popup", "main", "du_home"),
+}
+
 def _next_state_fail(kind: str, st: str) -> bool:
     """动作后验：st 不在允许集（且不是原状态）⇒ 记 warning，返回 True（调用方应 return False）。"""
     exp = PICK_NEXT_ALLOW.get(kind, ())

@@ -10454,6 +10454,37 @@ _SEARCH_COUNT: dict[str, int] = {}
 #:   作者看到的是「为什么在找门」，我讲的是「门没检出」，两边不在同一件事上。
 #: 闸门：`tools/dev/githooks/pre-commit` 的 `single-step` 会扫 tools/dbg 下的直接调用。
 
+#: ★ 2026-12-20（作者：「把「预期下一个节点」oracle 覆盖扩到主循环所有分支」）——
+#:   每个界面分支动作发出后 `_note_action(界面)` 记下预期下一步（`ui_flow.MAIN_NEXT_ALLOW`）；
+#:   下一步开头读到界面时对一次：`unknown` 算过渡（不清，等下一次），去了别的界面 ⇒ warning
+#:   （**只记不改流程**，先跑一轮实机看会不会误报）。
+_LAST_ACTION_EXPECT: list = []
+
+
+def _note_action(kind: str) -> None:
+    """主循环某分支动作已发出 ⇒ 记「预期下一个节点」允许集（查 ui_flow.MAIN_NEXT_ALLOW）。"""
+    try:
+        from sr_od.app.div_uni.m7a_port import ui_flow as _UF_o
+
+        _allow = _UF_o.MAIN_NEXT_ALLOW.get(kind)
+    except Exception:                              # noqa: BLE001
+        return
+    if _allow:
+        _LAST_ACTION_EXPECT[:] = [(kind, tuple(_allow))]
+
+
+def _oracle_step_check(kind: str) -> None:
+    """跨步 oracle：上一步分支动作后的预期节点 vs 本次读到的界面（unknown 过渡不算）。"""
+    if not _LAST_ACTION_EXPECT:
+        return
+    if kind == "unknown":
+        return
+    _src, _allow = _LAST_ACTION_EXPECT[0]
+    _LAST_ACTION_EXPECT.clear()
+    if kind not in _allow:
+        log.warning("[动作后验] 主循环 %s：动作后没到预期节点：预期=%s 实际=%s", _src, _allow, kind)
+
+
 def _flow_step_once_raw(dry: bool = False) -> str:
     """**自动化单步**：判界面 → 自己选一个动作 → 只做这一个 → 返回结论。
 
@@ -10474,6 +10505,7 @@ def _flow_step_once_raw(dry: bool = False) -> str:
     if frame is None:
         return "抓帧失败：没拿到画面"
     kind = _screen_kind(frame)
+    _oracle_step_check(kind)
     _decide("step", phase="flow_observe", ui=kind)
 
     titles = []
@@ -10525,29 +10557,38 @@ def _flow_step_once_raw(dry: bool = False) -> str:
     #   补的是**状态表的出边**（动作复用 `_click_reset_button`，crop 用实测坐标）。
     if kind == "du_mode_select":
         if _click_reset_button("继续进度", RESET_CROP_RESUME):
+            _note_action("du_mode_select")
             return "模式选择（du_mode_select）⇒ 点「继续进度」（状态表：→ du_confirm）"
         return "模式选择（du_mode_select）⇒ 没点到「继续进度」（状态表：等待）"
     if kind == "du_home":
         if _click_reset_button("继续进度", RESET_CROP_START):
+            _note_action("du_home")
             return "大厅（du_home）⇒ 点「继续进度」（状态表：→ du_confirm）"
         if _click_reset_button("开始游戏", RESET_CROP_START):
+            _note_action("du_home")
             return "大厅（du_home）⇒ 点「开始游戏」（状态表：→ du_mode_select）"
         return "大厅（du_home）⇒ 没点到「继续进度 / 开始游戏」（状态表：等待）"
     # ★ 2026-12-14：「敌方信息」面板 ⇒ 直接关掉（复用 `_close_enemy_info`）。
     #   它是按 Z / 点怪弹出的详情页，不是战斗；阶段行被它遮住时不许当"进战"。
     if kind == "enemy_info":
         ok = _close_enemy_info()
+        if ok:
+            _note_action("enemy_info")
         return "界面=enemy_info（敌方信息面板）⇒ 关闭（结果=%r）" % (ok,)
 
     # ★ 2026-12-14：敌方信息面板 ⇒ ESC 关掉（唯一实现 `_close_enemy_info`）。
     if kind == "enemy_info":
         ok = _close_enemy_info()
+        if ok:
+            _note_action("enemy_info")
         return "界面=敌方信息面板 ⇒ 关掉（结果=%r）" % (bool(ok),)
 
     if kind == "settle_report":
         from sr_od.app.div_uni.m7a_port import ui_flow as _UF_R
 
         ok = _UF_R._act(("text", "return_main"))      # noqa: SLF001
+        if ok:
+            _note_action("settle_report")
         return "界面=settle_report ⇒ 点「返回主界面」（结果=%r）" % (ok,)
 
     if kind == "adventure_exit":
@@ -10556,25 +10597,34 @@ def _flow_step_once_raw(dry: bool = False) -> str:
         #   灰度 `SETTLE_ON_ADVENTURE`：0=停手 / 1=只记日志 / 2=真结算。
         from sr_od.app.div_uni.m7a_port import ui_flow as _UF_R
         ok = _UF_R._act(("settle_exit",))          # noqa: SLF001
+        if ok:
+            _note_action("adventure_exit")
         return "界面=adventure_exit ⇒ 退出并结算（结果=%r）" % (ok,)
 
     if kind == "pause":
         if not _wait_pause_panel_ready(3.0):
             return "界面=pause ⇒ 暂停面板还在淡入（未就绪）⇒ 本轮不点「暂离」"
         ok = _click_reset_button("暂离", (0.60, 0.78, 0.24, 0.10))
+        if ok:
+            _note_action("pause")
         return f"界面=pause ⇒ {'点了「暂离」' if ok else '没点到「暂离」（等你确认）'}"
     if kind == "du_confirm":
         ok = _click_reset_button("确认", (0.0, 0.0, 1.0, 1.0),
                                  exact=False, max_len=4, exclude=("取消",))
+        if ok:
+            _note_action("du_confirm")
         return f"界面=du_confirm ⇒ {'点了「确认」' if ok else '没点到「确认」'}"
     if kind == "reward_panel":
         _send_click_norm(0.944, 0.312)
+        _note_action("reward_panel")
         return "界面=reward_panel ⇒ 点了右上角 X"
     if kind == "unknown":
         return "界面=unknown ⇒ **不动作**（fail-closed）"
     if kind == "station_select":
         # ★ 2026-12-01（作者定稿）：选下一站 —— 按唯一优先级表挑卡 + 点确定
         _ok2, _why2 = _handle_station_select()
+        if _ok2:
+            _note_action("station_select")
         return f"界面=station_select ⇒ {_why2}（成功={_ok2}，现在界面={_screen_kind()}）"
     if kind == "mask":
         # ★ 2026-12-15（作者）：欢愉假面 · 选择一张面具（开局面具页）
@@ -10585,22 +10635,29 @@ def _flow_step_once_raw(dry: bool = False) -> str:
             _ok_mk = bool(_UF_mk._act(("pick_mask",)))
         except Exception as _e_mk2:            # noqa: BLE001
             log.warning("选面具异常：%s: %s", type(_e_mk2).__name__, _e_mk2)
+        if _ok_mk:
+            _note_action("mask")
         return (f"界面=mask（欢愉假面·选择一张面具）⇒ 选面具 结果={_ok_mk}，"
                 f"现在界面={_screen_kind()}")
     if kind == "choice_page":
         # ★ 2026-12-01（作者裁定 A）：**复用**既有 `_handle_choice_page()`
         #   （选择页标题→按黄标优先级选卡→点确认→验证消失），不新写选卡逻辑。
         _ok = _handle_choice_page()
+        if _ok:
+            _note_action("choice_page")
         return (f"界面=choice_page ⇒ _handle_choice_page 结果={_ok}，"
                 f"现在界面={_screen_kind()}")
     if kind == "reward_popup":
         # ★ 2026-12-01（作者裁定 A）：奖励弹窗**只做一件事** —— 点空白处关闭。
         #   原来它跟 event_panel 混在一个分支调 _handle_event_ui ⇒ 结果 False 且界面还是 unknown。
         _send_click_norm(0.50, 0.90)
+        _note_action("reward_popup")
         return f"界面=reward_popup ⇒ 点空白处关闭（现在界面={_screen_kind()}）"
     if kind == "event_panel":
         # ★ 2026-12-01（作者裁定 C）：事件面板 ⇒ 复用既有 _handle_event_ui 收尾（翻页/选择/领奖）。
         _ok = _handle_event_ui(max_pages=12)
+        if _ok:
+            _note_action("event_panel")
         return (f"界面=event_panel ⇒ 调 _handle_event_ui 收尾：结果={_ok}，"
                 f"现在界面={_screen_kind()}")
     # ★ 2026-12-17（run20 实机 16:18）：主循环落在**局外**（重置中途退出后停在 world_entrance）
@@ -10615,6 +10672,8 @@ def _flow_step_once_raw(dry: bool = False) -> str:
             _ok_rec, _det_rec = ensure_in_run(max_rounds=3, timeout=120.0)
         except Exception as exc:            # noqa: BLE001
             _ok_rec, _det_rec = False, f"异常 {type(exc).__name__}: {exc}"
+        if _ok_rec:
+            _note_action(kind)
         return (f"界面={kind}（局外）⇒ 恢复链 ensure_in_run 结果={_ok_rec} detail={_det_rec}，"
                 f"现在界面={_screen_kind()}")
     if kind in ("world_entrance", "main", "guide", "phone_menu", "supply_popup", "item_desc"):
@@ -10625,6 +10684,8 @@ def _flow_step_once_raw(dry: bool = False) -> str:
             _ok_ent = bool(_entry_mod.navigate_to_mode_select(timeout=180.0, enter_run=True))
         except Exception as exc:            # noqa: BLE001
             log.warning("回局内入口链异常：%s: %s", type(exc).__name__, exc)
+        if _ok_ent:
+            _note_action(kind)
         return (f"界面={kind}（局外）⇒ entry 入口链回局内 结果={_ok_ent}，"
                 f"现在界面={_screen_kind()}")
     if kind != "in_run":
