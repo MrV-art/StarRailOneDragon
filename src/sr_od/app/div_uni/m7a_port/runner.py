@@ -140,6 +140,7 @@ def _confirm_du_if_needed(timeout: float = 10.0) -> bool:
     """
     deadline = time.monotonic() + max(1.0, timeout)
     while time.monotonic() < deadline:
+        _obs_invalidate()          # ★ 2026-12-21：轮询看新帧（同重置循环根因）
         kind = _screen_kind()
         if kind == "in_run":
             return True
@@ -263,6 +264,7 @@ def ensure_ready(controller, *, enter_run: bool = True, retries: int = 2) -> boo
     _leave_pause_if_any("入口前")          # ★ 暂停面板 ⇒ 先回局内，别干等
     _waited = 0.0
     while _screen_kind() == "unknown" and _waited < 15.0:
+        _obs_invalidate()          # ★ 2026-12-21：轮询看新帧
         time.sleep(1.0)
         _waited += 1.0
     if _screen_kind() == "unknown":
@@ -289,6 +291,7 @@ def ensure_ready(controller, *, enter_run: bool = True, retries: int = 2) -> boo
         _th.start()
         _deadline = time.monotonic() + 330.0
         while _th.is_alive() and time.monotonic() < _deadline:
+            _obs_invalidate()       # ★ 2026-12-21：轮询看新帧（入口链在另一线程点，快照会过期）
             _k = _screen_kind()
             if _k == "in_run" and enter_run:
                 break
@@ -9682,6 +9685,12 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
         return _t.monotonic() - last_action >= RESET_ACTION_GAP
 
     while _t.monotonic() - t0 < timeout:
+        # ★ 2026-12-21（run44/45 根因）：轮询必须先作废 P1 快照 —— `_screen_kind()` 读 `_OBS` 帧；
+        #   ESC 只在动作钩子里作废一次，之后每轮 poll 都读同一张「ESC 后 0.1s 的淡入帧」(in_run)
+        #   ⇒ 2s 判「没反应」⇒ 重发 ESC（toggle）把刚开的面板关掉 ⇒「pause 等 3s 未就绪」/
+        #   「ESC 按了 3 次都没反应」。实测（13:54 探针）：同一步内 7 次 `_screen_kind()` 全 in_run
+        #   （1.91s），`_obs_invalidate()` 一次后立刻 pause。
+        _obs_invalidate()
         kind = _screen_kind()
         if kind != last_kind:
             if last_kind == "phone_menu" and kind != "phone_menu":
@@ -9729,7 +9738,8 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
             # ★ 2026-12-17（实机 14:09 重置卡死）：那次 ESC 被吞 —— 日志只有 esc=1，之后 95s 一直在 in_run
             #   空转（`_inrun_esc_pending` 要等 kind 变才解锁，kind 不变就再也按不了）。
             #   现在：按后 **2s 内 kind 没变 ⇒ 解锁重发**（最多 3 次）；3 次都没反应 ⇒ 提前失败，不再空转到超时。
-            if _inrun_esc_pending and (_t.monotonic() - _inrun_esc_at) >= 2.0:
+            # ★ 2026-12-21（作者裁 C）：阈值 2.0 → 3.0 —— 实测 ESC→暂停面板可读 1.2~1.9s，2.0 太贴边（配合上面每轮 `_obs_invalidate()` 才有意义）。
+            if _inrun_esc_pending and (_t.monotonic() - _inrun_esc_at) >= 3.0:
                 log.warning("重置：按 ESC 后 %.1fs 界面仍=%s（第 %d 次没反应）⇒ 解锁重发",
                             _t.monotonic() - _inrun_esc_at, kind, _inrun_esc_done)
                 _inrun_esc_pending = False
