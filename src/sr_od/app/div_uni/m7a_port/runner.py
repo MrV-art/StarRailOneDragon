@@ -4224,6 +4224,24 @@ def _door_state_stable(frame, *, kind: str = "", stage: str = "",
     return state, box, rule
 
 
+def _door_prompt_open(bgr) -> bool:
+    """提示带里是否读到「随意门」—— 门的**第三条判据**（近/斜角：眼睛模板与粉体模板都失手）。
+
+    ★ 2026-12-21（作者裁 A，run51）：近/斜角门 `_find_door_by_eyes` None、`_pink_door_box` 模板分
+      0.393/0.486 < 0.50；而 `_ocr_crop_rows(bgr, PROMPT_BAND_CROP)` 与 flow 的 F 提示读取同源。
+      复用既有实现（`_ocr_crop_rows` + `_is_random_door_label`），不另造。
+    """
+    try:
+        rows = _ocr_crop_rows(bgr, PROMPT_BAND_CROP)
+    except Exception:                      # noqa: BLE001
+        return False
+    for row in rows or []:
+        t = row[0] if row else ""
+        if t and _is_random_door_label(str(t)):
+            return True
+    return False
+
+
 def _door_lock_state(bgr=None, box=None):
     """判断随意门是**睁眼（可交互）**还是**闭眼（未解锁）**，返回 ``(state, box)``。
 
@@ -4265,6 +4283,11 @@ def _door_lock_state(bgr=None, box=None):
         except Exception:                    # noqa: BLE001
             box = None
     if box is None:
+        # ★ 2026-12-21（作者裁 A）：近/斜角门 —— 眼睛模板与粉体框都失手（run51 0770/0888：
+        #   模板分 0.393/0.486 <0.50），但提示带读得到「随意门」⇒ 仍判 open（box=None，
+        #   交给 flow「open 无框」分支：能读到提示就按 F，读不到就原地不动）。
+        if _door_prompt_open(bgr):
+            return "open", None
         return None, None
 
     if _door_has_eyes(box, bgr=bgr):
@@ -7040,8 +7063,17 @@ def _handle_station_select() -> tuple[bool, str]:
     if not ok_click:
         _why_conf = "（OCR 异常）" if _conf_exc else "（等了 2s 没读到 确定/定）"
         return False, f"选了 {best}，但没找到「确定」按钮{_why_conf}"
-    time.sleep(1.2)
-    _k_after = _screen_kind()
+    # ★ 2026-12-21（run51 21:45:22 / 21:47:32 两次「成功=False，界面仍在」但下一步已进区）：
+    #   原来 sleep 1.2 → **单次** `_screen_kind()`；切区实际要 2~5 s ⇒ 读早了 ⇒ 假失败。
+    #   改成轮询（上限 4.0s，每 0.3s 先作废快照再读）—— 判据不变（gone = 不是 station_select）。
+    time.sleep(1.0)
+    _t_gone = time.monotonic()
+    while True:
+        _obs_invalidate()
+        _k_after = _screen_kind()
+        if _k_after != "station_select" or time.monotonic() - _t_gone >= 4.0:
+            break
+        time.sleep(0.3)
     gone = _k_after != "station_select"
     # ★ 2026-12-16（作者）：「动作后验 = 状态机上的**预期下一个节点**」（见方案-动作后验-预期下一节点.md）：
     #   选完站后应到 in_run（进下一区域）/ popup_close / reward_popup；unknown 算过渡（不判失败、照旧放行）。
@@ -11111,6 +11143,29 @@ def _flow_step_once_raw(dry: bool = False) -> str:
         return (f"**睁眼门** cx={_cx_d} 宽={_w_d} err={_err_d:+d}px "
                 f"⇒ 自适应转向 dx={_dx_d:+.4f}（走向门）"
                 + (f"｜{_lab_note}" if _lab_note else ""))
+
+    if _door_state == "open" and not _door_box:
+        # ★ 2026-12-21（作者裁 A）：门判 open 但**没有框**（近/斜角：眼睛模板与粉体框都失手，
+        #   靠 `_door_lock_state` 第三判据「提示带读到随意门」判的）。先按 F（用提示带/`_prompt_label`
+        #   读到的标签）；读不到就**不动**（别落进「没门+无事件 ⇒ 小步搜索」把镜头/人带走）。
+        _lab_o = ""
+        try:
+            _lab_o = _prompt_label() or _prompt_label_ours() or ""
+        except Exception as exc:                 # noqa: BLE001
+            log.debug("门 open 无框：读 F 标签失败：%s", exc)
+        if not _lab_o:
+            try:
+                for _row in (_ocr_crop_rows(frame, PROMPT_BAND_CROP) or []):
+                    _t = _row[0] if _row else ""
+                    if _t and _is_random_door_label(str(_t)):
+                        _lab_o = str(_t)
+                        break
+            except Exception as exc:             # noqa: BLE001
+                log.debug("门 open 无框：读提示带失败：%s", exc)
+        if _lab_o and _should_press_f(_lab_o):
+            if _press_f_series(None, label_hint=_lab_o):
+                return f"门 open 无框（提示带「随意门」）⇒ F 提示={_lab_o!r} ⇒ 按 F 成功"
+        return "门 open 无框（提示带「随意门」）⇒ 本轮不动（等下一帧按 F）"
 
     # ★ 2026-12-13（作者裁决 A）：`unknown`（被角色/角度遮住，rule=occluded）**也走盲走分支**。
     #   实测 20:27 财富区：门态 unknown ⇒ 落到"小步搜索"（只转向不前进）⇒ 宝箱永远碰不到。

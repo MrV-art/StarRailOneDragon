@@ -145,3 +145,39 @@ def test_f_prompt_invalidates():
                           box=((1000, 500), (1300, 1000)),
                           prompt_whitelist=True, now=4.0)
     assert rule == "reset:f_prompt"
+
+
+def test_eyes_survive_width_jump_invalidation():
+    """2026-12-21（run51 两次强制重置根因）：门步×2 后 294→581（+98%）width_jump ——
+    **看见眼睛是强证据**，本轮仍判 open（旧：reset→unknown ⇒ flow 进盲走小步 ⇒ 门出视野 ⇒ 卡 8 步重置）。"""
+    m = _mem()
+    st, rule = m.observe(has_eyes=True, door_body=True, occluded=False,
+                         box=((100, 100), (394, 600)), kind="in_run", stage="战斗", now=1.0)
+    assert (st, rule) == ("open", "eyes")
+    # 下一步：门宽 294 → 581（+98% > 60%），但眼睛仍在 ⇒ 仍 open
+    st2, rule2 = m.observe(has_eyes=True, door_body=True, occluded=False,
+                           box=((100, 100), (681, 900)), kind="in_run", stage="战斗", now=2.0)
+    assert (st2, rule2) == ("open", "eyes"), (st2, rule2)
+    assert m.fp == (581, 390), m.fp
+
+
+def test_center_jump_without_eyes_still_resets():
+    """没有眼睛的跳变照旧清零判 unknown（不能把这条例外放宽成「永不失效」）。"""
+    m = _mem()
+    for i in range(3):
+        m.observe(has_eyes=False, door_body=True, occluded=False,
+                  box=((1000, 500), (1300, 1000)), kind="in_run", stage="战斗", now=10.0 + i)
+    st, rule = m.observe(has_eyes=False, door_body=True, occluded=False,
+                         box=((1600, 500), (1900, 1000)), kind="in_run", stage="战斗", now=13.0)
+    assert rule.startswith("reset:"), rule
+    assert st == "unknown"
+
+
+def test_stage_change_with_eyes_still_unknown():
+    """场景真的变了（换区/界面）→ 仍清零（快照是旧区域的证据）。"""
+    m = _mem()
+    m.observe(has_eyes=True, door_body=True, occluded=False,
+              box=((100, 100), (394, 600)), kind="in_run", stage="战斗", now=1.0)
+    st, rule = m.observe(has_eyes=True, door_body=True, occluded=False,
+                         box=((100, 100), (394, 600)), kind="in_run", stage="休整", now=2.0)
+    assert rule.startswith("reset:") and st == "unknown", (st, rule)

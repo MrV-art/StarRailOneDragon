@@ -132,13 +132,22 @@ class DoorStateMemory:
             # ★ 2026-12-01：**失效这一轮就到此为止**（返回 unknown），
             #   不要在同一次调用里继续按旧证据加减分 —— 否则 reset 的语义会被覆盖
             #   （实测：先 reset 再扣 −1，rule 被改写成 no_eye，调用方看不出"刚刚清零了"）。
+            # ★ 2026-12-21（run51 两次强制重置的根因）：门步×2 后一步走 1.4~2.0s ⇒ 门宽/门心大跳
+            #   （294→581 width_jump +98%、581→815 center_jump >200px）⇒ 每一步都 reset→unknown ⇒
+            #   flow 进「盲走」0.5s 小步 ⇒ 门出视野 ⇒ 战斗分支走位 ⇒ 卡 8 步 ⇒ 强制重置（~12.6 min）。
+            #   看见眼睛＝**强证据**（模块文档第 1 条）：只有「场景真的变了」（ui_kind/stage/f_prompt）
+            #   才清零判 unknown；**跳变/超时类失效**照记 reset:*（分数/指纹清零），但本轮按眼前这双
+            #   眼睛判 open（落到下面 has_eyes 分支，rule 改回 eyes）。
+            _keep_open = bool(has_eyes) and why in ("width_jump", "center_jump",
+                                                    "ttl_steps", "ttl_wall")
             self.reset(why)
             self.ts = now
             self.kind = kind or self.kind
             self.stage = stage or self.stage
             if fp:
                 self.fp = fp
-            return "unknown", self.rule
+            if not _keep_open:
+                return "unknown", self.rule
 
         # ① 看过眼睛＝强证据 ⇒ 立刻 open（不管之前记忆）
         if has_eyes:

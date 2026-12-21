@@ -132,3 +132,33 @@ while monotonic() - t0 < 4.0:
 ## 附：run51 计数（备查）
 
 flow 步数 180（run48 333）｜门步（走一步 W）68（212）｜开怪成功 16｜选择页 44｜找不到门⇒重置 1｜强制重置 2（本文问题 1）｜按 F 失败 0｜总时长 58.6 min（run48 87.9）。
+
+---
+
+## 追记（2026-12-21 23:xx，实施时的离线重放 —— 修正上面的「直接原因」）
+
+实施前把 2/13 那串帧（0765→0771）按真实顺序喂 `_door_state_stable` 重放，发现：
+
+```
+0767_205814  stable= open    rule= eyes            w= 294  mem.score= 2
+0768_205831  stable= unknown rule= reset:width_jump w= 581  (294→581 = +98% > 60%)
+0769_205847  stable= unknown rule= reset:center_jump w= 815 (中心漂 >200px)
+0770_205903  stable= unknown rule= no_body         w=   0
+```
+
+也就是说 `_door_lock_state` 在 0768/0769 **原始返回是 open**（眼睛判据命中）；让 flow 变 unknown 的
+不是判据失手，而是 `_door_mem` 的跳变失效规则：**门步×2 之后一步能走 1.4~2.0s，门宽/门心每步大跳**
+（294→581、581→815）⇒ 每步 `reset:*` → state=unknown → flow 进「盲走」分支（0.5 s 小步、无框）→
+一步步把门逼到出视野（0770 None）→ 战斗分支走位 3 s → 卡 8 步 → 强制重置。
+（0888 那次确实是 None：眼睛 None、粉体模板 0.486<0.50。）
+
+⇒ 修正后的修法（已实施，见 commit）：
+- **B′（真根因）** `door_state.observe`：**看见眼睛＝强证据**（模块文档第 1 条）—— 跳变/超时类失效
+  （width_jump/center_jump/ttl_*）照记 `reset:*` 并清零分数/指纹，但**本轮仍按眼前这双眼睛判 open**；
+  只有场景真的变了（ui_kind/stage/f_prompt）才清零判 unknown。
+- **A**（提示带第三判据）：`_door_lock_state` 里眼睛、粉体框都失手时，`_ocr_crop_rows(bgr, PROMPT_BAND_CROP)`
+  读到「随意门」⇒ `("open", None)`。
+- **flow「open 无框」分支**：能读到提示（`_prompt_label` / 提示带）就按 F（label_hint 快路径）；读不到就
+  **本轮不动**（不落进小步搜索/走位）。
+- **问题 2**：`_handle_station_select` 的 `sleep(1.2) + 单次 _screen_kind()` 改成 `sleep(1.0)` 后**轮询最多 4.0 s**
+  （每 0.3 s `_obs_invalidate()` + `_screen_kind()`），判据不变。
