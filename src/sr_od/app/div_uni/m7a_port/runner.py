@@ -910,7 +910,13 @@ _OBS: dict = {"active": False, "bgr": None, "rows": None}
 
 
 def _obs_begin() -> None:
-    """进入一条单步：清空快照（下一次 `_frame_grab()` 重新抓）。"""
+    """进入一条单步：清空快照（下一次 `_frame_grab()` 重新抓）。
+
+    ★ 2026-12-21（性能）：**已在一条单步里**（`_our_loop` 步前观测先开快照，再调 `flow_step_once`）
+      ⇒ 沿用同一帧（不再清空）：步前读 + flow 单步共用一次抓帧 + 一次 OCR。
+    """
+    if _OBS["active"]:
+        return
     _OBS["active"] = True
     _OBS["bgr"] = None
     _OBS["rows"] = None
@@ -10134,7 +10140,15 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
         #   抢在 flow 前面；现在阶段行缺失也交给 ⑤ 的 `flow_step_once()`（event_panel 分支）。
 
         # ---- ② 观测 ----
-        text = _stage_text()
+        # ★ 2026-12-21（性能，作者「先做优化」#1）：步前观测先开快照，阶段行用**我们自己的帧**
+        #   的裁剪 OCR（`_stage_text_from_frame`，~0.3s，同 `_screen_kind` 用的那条）而不是 auto 通道
+        #   （实测 2.94s）；随后的 `flow_step_once()` 沿用同一帧（`_obs_begin()` 在已 active 时不清空）。
+        #   裁剪 OCR 读不出时仍回退旧通道 `_stage_text()`（行为不变）。
+        _obs_begin()
+        _frm_l = _frame_grab()
+        text = _norm_stage_text(_stage_text_from_frame(_frm_l) or "")
+        if _parse_stage(text) is None:
+            text = _stage_text()
         key = _parse_stage(text)
         try:
             in_run_now = screen.is_in_run()
@@ -10294,7 +10308,7 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
                 log.info("（连续同结论）重置结果：%r", _re_ok2)
                 machine.restart_clock()
                 last_key = None
-            time.sleep(0.4)
+            time.sleep(0.4)       # #4（0.4→0.15）撤：latency_lint 把 sleep≤0.3 的循环当「热循环」→ 会把 _dismiss_panel_verified 标成 ERROR；只省 1.4 min 不值当
             quiet += 1
             continue
 
@@ -10971,7 +10985,8 @@ def _flow_step_once_raw(dry: bool = False) -> str:
     _area_ok_event_bt = bool(_area_now_bt) and any(
         k in _area_now_bt for k in EVENT_AREA_TYPES) or (not _area_now_bt)
     try:
-        _ev_boxes_ok = len(_ET.find_event_boxes(frame, kind=kind) or []) if _area_ok_event_bt else 0
+        # ★ 2026-12-21（性能）：复用本步开头算好的 `boxes`（原来这里又跑一遍 YOLO，+0.41s/步）
+        _ev_boxes_ok = len(boxes or []) if _area_ok_event_bt else 0
     except Exception:                              # noqa: BLE001
         _ev_boxes_ok = len(boxes or []) if _area_ok_event_bt else 0
 

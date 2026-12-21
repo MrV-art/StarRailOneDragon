@@ -49,6 +49,9 @@ def _run_loop(monkeypatch):
     monkeypatch.setattr(R, "_dismiss_panel_verified", lambda *a, **k: False, raising=False)
     monkeypatch.setattr(R, "_event_close_pos", lambda *a, **k: None, raising=False)
     monkeypatch.setattr(R, "_stage_text", lambda *a, **k: "", raising=False)
+    # 2026-12-21 优化 #1：`_our_loop` 步前改读自己帧的阶段行（裁剪 OCR）；测试里同样钉空
+    monkeypatch.setattr(R, "_stage_text_from_frame", lambda *a, **k: "", raising=False)
+    monkeypatch.setattr(R, "_stage_key", lambda *a, **k: None, raising=False)
     monkeypatch.setattr(R, "flow_step_once", _flow_step_once, raising=False)
     monkeypatch.setattr(R, "_decide", lambda *a, **k: None, raising=False)
     monkeypatch.setattr(R, "screen", type("S", (), {
