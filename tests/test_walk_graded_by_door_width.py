@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
-"""按门宽分级前进（作者 2026-12-13 裁决 A；2026-12-20 作者提议加密到五级）。
+"""按门宽分级前进（作者 2026-12-13 裁决 A；2026-12-20 加密到五级；2026-12-21 加 ≥1200→0.10 + 标定日志）。
 
 实测 22:11 休整区(12/13)：固定 0.5s/步时门宽 210→294px 用了 6 步、每步 20 秒
 ⇒ 进一个区要 5 分钟。门宽是可靠距离信号 ⇒ 远走大步、近走小步。
 
-★ 2026-12-20（作者提议「越接近门走的时间越短」）：三级 → 五级，且**盲走分支**也用同一分级
-（历史上盲走固定 0.5s：门宽 263 走 0.5s → 516，一步到门口；近门时 0.5s=2.5m 会冲过头）。
+★ 2026-12-20（作者「越接近门走的时间越短」）：三级 → 五级，且**盲走分支**也用同一分级。
+★ 2026-12-21（作者「一起吧」B）：再加 ≥1200→0.10；走步抽成唯一实现 `_door_walk_step(step_s, w_before)`
+  —— 它打一行标定 `门步标定：配置 W x.xx s 实按 y.yy s｜门宽 before → after`（帧实测：0.2s 有时 725→726
+  不动、有时 726→1281，sleep 时长≠实际位移，要数据来标定）。
 """
 from __future__ import annotations
 
@@ -21,7 +23,7 @@ if str(_HERE.parent / "src") not in sys.path:
 def _block() -> str:
     text = SRC.read_text(encoding="utf-8")
     i = text.index("if abs(_err_d) <= _dead_d:")
-    return text[i:i + 1200]
+    return text[i:i + 900]
 
 
 def _src() -> str:
@@ -37,6 +39,7 @@ def _step_s(width):
 def test_step_is_graded_by_width():
     b = _block()
     assert "_step_s = _door_step_s(_w_d)" in b, "门分支的步长必须走唯一实现 `_door_step_s`"
+    assert "_door_walk_step(_step_s, _w_d)" in b, "门分支走步必须走 `_door_walk_step`（唯一实现 + 标定日志）"
     assert "_DOOR_STEP_TIERS" in _src(), "分级表必须是唯一实现"
 
 
@@ -46,24 +49,27 @@ def test_far_door_uses_big_step():
 
 
 def test_near_door_gets_shorter_and_shorter():
-    # 新的「越近越短」四级（作者 2026-12-20）
     assert _step_s(520) == 0.4
     assert _step_s(520) < _step_s(400) < _step_s(200), "必须单调：越近越短"
     assert _step_s(800) == 0.25
     assert _step_s(1000) == 0.15
+    assert _step_s(1300) == 0.10, "2026-12-21 加的第六档"
     assert _step_s(0) == 0.5, "没有框（width<=0）回落到旧的 0.5s"
 
 
-def test_uses_single_key_channel():
-    b = _block()
-    assert '_send_key_raw("w", up=False)' in b and '_send_key_raw("w", up=True)' in b
+def test_walk_step_has_calibration_log():
+    s = _src()
+    i = s.index("def _door_walk_step")
+    seg = s[i:i + 1400]
+    assert '_send_key_raw("w", up=False)' in seg and '_send_key_raw("w", up=True)' in seg
+    assert "time.sleep(step_s)" in seg
+    assert "门步标定" in seg, "每步必须打标定日志（实按时长 + 门宽 before→after）"
 
 
 def test_blind_walk_uses_same_grading():
-    """盲走分支也要按门宽分级（有框才分；没框 0.5 旧默认）。"""
+    """盲走分支也要按门宽分级（有框才分；没框 0.5 旧默认），并走同一 `_door_walk_step`。"""
     s = _src()
-    i = s.index("_w_bw = int(abs(_door_box[1][0] - _door_box[0][0])) if _door_box else 0")
-    seg = s[i:i + 600]
-    assert "_step_bw = _door_step_s(_w_bw) if _w_bw > 0 else 0.5" in seg
-    assert "time.sleep(_step_bw)" in seg
-    assert "time.sleep(0.5)" not in seg[:200], "盲走不许再硬编码 0.5s"
+    i = s.index("_step_bw = _door_step_s(_w_bw) if _w_bw > 0 else 0.5")
+    seg = s[i:i + 400]
+    assert "_door_walk_step(_step_bw, _w_bw)" in seg
+    assert "time.sleep(0.5)" not in seg[:300], "盲走不许再硬编码 0.5s"

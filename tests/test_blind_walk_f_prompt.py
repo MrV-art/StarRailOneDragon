@@ -38,7 +38,7 @@ def test_branch_checks_f_prompt_before_walking():
     block = text[i:i + 3200]
     i_lab = block.index("_prompt_label()")
     i_press = block.index("_should_press_f(")
-    i_walk = block.index('_send_key_raw("w", up=False)')
+    i_walk = block.index("_door_walk_step(")
     assert i_lab < i_press < i_walk, "顺序必须是 读标签 → 判白名单 → 按 F/盲走"
 
 
@@ -73,8 +73,7 @@ def test_walk_is_short_step():
     i = text.index('if _door_state in ("closed", "unknown") and not _has_event_now:')
     block = text[i:i + 3600]
     assert "_door_step_s(" in block, "盲走步长必须走分级实现 `_door_step_s`"
-    j = block.index('_send_key_raw("w", up=False)')
-    assert "time.sleep(_step_bw)" in block[j:], "盲走必须用 _step_bw（分级后的步长）"
+    assert "_door_walk_step(_step_bw, _w_bw)" in block, "盲走必须用 _step_bw（分级后的步长）走 `_door_walk_step`"
     from sr_od.app.div_uni.m7a_port import runner as _R
 
     for w in (0, 100, 299, 300, 499, 500, 699, 700, 899, 900, 1400, 3000):

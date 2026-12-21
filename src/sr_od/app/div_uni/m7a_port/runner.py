@@ -2039,24 +2039,31 @@ def _press_f_series(key0=None, label_hint: str | None = None) -> bool:
     # ★★ 2026-11-30 实测（r123）：走近时 5.5s 读到了 F 提示='事件'，但这里**又重读一次**
     #   得到 ''（角色贴近后提示裁剪区被挤压/遮挡）⇒ 被白名单拒 ⇒ 误判"事件背面"⇒ 白重置。
     #   修法：调用方刚读到的标签（label_hint）直接作为凭据；重读失败时回退到它。
-    _lab_now = ""
-    try:
-        _lab_now = _prompt_label() or ""
-    except Exception as exc:                 # noqa: BLE001
-        log.debug('_press_f_series 读标签失败', exc)
-        _lab_now = ""
-    if not _lab_now and label_hint:
+    _hint_ok = bool(label_hint) and _should_press_f(label_hint)
+    if _hint_ok:
+        # ★ 2026-12-21（作者「一起吧」A）：调用方**刚读到的白名单标签**直接当凭据 ⇒
+        #   不再重读两遍 OCR（那 1~2 秒里人滑出门的交互范围 —— 12/13 休整 0320/0321 帧）。
         _lab_now = label_hint
-        log.info("按 F：重读标签为空 ⇒ 采用走近时读到的标签 %r", _lab_now)
-    if not _should_press_f(_lab_now):
-        log.info("按 F 被白名单拒绝：标签=%r（只允许 %s）", _lab_now, F_PRESS_WHITELIST)
-        _decide("press_f_gate", label=_lab_now, allowed=False)
-        return False
+        _label = label_hint
+    else:
+        _lab_now = ""
+        try:
+            _lab_now = _prompt_label() or ""
+        except Exception as exc:                 # noqa: BLE001
+            log.debug('_press_f_series 读标签失败', exc)
+            _lab_now = ""
+        if not _lab_now and label_hint:
+            _lab_now = label_hint
+            log.info("按 F：重读标签为空 ⇒ 采用走近时读到的标签 %r", _lab_now)
+        if not _should_press_f(_lab_now):
+            log.info("按 F 被白名单拒绝：标签=%r（只允许 %s）", _lab_now, F_PRESS_WHITELIST)
+            _decide("press_f_gate", label=_lab_now, allowed=False)
+            return False
+        _label = _prompt_label()
     _decide("press_f_gate", label=_lab_now, allowed=True)
     from sr_od.app.div_uni.m7a_compat import auto
     if key0 is None:
         key0 = _stage_key()
-    _label = _prompt_label()
     _decide("press_f", phase="press", label=_label)
     # ★ 2026-11-29 20:3x：**用原始 SendInput**。同一前台窗口下 OneDragon 的
     #   auto.press_key 对游戏无效（ESC 实测：auto 按了面板不开关；原始 SendInput 立刻生效），
@@ -2241,7 +2248,7 @@ _BLIND_WALK_MAX_WEALTH = 12
 #:   门宽 800~1000（≈1.5~2m）时每步都越过门；而且**盲走分支**历史上固定 0.5s（不看门宽）。
 #:   实测标定：门宽 263 → 0.5s W → 516（约 2.5m/0.5s）；成功按 F 的帧门宽 ≈1450。
 #:   width 是 4K 参考空间 px；<=0（没有框）⇒ 0.5（旧默认）。
-_DOOR_STEP_TIERS = ((300, 1.0), (500, 0.7), (700, 0.4), (900, 0.25))
+_DOOR_STEP_TIERS = ((300, 1.0), (500, 0.7), (700, 0.4), (900, 0.25), (1200, 0.15))
 
 
 def _door_step_s(width) -> float:
@@ -2255,7 +2262,27 @@ def _door_step_s(width) -> float:
     for lim, sec in _DOOR_STEP_TIERS:
         if w < lim:
             return sec
-    return 0.15
+    return 0.10
+
+
+def _door_walk_step(step_s: float, w_before: int) -> int:
+    """走一步 W（按门宽分级），并打一行**标定**：配置步长 / 实按时长 / 门宽 before→after。"""
+    _t0 = time.monotonic()
+    _send_key_raw("w", up=False)
+    time.sleep(step_s)
+    _send_key_raw("w", up=True)
+    _hold = time.monotonic() - _t0
+    _w_after = 0
+    try:
+        _st_a, _box_a = _door_lock_state(bgr=_frame_grab())
+        if _box_a:
+            _w_after = int(abs(_box_a[1][0] - _box_a[0][0]))
+    except Exception:                              # noqa: BLE001
+        pass
+    log.info("门步标定：配置 W %.2fs 实按 %.2fs｜门宽 %d → %d", float(step_s), _hold,
+             int(w_before or 0), _w_after)
+    return _w_after
+
 
 #: 盲走计数（键=区域键）
 _BLIND_WALK_COUNT: dict = {}
@@ -10962,11 +10989,8 @@ def _flow_step_once_raw(dry: bool = False) -> str:
             #   每步 20 秒 ⇒ 进一个区要 5 分钟）。门宽是可靠的距离信号，用它定步长：
             #     宽 <300px（远）⇒ 1.0s ≈2 米；<500px ⇒ 0.7s；≥500px（近）⇒ 0.5s 保持稳。
             _step_s = _door_step_s(_w_d)
-            _send_key_raw("w", up=False)
-            import time as _t6
-            _t6.sleep(_step_s)
-            _send_key_raw("w", up=True)
-            return (f"**睁眼门**已居中 cx={_cx_d} 宽={_w_d} ⇒ 走一步 W {_step_s:.1f}s"
+            _door_walk_step(_step_s, _w_d)
+            return (f"**睁眼门**已居中 cx={_cx_d} 宽={_w_d} ⇒ 走一步 W {_step_s:.2f}s"
                     f"（按门宽分级：远大步/近小步）"
                     + (f"｜{_lab_note}" if _lab_note else ""))
         _dx_d = _dx_for_want(-_err_d)
@@ -11021,9 +11045,7 @@ def _flow_step_once_raw(dry: bool = False) -> str:
             # ★ 2026-12-20（作者提议）：盲走也按门宽分级（有框才分；没框 0.5s 旧默认）
             _w_bw = int(abs(_door_box[1][0] - _door_box[0][0])) if _door_box else 0
             _step_bw = _door_step_s(_w_bw) if _w_bw > 0 else 0.5
-            _send_key_raw("w", up=False)
-            time.sleep(_step_bw)
-            _send_key_raw("w", up=True)
+            _door_walk_step(_step_bw, _w_bw)
             # ★★ 2026-12-13（作者口述设计）：走完之后**用同一帧顺手再查一次**：
             #   ① F 提示（宝箱就在跟前时省一轮）；② **门是否已进入视野且睁眼**。
             #   查门**不额外操作、不转视角** —— 只是看当前画面，所以不影响盲走节奏。
