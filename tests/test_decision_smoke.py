@@ -253,14 +253,14 @@ def test_flow_blind_walk_branch(monkeypatch):
 
 
 def test_flow_blind_walk_graded_step(monkeypatch):
-    """2026-12-20：盲走按门宽分级（门宽 400 ⇒ W 0.70s）；真的进入盲走+走一步分支。"""
+    """盲走按门宽分级（门宽 400 ⇒ W 1.40s；2026-12-21 全线×2）；真的进入盲走+走一步分支。"""
     R = _flow_env(monkeypatch, door="unknown", events=())
     monkeypatch.setattr(R, "_door_state_stable", lambda *a, **k: ("unknown", ((1500, 500), (1900, 1400)), "stub"), raising=False)
     monkeypatch.setattr(R, "_current_area_key", lambda: "13/13|商店", raising=False)
     monkeypatch.setattr(R, "_stage_key", lambda: ("13", "13", "", "商店"), raising=False)
     monkeypatch.setattr(R, "_find_event_titles", lambda *a, **k: [], raising=False)
     out = R._flow_step_once_raw()
-    assert "盲走第 1/" in out and "W 0.70s" in out, out
+    assert "盲走第 1/" in out and "W 1.40s" in out, out
 
 
 # ────────────────────────── _handle_event_ui ──────────────────────────

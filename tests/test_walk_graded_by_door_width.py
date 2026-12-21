@@ -44,16 +44,17 @@ def test_step_is_graded_by_width():
 
 
 def test_far_door_uses_big_step():
-    assert _step_s(200) == 1.0
-    assert _step_s(400) == 0.7
+    # 2026-12-21：按住时长实测（0.02s 就动、位移∝时长）后全线×2（走路 12s/步 → 步数减半）
+    assert _step_s(200) == 2.0
+    assert _step_s(400) == 1.4
 
 
 def test_near_door_gets_shorter_and_shorter():
-    assert _step_s(520) == 0.4
+    assert _step_s(520) == 0.8
     assert _step_s(520) < _step_s(400) < _step_s(200), "必须单调：越近越短"
-    assert _step_s(800) == 0.25
-    assert _step_s(1000) == 0.15
-    assert _step_s(1300) == 0.10, "2026-12-21 加的第六档"
+    assert _step_s(800) == 0.5
+    assert _step_s(1000) == 0.3
+    assert _step_s(1300) == 0.15, "最近一档（≥1200）"
     assert _step_s(0) == 0.5, "没有框（width<=0）回落到旧的 0.5s"
 
 
@@ -73,3 +74,13 @@ def test_blind_walk_uses_same_grading():
     seg = s[i:i + 400]
     assert "_door_walk_step(_step_bw, _w_bw)" in seg
     assert "time.sleep(0.5)" not in seg[:300], "盲走不许再硬编码 0.5s"
+
+def test_calibration_after_uses_next_before():
+    """#2（2026-12-21）：after 不在松键瞬间重测（位移还没发生），用下一步的 before 当上一步 after。"""
+    src = _src()
+    i = src.index("def _door_walk_step")
+    seg = src[i:i + 1200]
+    assert "_DOOR_STEP_PREV" in seg and "after=本步 before" in seg
+    assert "bgr=_frame_grab()" not in seg, "不许再在松键瞬间抓帧重测门宽（run48：测不到位移）"
+    r = src.index("def _reset_position_closed")
+    assert "_DOOR_STEP_PREV = None" in src[r:r + 600], "重置后要清掉上一步标定（跨区域不串）"

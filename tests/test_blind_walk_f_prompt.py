@@ -77,4 +77,4 @@ def test_walk_is_short_step():
     from sr_od.app.div_uni.m7a_port import runner as _R
 
     for w in (0, 100, 299, 300, 499, 500, 699, 700, 899, 900, 1400, 3000):
-        assert 0 < _R._door_step_s(w) <= 1.0, ("步长越界", w, _R._door_step_s(w))
+        assert 0 < _R._door_step_s(w) <= 2.0, ("步长越界", w, _R._door_step_s(w))

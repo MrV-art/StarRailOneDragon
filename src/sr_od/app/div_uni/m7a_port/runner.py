@@ -2251,7 +2251,7 @@ _BLIND_WALK_MAX_WEALTH = 12
 #:   门宽 800~1000（≈1.5~2m）时每步都越过门；而且**盲走分支**历史上固定 0.5s（不看门宽）。
 #:   实测标定：门宽 263 → 0.5s W → 516（约 2.5m/0.5s）；成功按 F 的帧门宽 ≈1450。
 #:   width 是 4K 参考空间 px；<=0（没有框）⇒ 0.5（旧默认）。
-_DOOR_STEP_TIERS = ((300, 1.0), (500, 0.7), (700, 0.4), (900, 0.25), (1200, 0.15))
+_DOOR_STEP_TIERS = ((300, 2.0), (500, 1.4), (700, 0.8), (900, 0.5), (1200, 0.3))
 
 
 def _door_step_s(width) -> float:
@@ -2265,26 +2265,33 @@ def _door_step_s(width) -> float:
     for lim, sec in _DOOR_STEP_TIERS:
         if w < lim:
             return sec
-    return 0.10
+    return 0.15
+
+
+#: 上一步「走一步 W」的标定（after 用下一步的 before —— run48 实测：松键瞬间抓帧测不到位移）
+_DOOR_STEP_PREV: dict | None = None
 
 
 def _door_walk_step(step_s: float, w_before: int) -> int:
-    """走一步 W（按门宽分级），并打一行**标定**：配置步长 / 实按时长 / 门宽 before→after。"""
+    """走一步 W（按门宽分级）；标定分两段打：上一步的 before→本步的 before。
+
+    ★ 2026-12-21（作者「处理 #2」）：**after 不在松键瞬间重测** —— 松键那一刻抓帧，位移还没发生
+      （run48 16:21~16:23 的「726→726 / 1021→1020 没动」就是这行测错了时间；真实的 after 是
+      下一步的 before：726→815→910→1020→1145）。改成上一步 before→本步 before（零成本，
+      还省掉每步一次门锁检测：run48 ×228 ≈ 5.7 分钟）。
+    """
+    global _DOOR_STEP_PREV
+    if _DOOR_STEP_PREV is not None:
+        log.info("门步标定：上一步 配置 W %.2fs 实按 %.2fs｜门宽 %d → %d（after=本步 before）",
+                 _DOOR_STEP_PREV["step_s"], _DOOR_STEP_PREV["hold"], _DOOR_STEP_PREV["w"],
+                 int(w_before or 0))
     _t0 = time.monotonic()
     _send_key_raw("w", up=False)
     time.sleep(step_s)
     _send_key_raw("w", up=True)
     _hold = time.monotonic() - _t0
-    _w_after = 0
-    try:
-        _st_a, _box_a = _door_lock_state(bgr=_frame_grab())
-        if _box_a:
-            _w_after = int(abs(_box_a[1][0] - _box_a[0][0]))
-    except Exception:                              # noqa: BLE001
-        pass
-    log.info("门步标定：配置 W %.2fs 实按 %.2fs｜门宽 %d → %d", float(step_s), _hold,
-             int(w_before or 0), _w_after)
-    return _w_after
+    _DOOR_STEP_PREV = {"step_s": float(step_s), "hold": _hold, "w": int(w_before or 0)}
+    return int(w_before or 0)
 
 
 #: 盲走计数（键=区域键）
@@ -9669,6 +9676,8 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
 
     from sr_od.app.div_uni.m7a_compat import auto
 
+    global _DOOR_STEP_PREV
+    _DOOR_STEP_PREV = None
     t0 = _t.monotonic()
     last_action = 0.0
     last_kind = None
