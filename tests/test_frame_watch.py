@@ -54,3 +54,27 @@ def test_different_frame_resets_streak(monkeypatch, tmp_path):
     W.observe(a, 2)
     r = W.observe(b, 3)
     assert r["same"] is False and r["streak"] == 0
+
+
+def test_flow_step_once_observes_frame():
+    """2026-12-21：frame_watch.observe 必须真的被 flow_step_once 调（之前只有单测没接线）。"""
+    code = (ROOT / "src" / "sr_od" / "app" / "div_uni" / "m7a_port" / "runner.py").read_text(
+        encoding="utf-8")
+    i = code.index("def flow_step_once(")
+    block = code[i:code.index("def _our_loop(", i)] if "def _our_loop(" in code[i:] else code[i:i + 4000]
+    assert "frame_watch" in block and "observe(" in block, "flow_step_once 没调 frame_watch.observe"
+
+
+def test_watch_screen_is_same_uses_frame_sim_thresholds():
+    """独立监控脚本的「同屏」判据必须复用 frame_sim 阈值（不另写一套）。"""
+    import importlib.util
+
+    p = ROOT / "tools" / "dbg" / "watch_screen.py"
+    assert p.is_file(), "缺 tools/dbg/watch_screen.py"
+    spec = importlib.util.spec_from_file_location("_ws_probe", str(p))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    assert m.is_same({"mean_abs": 10.0, "ncc": 0.90}) is True
+    assert m.is_same({"mean_abs": 10.1, "ncc": 0.90}) is False
+    assert m.is_same({"mean_abs": 5.0, "ncc": 0.89}) is False
+    assert m.is_same({"mean_abs": 0.0, "ncc": 0.99}) is True

@@ -165,15 +165,27 @@ def _shape_ncc(ink, tpl) -> float:
     return float(r.max())
 
 
+
+def _default_frame():
+    """默认取帧 = 与其它 m7a_port 模块同一入口 `runner._frame_grab()`（P1 快照）。
+    ★ 2026-12-21：原来写 `auto.screenshot()` —— `auto.screenshot` 是 PIL Image 属性、不可调用
+    ⇒ 默认参数路径一直抛 TypeError 被吞（`_log_battle_toggles` 从未打出过一行）→ 空帧 → 判 unknown、不点。"
+    """
+    try:
+        from sr_od.app.div_uni.m7a_port import runner as _R
+
+        return _R._frame_grab()
+    except Exception:                                  # noqa: BLE001
+        return None
+
+
 def auto_battle_state(frame=None) -> tuple[str, float]:
     """自动战斗按钮状态：``on``（金星标 / 金黄模板）/ ``off``（灰白字形、无星）/ ``unknown``。
 
     只读；``unknown`` 时调用方不许点按钮。
     """
     if frame is None:
-        from sr_od.app.div_uni.m7a_compat import auto
-
-        frame = auto.screenshot()
+        frame = _default_frame()
     f = _std_frame(frame)
     if f is None:
         return "unknown", -1.0
@@ -195,9 +207,7 @@ def auto_battle_state(frame=None) -> tuple[str, float]:
 def speed_state(frame=None) -> tuple[str, float]:
     """二倍速按钮状态：``on``（亮白+金星标）/ ``off``（灰白、无斜杠）/ ``slashed``（灰+斜杠=不可调）/ ``unknown``。"""
     if frame is None:
-        from sr_od.app.div_uni.m7a_compat import auto
-
-        frame = auto.screenshot()
+        frame = _default_frame()
     f = _std_frame(frame)
     if f is None:
         return "unknown", -1.0

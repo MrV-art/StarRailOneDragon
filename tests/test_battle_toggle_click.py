@@ -66,3 +66,30 @@ def test_reset_bails_out_when_in_main(monkeypatch):
     monkeypatch.setattr(R, "_screen_kind", lambda *a, **k: "main")
     ok, detail = R._reset_position_closed(timeout=5.0)
     assert ok is False and "IN_MAIN" in detail, (ok, detail)
+
+
+def test_battle_ui_default_frame_uses_runner_grab(monkeypatch):
+    """默认取帧不能走 auto.screenshot()（那是 PIL Image 属性、不可调用，一直抛 TypeError 被吞）。
+
+    2026-12-21 run41：`_ensure_battle_toggles` 静默 unknown ⇒ 不点 ⇒ 全程一倍速手动。
+    """
+    import cv2
+
+    from sr_od.app.div_uni.m7a_port import battle_ui
+
+    R = _R()
+    img = cv2.imread(str(_ROOT / "tests" / "data" / "battle_ui" / "off_00.jpg"))
+    assert img is not None
+    monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: img)
+    st, sc = battle_ui.auto_battle_state()
+    assert st == "off", (st, sc)
+    st2, _ = battle_ui.speed_state()
+    assert st2 == "off", st2
+
+
+def test_loop_does_not_force_reset_while_in_battle():
+    """战斗中「只观察」不算卡住：`_our_loop` 的 escalate 必须先 `_in_battle_now()` 再决定重置。"""
+    src = (_ROOT / "src" / "sr_od" / "app" / "div_uni" / "m7a_port" / "runner.py").read_text(
+        encoding="utf-8")
+    assert "卡住但仍在战斗中 ⇒ 不强制重置" in src
+    assert "if _in_battle_now():" in src

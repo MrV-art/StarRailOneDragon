@@ -10054,32 +10054,40 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
             _fsm.emit_stuck(rep)
             stuck_hits += 1
         elif machine.escalate(after=60.0):
-            # ★ 2026-11-25 12:15 实机：诊断只喊不做（stuck() 每段只报一次，永远凑不齐
-            #   "连续两次"）⇒ 报出后再等 60 秒仍没换状态，就**强制重置位置**。
-            log.warning("卡住已持续 %.0fs 且 60 秒内无任何状态变化 ⇒ 强制重置位置（续档重进）",
-                        machine.elapsed())
-            machine.ack_escalation()
-            stuck_hits = 0
-            # ★ 2026-11-25 12:23：`process_re_enter()` 的返回值是 has_stage_changed()，
-            #   重进到同一区域时为 False —— 不能因此跳过"重新计时"，否则下一 tick 立刻又报警。
-            re_ok = False
-            try:
-                re_ok = bool(self.process_re_enter())
-            except Exception as exc:         # noqa: BLE001
-                log.warning("重进失败：%s: %s", type(exc).__name__, exc)
-            finally:
-                log.info("重置位置结果：%r（无论成败都重新计时）", re_ok)
-                _receipt({"kind": "auto_reset", "stage": _stage_text()},
-                         "process_re_enter", {"re_ok": re_ok},
-                         "success" if re_ok else "exhausted")
-                if not re_ok:
-                    # ⑤b：连自动重置都不生效 ⇒ 升级到人（否则就是整夜空转）
-                    _notify_human("卡住且自动重置无效",
-                                  f"阶段={_stage_text()!r}，已连续卡住超 60 秒且重置未生效")
-                self.current_stage = ""
-                last_key = None
+            # ★ 2026-12-21：**战斗中不强制重置** —— 技能类型标签补进 cues 后，「战斗中 ⇒ 本轮只观察」
+            #   是正常等待（战斗本身 50~90s+），但世界态 IN_RUN_NO_STAGE 的 90s 限会把「只观察」判成卡住
+            #   ⇒ 强制重置（暂离）在战斗里无效 → 「两种方式都没能回到续档屏」（run41 08:27/08:31 两次）。
+            #   战斗中跳过这次强制重置（续观）；等战斗结束（阶段恢复/提示）自然计时重置。
+            if _in_battle_now():
+                log.info("卡住但仍在战斗中 ⇒ 不强制重置（继续只观察）")
                 machine.restart_clock()
-                machine.update(_fsm.Obs(world=_fsm.WORLD_UNKNOWN, action="重进后重置"))
+            else:
+                # ★ 2026-11-25 12:15 实机：诊断只喊不做（stuck() 每段只报一次，永远凑不齐
+                #   "连续两次"）⇒ 报出后再等 60 秒仍没换状态，就**强制重置位置**。
+                log.warning("卡住已持续 %.0fs 且 60 秒内无任何状态变化 ⇒ 强制重置位置（续档重进）",
+                            machine.elapsed())
+                machine.ack_escalation()
+                stuck_hits = 0
+                # ★ 2026-11-25 12:23：`process_re_enter()` 的返回值是 has_stage_changed()，
+                #   重进到同一区域时为 False —— 不能因此跳过"重新计时"，否则下一 tick 立刻又报警。
+                re_ok = False
+                try:
+                    re_ok = bool(self.process_re_enter())
+                except Exception as exc:         # noqa: BLE001
+                    log.warning("重进失败：%s: %s", type(exc).__name__, exc)
+                finally:
+                    log.info("重置位置结果：%r（无论成败都重新计时）", re_ok)
+                    _receipt({"kind": "auto_reset", "stage": _stage_text()},
+                             "process_re_enter", {"re_ok": re_ok},
+                             "success" if re_ok else "exhausted")
+                    if not re_ok:
+                        # ⑤b：连自动重置都不生效 ⇒ 升级到人（否则就是整夜空转）
+                        _notify_human("卡住且自动重置无效",
+                                      f"阶段={_stage_text()!r}，已连续卡住超 60 秒且重置未生效")
+                    self.current_stage = ""
+                    last_key = None
+                    machine.restart_clock()
+                    machine.update(_fsm.Obs(world=_fsm.WORLD_UNKNOWN, action="重进后重置"))
         elif rec:
             stuck_hits = 0
 
@@ -10494,6 +10502,13 @@ def flow_step_once() -> str:
                               extra={"flowSeq": _FLOW_SEQ, "stamp": stamp})
             _frame_path = str(_ev.FRAMES / _rec["day"] / _rec["frame"]) if _rec["frame"] else ""
             _EVIDENCE_REC = _rec
+            # ★ 2026-12-21（作者：你接近没在监控）：每步把本帧 vs 上一帧的相似度交给 frame_watch（只观测）
+            try:
+                from sr_od.app.div_uni.m7a_port import frame_watch as _fw
+
+                _fw.observe(_frm, _FLOW_SEQ)
+            except Exception:                    # noqa: BLE001
+                pass
     except Exception as _e:                          # noqa: BLE001
         _frame_path = ""
         _EVIDENCE_REC = None
@@ -10634,7 +10649,18 @@ def _flow_step_once_raw(dry: bool = False) -> str:
         if _click_reset_button("继续进度", RESET_CROP_RESUME):
             _note_action("du_mode_select")
             return "模式选择（du_mode_select）⇒ 点「继续进度」（状态表：→ du_confirm）"
-        return "模式选择（du_mode_select）⇒ 没点到「继续进度」（状态表：等待）"
+        # ★ 2026-12-21：**模式选择页本身没有「继续进度」**（要先点「周期演算」卡 → 详情页才有）——
+        #   run42 08:44 卡在这里空转（每轮 WARNING 找不到继续进度）。改走既有入口链：
+        #   `entry.navigate_to_mode_select()` 自己会点卡 → 继续进度 / 开始挑战（唯一实现，不要另写）。
+        try:
+            from sr_od.app.div_uni.m7a_port import entry as _E_ms
+
+            if _E_ms.navigate_to_mode_select():
+                _note_action("du_mode_select")
+                return "模式选择（du_mode_select）⇒ 走入口链 navigate_to_mode_select（结果=True）"
+        except Exception as exc:                 # noqa: BLE001
+            log.warning("模式选择入口链失败：%s: %s", type(exc).__name__, exc)
+        return "模式选择（du_mode_select）⇒ 没点到「继续进度」且入口链失败（状态表：等待）"
     if kind == "du_home":
         if _click_reset_button("继续进度", RESET_CROP_START):
             _note_action("du_home")
