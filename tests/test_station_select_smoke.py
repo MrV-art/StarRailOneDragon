@@ -410,3 +410,55 @@ def test_zhuanhua_new_area_ranks_before_battle(monkeypatch):
     ok, why = R._handle_station_select()
     assert ok is True, why
     assert clicks[0] == (0.55, 0.55), clicks
+
+
+def test_confirm_accepts_partial_ding_only(monkeypatch):
+    """2026-12-21 run47：点卡后「区域说明」版里 OCR 只读到「定」⇒ 必须接受并点击（原判据要求「确定」恒 False）。"""
+    R, clicks = _stub_env(monkeypatch, [("战斗", 0.60)], click_confirm=False)
+    rows = [("战斗", 0.60, 0.70), ("定", 0.60, 0.894)]
+    monkeypatch.setattr(R, "_ocr_frame_norm", lambda *a, **k: list(rows), raising=False)
+    ok, why = R._handle_station_select()
+    assert ok is True, why
+    assert clicks[-1] == (0.60, 0.894), clicks
+
+
+def test_confirm_retry_waits_for_button(monkeypatch):
+    """点卡后按钮还没出现 ⇒ 轮询 2s 内出现就点（不再一次失败就放弃）。"""
+    import time as _real
+    import types
+    R, clicks = _stub_env(monkeypatch, [("战斗", 0.60)], click_confirm=False)
+    calls = {"n": 0}
+    cards = [("战斗", 0.60, 0.70)]
+    def _ocr(*a, **k):
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            return list(cards)
+        return list(cards) + [("确定", 0.60, 0.894)]
+    monkeypatch.setattr(R, "_ocr_frame_norm", _ocr, raising=False)
+    monkeypatch.setattr(R, "time", types.SimpleNamespace(sleep=lambda s: None, monotonic=_real.monotonic),
+                        raising=False)
+    ok, why = R._handle_station_select()
+    assert ok is True, why
+    assert clicks[-1] == (0.60, 0.894)
+
+
+def test_station_card_noise_not_warned(caplog):
+    """2026-12-21 run47：卡面带里的「等级」「m」是标签/噪声，不是新区域类型 ⇒ 不许报警。"""
+    import logging
+    R = _R()
+    rows = [("等级", 0.50, 0.70), ("m", 0.52, 0.72), ("首领", 0.50, 0.70)]
+    with caplog.at_level(logging.WARNING):
+        cards = R._station_cards_from_rows(rows)
+    assert [c[0] for c in cards] == ["首领"]
+    assert not any("清单外的文字" in m for m in caplog.messages), caplog.messages
+
+
+def test_station_card_real_new_word_still_warns(caplog):
+    """真的清单外短词（长度≥2 且不是噪声）仍要报警。"""
+    import logging
+    R = _R()
+    rows = [("新区域", 0.30, 0.70), ("战斗", 0.60, 0.70)]
+    with caplog.at_level(logging.WARNING):
+        R._station_cards_from_rows(rows)
+    assert any("清单外的文字" in m for m in caplog.messages), caplog.messages
+

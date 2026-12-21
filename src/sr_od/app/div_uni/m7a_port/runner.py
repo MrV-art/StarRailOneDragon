@@ -7003,19 +7003,30 @@ def _handle_station_select() -> tuple[bool, str]:
     _send_click_norm(b_rx, 0.55)
     time.sleep(0.6)
     # ② 找「确定」并点
+    # ★ 2026-12-21 run47（15:39:38 首交点卡后）：「确定」没找到 → 等 15 s 重来才成。离线 OCR 帧 0402/0403/0404：
+    #   点卡后画面切成「区域说明」版，底部按钮 OCR **只读到「定」**（「确」丢了）⇒ 原判据 `"确定" in t` 恒 False。
+    #   改：① 接受「定」② 轮询 2s（淡入/OCR 抖动都可能）。
     ok_click = False
-    try:
-        rows2 = _ocr_frame_norm(_frame_grab())
-        conf = [(rx, ry) for (t, rx, ry) in rows2
-                if "确定" in (t or "") and ry >= 0.80]
-        if conf:
-            cx2, cy2 = min(conf, key=lambda p: abs(p[1] - 0.89))
-            _send_click_norm(cx2, cy2)
-            ok_click = True
-    except Exception as exc:                           # noqa: BLE001
-        log.warning("选择下一站：找「确定」异常 %s", exc)
+    _t_conf = time.monotonic()
+    _conf_exc = False
+    while time.monotonic() - _t_conf < 2.0:
+        try:
+            rows2 = _ocr_frame_norm(_frame_grab())
+            conf = [(rx, ry) for (t, rx, ry) in rows2
+                    if ("确定" in (t or "") or (t or "").strip() == "定") and ry >= 0.80]
+            if conf:
+                cx2, cy2 = min(conf, key=lambda p: abs(p[1] - 0.89))
+                _send_click_norm(cx2, cy2)
+                ok_click = True
+                break
+        except Exception as exc:                           # noqa: BLE001
+            log.warning("选择下一站：找「确定」异常 %s", exc)
+            _conf_exc = True
+            break
+        time.sleep(0.4)
     if not ok_click:
-        return False, f"选了 {best}，但没找到「确定」按钮"
+        _why_conf = "（OCR 异常）" if _conf_exc else "（等了 2s 没读到 确定/定）"
+        return False, f"选了 {best}，但没找到「确定」按钮{_why_conf}"
     time.sleep(1.2)
     _k_after = _screen_kind()
     gone = _k_after != "station_select"
@@ -7623,6 +7634,11 @@ def _find_random_door(self, max_turns: int = 8, deg: float = 45.0) -> bool:
     return False
 
 
+#: 站点卡面文字带里常见的**非区域类型**短词（标签/OCR 噪声）—— 2026-12-21 run47 实测 '等级'、'm'
+#:   会在「清单外文字」告警里误报；单字符（m/V 之类）直接按长度过滤。
+_STATION_CARD_NOISE = frozenset({"等级", "等级上限", "推荐等级"})
+
+
 def _station_cards_from_rows(rows) -> list:
     """从 OCR 行里读出**站点卡的名字**：``[(name, rx, ry), ...]``（按 x 从左到右）。
 
@@ -7659,7 +7675,9 @@ def _station_cards_from_rows(rows) -> list:
         _odd = []
         for (txt, rx, ry) in (rows or []):
             t2 = _nrm(txt or "").strip()
-            if not t2 or len(t2) > 4:
+            if not t2 or len(t2) > 4 or len(t2) <= 1:
+                continue
+            if t2 in _STATION_CARD_NOISE:
                 continue
             if not (0.55 <= ry <= 0.80) or not (0.18 <= rx <= 0.82):
                 continue

@@ -540,7 +540,8 @@ MAIN_NEXT_ALLOW: dict[str, tuple[str, ...]] = {
     "reward_panel": ("du_home", "du_mode_select", "in_run"),
     "du_confirm": ("in_run", "du_home", "du_mode_select", "unknown"),
     "du_home": ("du_confirm", "du_mode_select", "in_run"),
-    "du_mode_select": ("du_confirm",),
+    # ★ 2026-12-21（run47 实机误报 ×2）：点「继续进度」直接进 in_run（原始 04-14 那批也是），允许集原来只有 du_confirm。
+    "du_mode_select": ("du_confirm", "in_run"),
     "reward_popup": ("in_run", "du_home", "station_select", "choice_page", "event_panel"),
     "event_panel": ("in_run", "station_select", "choice_page", "reward_popup", "reward_panel"),
     "station_select": ("in_run", "choice_page", "event_panel", "reward_popup"),

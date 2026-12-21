@@ -94,3 +94,9 @@ def test_main_allows_in_run_after_entry_chain():
     A = _UF().MAIN_NEXT_ALLOW
     assert "in_run" in A["main"], A["main"]
 
+
+def test_main_allows_in_run_after_continue_progress():
+    """2026-12-21（run47 实机误报 ×2）：du_mode_select 点「继续进度」直接进 in_run。"""
+    A = _UF().MAIN_NEXT_ALLOW
+    assert "in_run" in A["du_mode_select"], A["du_mode_select"]
+
