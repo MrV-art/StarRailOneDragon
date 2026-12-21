@@ -5273,11 +5273,42 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS, allow_search: bool = True) 
             return None
 
     def _search_two_rounds():
-        """M2：SEARCH 转 2 圈，每步检测，命中即停。"""
+        """M2：SEARCH 转 2 圈，每步检测，命中即停。
+
+        ★ 2026-12-21（run44）：**近门（门占半屏）时整门模板分只有 0.37<0.50 ⇒ `_judge_door(fast=True)` 找不到**
+          （帧 0320 实测模板 0.373、眼睛法 1.5s 得 (1794,0)-(3075,1842)）⇒ SEARCH 转 720° 也「找不到门」。
+          但门就在跟前时 **F 提示「随意门」已经出现**（同一帧 OCR 到）⇒ 模板不中时用**提示带 crop OCR**
+          （~0.5s/步）兜底：见「随意门」⇒ **不居中**（近门居中会超时，run43 45/61 步就是）直接按 F，
+          过场/面板链后验阶段行；成功返回哨兵 ``"PROMPT_PASSED"``（调用方直接 EXIT_PASSED）。
+        """
         for i in range(_search_steps):
             _turn_step("after_battle_find_door", "search")
             time.sleep(0.28)
             box = _judge_door(fast=True)      # ★ 实测：全链 6.6s/步 ⇒ SEARCH 必须用 fast(0.9s)
+            if box is None:
+                _fr = None
+                try:
+                    _fr = _frame_grab()
+                    _rows = _ocr_crop_rows(_fr, PROMPT_BAND_CROP) if _fr is not None else []
+                except Exception as exc:          # noqa: BLE001
+                    log.debug("SEARCH 提示带 OCR 失败：%s", exc)
+                    _rows = []
+                _labp = ""
+                for _row in _rows:
+                    _tt = (_row[0] or "").strip() if isinstance(_row, (list, tuple)) else ""
+                    if _tt and _is_random_door_label(_tt):
+                        _labp = _tt
+                        break
+                if _labp:
+                    log.info("SEARCH 第 %d/%d 步 模板未中（近门）但 F 提示=%r ⇒ 直接按 F（不居中）",
+                             i + 1, _search_steps, _labp)
+                    _decide("door_v2", phase="search_prompt_hit", step=i + 1)
+                    if _press_f_series(None, label_hint=_labp):
+                        _handle_panels_until_stage()
+                        k1 = _stage_key()
+                        if k1 is None or key0 is None or _progress_key(k1) != _progress_key(key0):
+                            log.info("过门成功（SEARCH 提示路径）：阶段 %r → %r", key0, k1)
+                            return "PROMPT_PASSED"
             if box is not None:
                 log.info("SEARCH 第 %d/%d 步命中门 %r", i + 1, _search_steps, box)
                 _decide("door_v2", phase="search_hit", step=i + 1)
@@ -5344,6 +5375,8 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS, allow_search: bool = True) 
                     break
             if box is None:
                 log.info("FINE 左右扫完 %d 步（已回正）仍无门", len(_plan))
+    if box == "PROMPT_PASSED":                       # ★ 2026-12-21：SEARCH 提示路径已按 F 过区
+        return _terminal("EXIT_PASSED", True)
     if box is not None:
         r = _center_and_pass(box)
         if r is True:
@@ -9479,7 +9512,12 @@ def _pause_panel_ready(frame=None) -> bool:
 
 
 def _wait_pause_panel_ready(timeout: float = 3.0, interval: float = 0.2) -> bool:
-    """等暂停面板完全显示（淡入结束）。每轮先作废 P1 快照（否则读同一帧）。"""
+    """等暂停面板完全显示（淡入结束）。每轮先作废 P1 快照（否则读同一帧）。
+
+    ★ 2026-12-21（run44）：超时时**留证**——打印 ROI 均值/白占比并落一帧 `pause_notready_*.jpg`。
+      离线用真帧验过判据本身没问题（`pause44_before.jpg` 均值 206.0 白占比 0.739 ⇒ ready；
+      ESC 后 1.05s 就 ready）⇒ run44 那次 3 秒一直 False 的现场没有证据，先补上再定位。
+    """
     import time as _t
 
     t0 = _t.monotonic()
@@ -9488,6 +9526,25 @@ def _wait_pause_panel_ready(timeout: float = 3.0, interval: float = 0.2) -> bool
         if _pause_panel_ready():
             return True
         _t.sleep(interval)
+    try:
+        _fr = _frame_grab()
+        if _fr is not None:
+            import cv2 as _cv
+            import pathlib as _pl
+
+            _h, _w = _fr.shape[:2]
+            _x, _y, _rw, _rh = PAUSE_BAR_ROI
+            _sub = _fr[int(_y * _h):int((_y + _rh) * _h), int(_x * _w):int((_x + _rw) * _w)]
+            _g = _cv.cvtColor(_sub, _cv.COLOR_BGR2GRAY)
+            log.warning("暂停面板等 %.1fs 仍未就绪：ROI 均值=%.1f 白占比=%.3f",
+                        timeout, float(_g.mean()), float((_g > 200).mean()))
+            _p = (_pl.Path(__file__).resolve().parents[5] / "debug" / "shots"
+                  / ("pause_notready_%s.jpg" % _t.strftime("%Y%m%d-%H%M%S")))
+            _p.parent.mkdir(parents=True, exist_ok=True)
+            _cv.imwrite(str(_p), _fr)
+            log.warning("暂停未就绪帧已存：%s", _p)
+    except Exception as exc:                       # noqa: BLE001
+        log.debug("暂停未就绪留证失败：%s", exc)
     return False
 
 def _click_reset_button(text: str, crop, exact: bool = True,

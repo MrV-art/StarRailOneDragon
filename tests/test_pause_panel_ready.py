@@ -69,3 +69,12 @@ def test_pause_branches_wait_ready_before_click():
         block = src[i:i + 700]
         assert "_wait_pause_panel_ready" in block, marker
         assert block.index("_wait_pause_panel_ready") < block.index('_click_reset_button("暂离"'), marker
+
+
+def test_wait_timeout_leaves_evidence():
+    """2026-12-21（run44）：超时要打 ROI 数值并存帧 `pause_notready_*.jpg`（现场取证）。"""
+    src = (ROOT / "src" / "sr_od" / "app" / "div_uni" / "m7a_port" / "runner.py").read_text(encoding="utf-8")
+    i = src.index("def _wait_pause_panel_ready")
+    seg = src[i:i + 2600]
+    assert "暂停面板等 %.1fs 仍未就绪：ROI 均值=%.1f 白占比=%.3f" in seg
+    assert "pause_notready_%s.jpg" in seg
