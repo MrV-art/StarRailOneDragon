@@ -7677,6 +7677,10 @@ def _station_cards_from_rows(rows) -> list:
             t2 = _nrm(txt or "").strip()
             if not t2 or len(t2) > 4 or len(t2) <= 1:
                 continue
+            # ★ 2026-12-21（run48 实机 ×11）：纯 ASCII 碎片（'mm'/'PEL'/'FEL'/'PELF' —— OCR 把卡面等级标签读断）
+            #   不是区域类型；区域名全是中文 ⇒ 非中文一律不算「清单外的文字」。
+            if not any("\u4e00" <= ch <= "\u9fff" for ch in t2):
+                continue
             if t2 in _STATION_CARD_NOISE:
                 continue
             if not (0.55 <= ry <= 0.80) or not (0.18 <= rx <= 0.82):

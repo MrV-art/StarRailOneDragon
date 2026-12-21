@@ -100,3 +100,8 @@ def test_main_allows_in_run_after_continue_progress():
     A = _UF().MAIN_NEXT_ALLOW
     assert "in_run" in A["du_mode_select"], A["du_mode_select"]
 
+
+def test_choice_page_allows_staying_on_choice_page():
+    """2026-12-21（run48 实机误报 ×7）：多张卡的选择流程点第一张后仍在 choice_page。"""
+    A = _UF().MAIN_NEXT_ALLOW
+    assert "choice_page" in A["choice_page"], A["choice_page"]

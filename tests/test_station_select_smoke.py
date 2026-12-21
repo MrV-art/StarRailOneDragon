@@ -462,3 +462,13 @@ def test_station_card_real_new_word_still_warns(caplog):
         R._station_cards_from_rows(rows)
     assert any("清单外的文字" in m for m in caplog.messages), caplog.messages
 
+
+def test_station_card_ascii_fragments_not_warned(caplog):
+    """2026-12-21 run48：卡面带里的 'mm'/'PEL'/'FEL'/'PELF'（OCR 读断的等级标签）不算表外区域。"""
+    import logging
+    R = _R()
+    rows = [("mm", 0.50, 0.70), ("PELF", 0.30, 0.66), ("FEL", 0.45, 0.70), ("战斗", 0.60, 0.70)]
+    with caplog.at_level(logging.WARNING):
+        cards = R._station_cards_from_rows(rows)
+    assert [c[0] for c in cards] == ["战斗"]
+    assert not any("清单外的文字" in m for m in caplog.messages), caplog.messages

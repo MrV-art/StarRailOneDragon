@@ -545,7 +545,9 @@ MAIN_NEXT_ALLOW: dict[str, tuple[str, ...]] = {
     "reward_popup": ("in_run", "du_home", "station_select", "choice_page", "event_panel"),
     "event_panel": ("in_run", "station_select", "choice_page", "reward_popup", "reward_panel"),
     "station_select": ("in_run", "choice_page", "event_panel", "reward_popup"),
-    "choice_page": ("in_run", "station_select", "event_panel", "reward_popup"),
+    # ★ 2026-12-21（run48 实机误报 ×7）：多张卡的选择流程点第一张后**仍在 choice_page**（要选多张）；
+    #   允许集原来只有别的界面 ⇒ 每条都记假警告。
+    "choice_page": ("choice_page", "in_run", "station_select", "event_panel", "reward_popup"),
     "mask": ("choice_page", "in_run"),
     "login": ("main", "world_entrance", "phone_menu", "du_home"),
     "kicked": ("login", "main"),
