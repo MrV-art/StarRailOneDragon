@@ -3874,6 +3874,30 @@ EYE_Y_IN_DOOR = 0.457
 #: 眼球模板里"眼睛圆"占模板边长的比例（模板 108px 里眼睛 ~72px）
 EYE_CIRCLE_IN_TPL = 0.667
 
+#: 眼球直径（ed）的几何门槛（与下游配对同一个判据，**唯一来源**）。
+#: ★ 2026-12-22（作者裁 A+C 的 A）：预扫必须只比「过得了下游 ed 门槛」的尺度 ——
+#:   run54 0471_133858 / run52 0227_083105 都是 0.22 极小尺度（1/2 分辨率 0.707 / 0.684，
+#:   来自别处白色小点）压过真眼的 1.692 尺度（0.613 / 0.645）⇒ 全分辨率只精扫 ±1 档
+#:   （0.22/0.246/0.276，眼径 16~18px < 0.008*3840=30.7px）⇒ **真门整扇漏检** ⇒ 走位 8 步 ⇒ 强制重置。
+#:   只过滤「在几何上不可能被下游接受」的尺度，阈值/判据一个都不改。
+EYE_ED_RATIO_MIN = 0.008
+EYE_ED_RATIO_MAX = 0.09
+
+
+def _eye_ed_ok(ed: float, fw: int) -> bool:
+    """眼球直径 ed 是否过得了下游几何门槛（模板法与锚点法共用这一处）。"""
+    return EYE_ED_RATIO_MIN * fw <= ed <= EYE_ED_RATIO_MAX * fw
+
+
+def _eye_scale_passes_ed_gate(base: float, fw: int, frame_rel: float, tpl_w: int) -> bool:
+    """这个模板尺度在**全分辨率**下算出的 ed 过得了 `_eye_ed_ok` 吗（预扫尺度过滤用）。
+
+    ed 公式与下游一致：`side = int(round(tpl_w * base * frame_rel)); ed = side * EYE_CIRCLE_IN_TPL`。
+    """
+    side = int(round(tpl_w * base * frame_rel))
+    return _eye_ed_ok(side * EYE_CIRCLE_IN_TPL, fw)
+
+
 _eye_tpl_cache = {}
 
 
@@ -3940,7 +3964,9 @@ def _find_door_by_eye_anchor(bgr=None):
     for _base in EYE_SCALES:
         _side = int(round(tpl.shape[1] * _base * frame_rel * 0.5))
         _mx = 0.0
-        if 8 <= _side < min(_hh, _hw):
+        # ★ 2026-12-22（作者裁 A）：与主判据同一个「下游 ed 门槛」过滤（不过门槛的档位记 0.0，
+        #   仍占位以保持 `_pre_scores` 与 EYE_SCALES 下标对齐）。
+        if 8 <= _side < min(_hh, _hw) and _eye_scale_passes_ed_gate(_base, fw, frame_rel, tpl.shape[1]):
             _tt = cv2.resize(tpl, (_side, _side), interpolation=cv2.INTER_AREA)
             _mx = float(cv2.minMaxLoc(cv2.matchTemplate(gray_half, _tt, cv2.TM_CCOEFF_NORMED))[1])
         _pre_scores.append(_mx)
@@ -4023,7 +4049,7 @@ def _find_door_by_eye_anchor(bgr=None):
                     if pair_score <= best[0]:
                         continue
                     # 眼径合理性（与严格配对同一门槛）：ed=10px 这种必然是误报
-                    if not (0.008 * fw <= ed <= 0.09 * fw):
+                    if not _eye_ed_ok(ed, fw):
                         continue
                     gap = math.hypot(e1[1] - e2[1], e1[2] - e2[2])
                     if not (1.0 * ed <= gap <= 2.8 * ed):
@@ -4101,6 +4127,10 @@ def _find_eyes_by_template(bgr=None):
     gray_half = cv2.resize(gray, (_half_w, _half_h), interpolation=cv2.INTER_AREA)
     _prescan = (0.0, 0)                      # (score, scale_index)
     for _idx, _base in enumerate(EYE_SCALES):
+        # ★ 2026-12-22（作者裁 A）：只比「下游 ed 门槛过得去」的尺度（否则 0.22 小尺度高分
+        #   会把真眼尺度挤出 ±1 精扫窗口；见 EYE_ED_RATIO_MIN 注释与 run54 0471_133858）。
+        if not _eye_scale_passes_ed_gate(_base, fw, frame_rel, tpl.shape[1]):
+            continue
         _side = int(round(tpl.shape[1] * _base * frame_rel * 0.5))
         if _side < 8 or _side >= min(_half_h, _half_w):
             continue
@@ -4111,7 +4141,8 @@ def _find_eyes_by_template(bgr=None):
     if _prescan[0] < EYE_NCC_MIN * 0.85:     # 半分辨率分会略低，留 15% 余量
         return None, 0.0, _prescan[0]
     _cand_scales = [EYE_SCALES[i] for i in
-                    range(max(0, _prescan[1] - 1), min(len(EYE_SCALES), _prescan[1] + 2))]
+                    range(max(0, _prescan[1] - 1), min(len(EYE_SCALES), _prescan[1] + 2))
+                    if _eye_scale_passes_ed_gate(EYE_SCALES[i], fw, frame_rel, tpl.shape[1])]
     for base in _cand_scales:
         k = base * frame_rel
         side = int(round(tpl.shape[1] * k))
@@ -4138,7 +4169,7 @@ def _find_eyes_by_template(bgr=None):
                 if sc < EYE_NCC_MIN or sc <= best[0]:   # 配对平均分阈值（已随 EYE_NCC_MIN 下调）
                     continue
                 ed = side * EYE_CIRCLE_IN_TPL
-                if not (0.008 * fw <= ed <= 0.09 * fw):
+                if not _eye_ed_ok(ed, fw):
                     continue
                 if abs(y1 - y2) > 0.30 * ed:
                     continue
@@ -4226,6 +4257,45 @@ def _door_state_stable(frame, *, kind: str = "", stage: str = "",
         has_eyes=has_eyes, door_body=(box is not None), occluded=occluded,
         box=box, kind=kind, stage=stage, prompt_whitelist=prompt_whitelist)
     return state, box, rule
+
+
+#: ★ 2026-12-22（作者裁 A+C 的 C；run51/52/54「刚见过门」兜底）：
+#:   最近一次「flow 门态=open」的流程序号（`_FLOW_SEQ`）与区域键。
+#:   防「漏检一帧 ⇒ 门态 unknown ⇒ `_battle_step` 盲走 3s / 盲走分支 0.5s ⇒ 离门远去 ⇒ 8 步 ⇒ 强制重置」。
+#:   只在 `_DOOR_SEEN_OPEN_HOLD` 步内生效（**预算写死，防死循环**：超了照旧走盲走/找门链）。
+_DOOR_SEEN_OPEN: dict = {}
+_DOOR_SEEN_OPEN_HOLD = 2
+
+
+def _mark_door_seen_open() -> None:
+    """记下「刚见过睁眼门」（flow 算出 门态=open 时调）。只记流程序号与区域键。"""
+    try:
+        area = _current_area_key() or ""
+    except Exception:                      # noqa: BLE001
+        area = ""
+    _DOOR_SEEN_OPEN["seq"] = _FLOW_SEQ
+    _DOOR_SEEN_OPEN["area"] = area
+
+
+def _door_seen_recently() -> bool:
+    """刚见过睁眼门（≤ `_DOOR_SEEN_OPEN_HOLD` 步、同一区域）⇒ True：**不盲走**，原地重判门态。
+
+    用途唯一：漏检兜底（作者 2026-12-22 裁 C）。超过预算或换了区域 ⇒ False（恢复原行为）。
+    """
+    seq = _DOOR_SEEN_OPEN.get("seq")
+    if seq is None or _FLOW_SEQ <= 0:
+        return False
+    age = _FLOW_SEQ - int(seq)
+    if age < 0 or age > _DOOR_SEEN_OPEN_HOLD:
+        return False
+    area0 = _DOOR_SEEN_OPEN.get("area") or ""
+    try:
+        area1 = _current_area_key() or ""
+    except Exception:                      # noqa: BLE001
+        area1 = ""
+    if area0 and area1 and area0 != area1:
+        return False
+    return True
 
 
 def _door_prompt_open(bgr) -> bool:
@@ -5960,6 +6030,12 @@ def _battle_step(max_walk: float = 3.0) -> str:
     _door_now, _ = _door_lock_state(bgr=_frame_grab())
     if _door_now == "open":
         return "门已睁眼（本区已清完）⇒ 不走位找怪，交给走门分支"
+    # ★ 2026-12-22（作者裁 A+C 的 C）：**刚见过睁眼门**（上一步门态=open，漏检兜底）⇒ 不盲走。
+    #   run54 13:38:48 睁眼门宽 581 转向 ⇒ 下一步漏检 ⇒ 门态 unknown ⇒ 盲走 3s 离门 ⇒ 8 步 ⇒ 强制重置。
+    #   原地重判（不动作）最多 `_DOOR_SEEN_OPEN_HOLD` 步，超了照旧盲走（预算写死，防死循环）。
+    if _door_seen_recently():
+        return (f"刚见过睁眼门（≤{_DOOR_SEEN_OPEN_HOLD} 步内门态=open）⇒ 本轮不盲走找怪，"
+                "交回主循环原地重判门态（漏检兜底，非『本区无门』）")
     _ENGAGE_TRIED_AREAS.add(_area_key_now)
     _ENGAGE_TRIED_AREAS.update(_load_engage_tried())  # 不许用 |=（会变局部变量）
     _save_engage_tried(_ENGAGE_TRIED_AREAS)
@@ -11139,6 +11215,9 @@ def _flow_step_once_raw(dry: bool = False) -> str:
     except Exception as _e_dl:                        # noqa: BLE001
         log.debug("门锁状态判定失败：%s", _e_dl)
         _door_state, _door_box, _door_rule = None, None, "error"
+    # ★ 2026-12-22（作者裁 C）：记「刚见过睁眼门」——下一步漏检时 `_battle_step` / 盲走分支**不盲走**（原地重判）
+    if _door_state == "open":
+        _mark_door_seen_open()
 
     # ★ 2026-12-01（作者裁定 A）：**一次算好"过滤后的画框数"**，战斗分支与决策表共用，
     #   避免同一概念在两个分支里取不同口径（实测被 1 个假候选挡住开怪）。
@@ -11333,6 +11412,11 @@ def _flow_step_once_raw(dry: bool = False) -> str:
                 log.debug("盲走分支右移失败：%s", exc)
             return (f"**门态={_door_state} + 无事件**，F 提示={_lab_bw!r}（白名单外）"
                     f" ⇒ 保持视角向右平移 0.8s（移动={_moved}）后交给找门")
+        # ★ 2026-12-22（作者裁 A+C 的 C）：刚见过睁眼门（≤2 步）⇒ 本轮**不盲走**（原地重判门态）。
+        #   防其它漏检场景下「门态 unknown ⇒ 盲走 0.5s 离门 ⇒ 8 步同结论 ⇒ 强制重置」。
+        if _door_seen_recently():
+            return (f"**门态={_door_state}** 但刚见过睁眼门（≤{_DOOR_SEEN_OPEN_HOLD} 步内门态=open）"
+                    " ⇒ 本轮不盲走，交回主循环原地重判门态（漏检兜底，非『本区无门』）")
         _key_bw = _current_area_key() or ""
         # ★ 落盘读（单步跨进程有效；内存字典只当缓存，与磁盘合并取大值）
         _disk_bw = _load_blind_walk()

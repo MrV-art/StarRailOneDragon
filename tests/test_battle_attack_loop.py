@@ -45,6 +45,7 @@ def test_seen_enemy_loops_attack_without_reprobing(monkeypatch):
     monkeypatch.setattr(R, "_log_battle_toggles", lambda *a, **k: None)
     monkeypatch.setattr(MP, "move_allowed", lambda *a, **k: True)
     monkeypatch.setattr(R.time, "sleep", lambda *a, **k: None)
+    R._DOOR_SEEN_OPEN.clear()
     from sr_od.app.div_uni.m7a_compat import auto as _auto
 
     monkeypatch.setattr(_auto, "press_key_down", lambda *a, **k: None, raising=False)

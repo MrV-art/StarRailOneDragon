@@ -82,6 +82,7 @@ def _battle_env(monkeypatch, *, tried_disk=(), see=False, probe=False):
         pass
     R._ENGAGE_TRIED_AREAS.clear()
     R._ENGAGE_NO_TARGET_AREAS.clear()
+    R._DOOR_SEEN_OPEN.clear()
     return R
 
 

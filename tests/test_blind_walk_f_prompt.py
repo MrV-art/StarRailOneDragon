@@ -59,7 +59,8 @@ def test_branch_falls_back_to_search_two_rounds():
     """
     text = _src()
     i = text.index('if _door_state in ("closed", "unknown") and not _has_event_now:')
-    block = text[i:i + 5200]
+    # 窗口 5200→6000：分支里加了「刚见过睁眼门 ⇒ 不盲走」早退（2026-12-22 C）后调用点在第 5377 字
+    block = text[i:i + 6000]
     assert "_exit_door_strict(allow_search=True)" in block, "盲走预算用完必须真的调 I7 过门链"
 
 
