@@ -5295,6 +5295,16 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS, allow_search: bool = True) 
     """
     key0 = _stage_key()
     _resets = 0
+    # ★ 2026-12-22（run53）：入口已是结算报告页 ⇒ 不发任何动作，直接交回（check_click_return 收尾）。
+    #   以前只在 `_our_battle_stage`/`_battle_step` 入口查 `_screen_kind()`；进入后过门链返回
+    #   SETTLE_REPORT 的调用方又只认 EXIT_PASSED ⇒ 同一类 bug 从「入口」漏到「内部终态」。
+    try:
+        if _screen_kind() == "settle_report":
+            log.info("过门链：入口已是结算报告页 ⇒ 不发动作，交回主循环收尾")
+            _decide("door_v2", phase="settle_report_at_entry")
+            return "SETTLE_REPORT"
+    except Exception:                        # noqa: BLE001
+        pass
     # ★ 参数来自 move_policy.TURN_PARAMS（唯一参数源），不再在本地硬编码
     from sr_od.app.div_uni.m7a_port import move_policy as _MP
 
@@ -6222,6 +6232,9 @@ def _our_battle_stage(self):
             _mark_area_cleared(_cleared_key_of(_stage_key()))   # 登记清场（内存+落盘），重启也不丢
             if _ours_advance_after_battle(self, before):
                 return
+            if _screen_kind() == "settle_report":   # ★ 2026-12-22（run53）：过门链终态=SETTLE_REPORT
+                log.info("战斗区：过门链终态=SETTLE_REPORT（结算报告页）⇒ 停手，交回主循环收尾")
+                return
             before = _stage_text() or before
     except Exception as exc:                 # noqa: BLE001
         log.warning("开怪（Z 模板）异常：%s: %s", type(exc).__name__, exc)
@@ -6232,7 +6245,13 @@ def _our_battle_stage(self):
         log.info("开怪：已盲走 %.0f 秒仍无名牌 ⇒ 判定本区无活怪（清场）", 20.0)
         _decide("battle_stage", phase="cleared_by_walk_budget")
         _mark_area_cleared(_cleared_key_of(_stage_key()))
-    if _exit_door_strict() == "EXIT_PASSED":   # ★ 必须比字符串（"BLOCKED" 也 truthy）
+    _door_term1 = _exit_door_strict()
+    if _door_term1 == "EXIT_PASSED":   # ★ 必须比字符串（"BLOCKED" 也 truthy）
+        return
+    if _door_term1 == "SETTLE_REPORT":
+        # ★ 2026-12-22（run53）：过门链上一批新增终态 SETTLE_REPORT 时，这里只认 EXIT_PASSED
+        #   ⇒ 结算页被当「找不到门」继续走 battle 环(150s)/M7A 路线/环视 ⇒ 原地空转 24 分钟。
+        log.info("战斗区：过门链终态=SETTLE_REPORT（结算报告页）⇒ 停手，交回主循环收尾")
         return
 
     # ① 兜底：当前朝向就看到敌人名牌 ⇒ 边走边打
@@ -6250,6 +6269,9 @@ def _our_battle_stage(self):
             log.info("战斗结束 ⇒ 走向随意门")
             _mark_area_cleared(_cleared_key_of(_stage_key()))   # 登记清场（内存+落盘），重启也不丢
             if _ours_advance_after_battle(self, before):
+                return
+            if _screen_kind() == "settle_report":   # ★ 2026-12-22（run53）：过门链终态=SETTLE_REPORT
+                log.info("战斗区：过门链终态=SETTLE_REPORT（结算报告页）⇒ 停手，交回主循环收尾")
                 return
             before = _stage_text() or before
 
@@ -6301,7 +6323,11 @@ def _our_battle_stage(self):
     # ② 主路径：**统一走 I7 过门链**（作者 2026-11-29 裁定 A）
     #   ★ 原先是"网格巡逻 90 秒"（每段走 6 秒 + 转 90°，内含 _long_sweep）——
     #     已删除：属"放任漫游/扫场"，与「找不到门正面就直接重置」冲突。
-    if _exit_door_strict() == "EXIT_PASSED":
+    _door_term2 = _exit_door_strict()
+    if _door_term2 == "EXIT_PASSED":
+        return
+    if _door_term2 == "SETTLE_REPORT":
+        log.info("战斗区：过门链终态=SETTLE_REPORT（结算报告页）⇒ 停手，交回主循环收尾")
         return
 
     # ②.5 巡逻也没结果 ⇒ 再环视一次找「随意门」（出口判据比门框可靠）
@@ -8815,6 +8841,9 @@ def _our_stage_finish(self) -> None:
                 break
 
     if _ours_advance_after_battle(self, before):
+        return
+    if _screen_kind() == "settle_report":        # ★ 2026-12-22（run53）：同族守卫（结算页不重进关卡）
+        log.info("收尾：结算报告页 ⇒ 停手，交回主循环收尾")
         return
     if self.stage_finish or self.end_loop:
         return

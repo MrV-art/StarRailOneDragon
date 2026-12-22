@@ -82,3 +82,46 @@ def test_reset_bails_out_fast_on_settle_report(monkeypatch):
     ok, detail = R._reset_position_closed(timeout=8.0)
     assert ok is False and "SETTLE_REPORT" in detail, detail
     assert _t.monotonic() - t0 < 3.0, "应当立刻交回，不许空等 90s"
+
+def test_our_battle_stage_consumes_settle_report_terminal():
+    """run53：`_exit_door_strict` 返回 SETTLE_REPORT，但 `_our_battle_stage` 只认 EXIT_PASSED
+    ⇒ 结算页被当「找不到门」继续走 battle 环 / M7A 路线 / 环视，原地空转 24 分钟。
+
+    守卫（同类入口全局扫）：`_our_battle_stage` 里**每一处** `_exit_door_strict(` 调用行
+    之后 700 字符内必须同时消费 EXIT_PASSED 与 SETTLE_REPORT（终态字符串扩了，调用方必须同步）。"""
+    import re
+    s = _src()
+    i = s.index("def _our_battle_stage")
+    j = s.index("\ndef ", i + 10)
+    seg = s[i:j]
+    calls = [m.start() for m in re.finditer(r"^[^\n#]*_exit_door_strict\(", seg, re.M)]
+    assert len(calls) == 2, "期望 2 处调用，实际 %d" % len(calls)
+    for pos in calls:
+        tail = seg[pos:pos + 700]
+        assert "EXIT_PASSED" in tail and "SETTLE_REPORT" in tail, "调用点没消费 SETTLE_REPORT 终态"
+
+
+def test_our_battle_stage_returns_on_settle_terminal(monkeypatch):
+    """行为守卫：过门链返回 SETTLE_REPORT ⇒ 立刻返回，不许再进 `_advance_stage_loop`（battle 环 150s）。"""
+    R = _R()
+    monkeypatch.setattr(R, "_screen_kind", lambda *a, **k: "in_run")
+    monkeypatch.setattr(R, "_stage_text", lambda *a, **k: "(13/13)第三位面-首领")
+    monkeypatch.setattr(R, "_stage_key", lambda *a, **k: ("13", "13", "?", "首领"))
+    monkeypatch.setattr(R, "_orientation_reload", lambda *a, **k: False)
+    monkeypatch.setattr(R, "_is_area_cleared", lambda *a, **k: True)
+    monkeypatch.setattr(R, "_exit_door_strict", lambda *a, **k: "SETTLE_REPORT")
+    called = []
+    monkeypatch.setattr(R, "_advance_stage_loop", lambda *a, **k: called.append("advance") or False)
+    R._our_battle_stage(object())
+    assert called == [], "过门链终态=SETTLE_REPORT 后仍在走 battle 环"
+
+
+def test_exit_door_strict_bails_at_entry_on_settle_report(monkeypatch):
+    """入口已是结算页 ⇒ 不许转视角/判门，立刻返回 SETTLE_REPORT。"""
+    R = _R()
+    monkeypatch.setattr(R, "_screen_kind", lambda *a, **k: "settle_report")
+    monkeypatch.setattr(R, "_stage_key", lambda *a, **k: None)
+    def _boom(*a, **k):
+        raise AssertionError("入口守卫失效：结算页上不许再转视角")
+    monkeypatch.setattr(R, "_turn_step", _boom)
+    assert R._exit_door_strict() == "SETTLE_REPORT"
