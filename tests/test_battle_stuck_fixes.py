@@ -71,6 +71,18 @@ def _battle_env(monkeypatch, *, tried_disk=(), see=False, probe=False):
     monkeypatch.setattr(R, "_see_enemy_fast", lambda *a, **k: see, raising=False)
     monkeypatch.setattr(R, "_see_enemy", lambda *a, **k: see, raising=False)
     monkeypatch.setattr(R, "_probe_enemy_by_z", lambda *a, **k: probe, raising=False)
+    # ★ 2026-12-22：实机隔离 —— `_enemy_info_open()` 读实时屏；走位循环会按 Z，
+    #   游戏正好停在局内战斗区时 Z 真弹出「敌方信息」⇒ 判 saw=True 走开怪分支（测试假失败）。
+    #   同时把 auto 的按键改成空操作（否则测试会真的往游戏发 z / w）。
+    monkeypatch.setattr(R, "_enemy_info_open", lambda *a, **k: False, raising=False)
+    monkeypatch.setattr(R, "_close_enemy_info", lambda *a, **k: True, raising=False)
+    try:
+        from sr_od.app.div_uni.m7a_compat import auto as _auto
+        monkeypatch.setattr(_auto, "press_key", lambda *a, **k: True, raising=False)
+        monkeypatch.setattr(_auto, "press_key_down", lambda *a, **k: True, raising=False)
+        monkeypatch.setattr(_auto, "press_key_up", lambda *a, **k: True, raising=False)
+    except Exception:  # noqa: BLE001
+        pass
     monkeypatch.setattr(R, "_load_engage_tried", lambda: set(tried_disk), raising=False)
     monkeypatch.setattr(R, "_save_engage_tried", lambda *a, **k: None, raising=False)
     monkeypatch.setattr(R, "_save_no_target_areas", lambda *a, **k: None, raising=False)

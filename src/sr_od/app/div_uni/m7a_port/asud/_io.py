@@ -53,6 +53,8 @@ INPUT_MOUSE = 0
 INPUT_KEYBOARD = 1
 KEYEVENTF_KEYUP = 0x0002
 MOUSEEVENTF_MOVE = 0x0001
+MOUSEEVENTF_LEFTDOWN = 0x0002
+MOUSEEVENTF_LEFTUP = 0x0004
 
 
 def _send(*inputs: _INPUT) -> None:
@@ -122,11 +124,21 @@ def release_all() -> list[str]:
 
 
 def click() -> None:
-    """在当前光标处左键单击（= ASU ``pyautogui.click()`` 的替代）。"""
-    user32 = ctypes.windll.user32
-    user32.mouse_event(0x0002, 0, 0, 0, 0)      # LEFTDOWN
-    time.sleep(0.02)
-    user32.mouse_event(0x0004, 0, 0, 0, 0)      # LEFTUP
+    """在当前光标处左键单击（= ASU ``pyautogui.click()`` 的替代）。
+
+    ★ 2026-12-22（作者实机：平A/点击偶尔被吞）：原来走 ``mouse_event``（按下→0.02s→抬起）。
+      仓库结论是**星铁会吞 mouse_event 合成的点击** ⇒ 与 rel_move 一样改 SendInput：
+      按下 → 0.05s → 抬起。
+    """
+    down = _INPUT(type=INPUT_MOUSE)
+    down.union.mi = _MOUSEINPUT(dx=0, dy=0, mouseData=0, dwFlags=MOUSEEVENTF_LEFTDOWN,
+                                time=0, dwExtraInfo=None)
+    up = _INPUT(type=INPUT_MOUSE)
+    up.union.mi = _MOUSEINPUT(dx=0, dy=0, mouseData=0, dwFlags=MOUSEEVENTF_LEFTUP,
+                              time=0, dwExtraInfo=None)
+    _send(down)
+    time.sleep(0.05)
+    _send(up)
     _notify_action()
 
 

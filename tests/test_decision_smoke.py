@@ -136,6 +136,14 @@ def _battle_step_env(monkeypatch, *, in_battle=False, door=None, see=False, prob
     monkeypatch.setattr(R, "_left_click", _Stub(), raising=False)
     monkeypatch.setattr(R, "_log_battle_toggles", _Stub(""), raising=False)
     monkeypatch.setattr(R, "_enemy_info_open", lambda *a, **k: False, raising=False)
+    # ★ 2026-12-22：测试隔离 —— auto 按键改空操作（否则走位循环会真的往游戏发 z / w）
+    try:
+        from sr_od.app.div_uni.m7a_compat import auto as _auto
+        monkeypatch.setattr(_auto, "press_key", lambda *a, **k: True, raising=False)
+        monkeypatch.setattr(_auto, "press_key_down", lambda *a, **k: True, raising=False)
+        monkeypatch.setattr(_auto, "press_key_up", lambda *a, **k: True, raising=False)
+    except Exception:  # noqa: BLE001
+        pass
     monkeypatch.setattr(R, "_close_enemy_info", _Stub(), raising=False)
     monkeypatch.setattr(R, "_check_attack_enabled", lambda: attack, raising=False)
     monkeypatch.setattr(R, "_load_engage_tried", lambda: set(), raising=False)

@@ -6067,6 +6067,14 @@ def _battle_step(max_walk: float = 3.0) -> str:
                 time.sleep(0.35)
                 if _enemy_info_open():
                     saw = True
+                    # ★ 2026-12-22（作者实机：关掉 Z 面板后又往前冲了一段、走过怪）：
+                    #   **先松开 W 再关面板** —— `_close_enemy_info` 要按 z/esc 各睡 0.6s + 两次 OCR
+                    #   （2~4 s），这期间还按着 W ⇒ 面板一关人就继续向前冲。
+                    #   松开后，关完面板的第一个动作就是下面开怪循环的「攻击 → 小步 → 攻击…」。
+                    try:
+                        auto.press_key_up("w")
+                    except Exception as exc:              # noqa: BLE001
+                        log.debug("关 Z 面板前松 W 失败：%s", exc)
                     _close_enemy_info()
                     break
             time.sleep(0.1)
@@ -6093,7 +6101,9 @@ def _battle_step(max_walk: float = 3.0) -> str:
     #   run24 4/13 首领区死循环的根源：旧实现每轮只平A 1 次再 W 0.4s 就 return ⇒ 下一轮又要
     #   「先探再走」重新看见名牌才动 ⇒ 人走过去/boss 出视野 ⇒ 探针全空 ⇒ 「本轮不走位」
     #   → 8 步卡住 → 强制重置 → 重置后人在门边、boss 在背后（帧 0418_184852.jpg）⇒ 还是探不到。
-    #   现在：看见过敌人 ⇒ 循环内不再重探，直接「小步(0.3s W) → 左键 → 等 0.8s 读阶段行」×_ATTACK_TRIES。
+    #   现在：看见过敌人 ⇒ 循环内不再重探，直接「左键 → 等 0.8s 读阶段行 → 小步(0.3s W)」×_ATTACK_TRIES。
+    #   ★ 2026-12-22（作者实机）：这是**攻击先手** —— 关 Z 面板后第一个动作就是「攻击」，
+    #     然后才是小步；关面板前先松开 W（见上面的 Z 分支），免得关完面板又冲一段走过怪。
     _tries = 0
     for _tries in range(1, _ATTACK_TRIES + 1):
         # ★ 2026-12-22（run52 07:12 实录；待办「开怪前先 _in_battle_now」）：**每次平A 前先问是不是已经在打**。
@@ -6193,6 +6203,14 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
                         _decide("z_periodic", round=round_i + 1, hit=True)
                         saw_z = True
                         _z_periodic = True
+                        # ★ 2026-12-22（作者实机：关掉 Z 面板后还往前冲了一段）：
+                        #   **先松开 W（和 shift）再关面板** —— 关面板要 2~4 s（z/esc 各睡 0.6s + OCR），
+                        #   期间按着 W 面板一关就会继续冲，容易走过怪。
+                        try:
+                            auto.press_key_up("w")
+                            auto.press_key_up("shift")
+                        except Exception as exc:              # noqa: BLE001
+                            log.debug("关 Z 面板前松 W 失败：%s", exc)
                         _close_enemy_info()              # 关掉面板，保持能看名牌
                         break
                 time.sleep(0.1)
@@ -7972,24 +7990,23 @@ def _sendinput_click(x: int, y: int) -> bool:
         · 控制器 click  → **不选中**（能 hover 但不能点选）
         · wincu SendInput → **立刻选中**，并弹出「确定」
       这与 AGENTS.md 的判据一致：能截图、点不动 ⇒ 输入通路问题。
+    ★ 2026-12-22（作者实机：选「确认」连点多次无反应）：原实现 down/up 调的其实是
+      ``user32.mouse_event``（只是函数名叫 SendInput）—— 仓库已有结论「星铁吞 mouse_event
+      合成的点击」。现在改为真的 SendInput：委托已验证的 ``_send_click_norm``
+      （SetCursorPos + SendInput 按下 → 0.05s → 抬起，坐标按当前帧分辨率折算）。
     """
     _obs_invalidate()          # ★ P1：发过输入 ⇒ 观测快照作废（动作后必须重抓）
     try:
-        import ctypes
-        import time as _t
-
         try:                                 # L9：发输入前必须确认前台
             _ensure_foreground()
         except Exception:                    # noqa: BLE001
             pass
-        ctypes.windll.user32.SetCursorPos(int(x), int(y))
-        _t.sleep(0.12)
-        MOUSEEVENTF_LEFTDOWN = 0x0002
-        MOUSEEVENTF_LEFTUP = 0x0004
-        ctypes.windll.user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-        _t.sleep(0.05)
-        ctypes.windll.user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
-        return True
+        _f = _frame_grab()
+        if _f is None:
+            log.warning("SendInput 点击失败：没有当前帧（拿不到分辨率）")
+            return False
+        return bool(_send_click_norm(float(x) / float(_f.shape[1]),
+                                     float(y) / float(_f.shape[0])))
     except Exception as exc:                 # noqa: BLE001
         log.warning("SendInput 点击失败：%s", exc)
         return False

@@ -123,8 +123,58 @@ def screenshot():
         return np.array(pyautogui.screenshot())[:, :, ::-1]
 
 
+def _sendinput_left_click(hold: float = 0.06) -> bool:
+    """**SendInput** 左键单击（按下 → 停 hold 秒 → 抬起），在当前光标处。
+
+    ★ 2026-12-22（作者实机：选祝福页鼠标在「确认」上点了多次没反应）：
+      `pyautogui.click()` 在 Windows 上走的是 **mouse_event**，而且 down/up 紧挨着、
+      没有按住时长。仓库早有结论（automation.py 头注释 / workbench「游戏自动化-转视角与输入注入.md」）：
+      **星铁会吞掉 mouse_event 合成的点击**，必须用 SendInput。
+      这里跟 `runner._send_click_norm` 同一套通道：SendInput 按下 → 0.06s → 抬起。
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    class _MI(ctypes.Structure):
+        _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG),
+                    ("mouseData", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
+                    ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.POINTER(wintypes.ULONG))]
+
+    class _KI(ctypes.Structure):
+        _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                    ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.POINTER(wintypes.ULONG))]
+
+    class _INPUT(ctypes.Structure):
+        class _U(ctypes.Union):
+            _fields_ = [("mi", _MI), ("ki", _KI)]
+
+        _anonymous_ = ("u",)
+        _fields_ = [("type", wintypes.DWORD), ("u", _U)]
+
+    try:
+        u = ctypes.WinDLL("user32", use_last_error=True)
+    except Exception as exc:                    # noqa: BLE001
+        log.debug("SendInput 不可用：%s", exc)
+        return False
+    for flags in (0x0002, 0x0004):              # LEFTDOWN → LEFTUP
+        inp = _INPUT(type=0)
+        inp.mi = _MI(0, 0, 0, flags, 0, None)
+        sent = u.SendInput(1, ctypes.byref(inp), ctypes.sizeof(_INPUT))
+        if sent != 1:
+            log.warning("click_phys：SendInput 只发出 %s/1 个鼠标事件（错误码 %s）",
+                        sent, ctypes.get_last_error())
+            return False
+        if flags == 0x0002:
+            time.sleep(hold)
+    return True
+
+
 def click_phys(x, y, hover=0.5, settle=0.5, guard_world=False):
     """平滑移动到物理坐标再点 ✓（一次性 SetCursorPos 会被吞 ✗）。
+
+    ★ 2026-12-22：点击本身改走 **SendInput 按下→0.06s→抬起**（`_sendinput_left_click`）——
+      原来 `pyautogui.click()` 是 mouse_event、无按住时长 ⇒ 星铁会吞（run56 20:44–20:46
+      选择祝福页「确认」连点 6 次无效、点卡 3 次没选中）。移动仍用 pyautogui.moveTo（SetCursorPos）。
 
     ★★★ 2026-11-15 作者：「你为什么会点鼠标左键呢」
     星铁世界里左键 = **攻击/位移**，而脚本有十几处"OCR 失败就点固定坐标"的兜底，
@@ -147,7 +197,7 @@ def click_phys(x, y, hover=0.5, settle=0.5, guard_world=False):
     pyautogui.moveTo(max(1, x - 120), max(1, y - 100), duration=0.3)
     pyautogui.moveTo(x, y, duration=hover)
     time.sleep(settle)
-    pyautogui.click()
+    _sendinput_left_click()
     # ★ 2026-12-16（作者「A」）：P1 观测快照的作废钩子 —— 这里走 pyautogui（不是 runner 的动作原语），
     #   原来**没通知** ⇒ 一步内点完卡/确认后 `detect_state()` 读到的还是**点之前**的缓存帧
     #   ⇒ `_left_choice` 永远看到 choice ⇒ 三条路径全"无效" ⇒ BLOCKED_NO_SELECTION

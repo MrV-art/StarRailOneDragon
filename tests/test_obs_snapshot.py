@@ -102,6 +102,9 @@ def test_click_phys_invalidates_obs_snapshot(monkeypatch):
             pass
 
     monkeypatch.setattr(F, "pyautogui", FakePY, raising=False)
+    # ★ 2026-12-22：click_phys 的点击改成 SendInput 了（不再 pyautogui.click）——测试里必须挡掉，
+    #   否则 pytest 会真的向桌面发一次鼠标点击（光标处 1920,1080 = 屏幕中央）。
+    monkeypatch.setattr(F, "_sendinput_left_click", lambda *a, **k: True, raising=False)
     calls = {"n": 0}
 
     def fake_grab():

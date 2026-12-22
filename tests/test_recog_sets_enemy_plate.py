@@ -42,7 +42,12 @@ def test_set_and_samples_loaded():
     assert len(pos) == 15, len(pos)
 
 
-def test_confusion_all_correct():
+def test_confusion_all_correct(monkeypatch):
+    # ★ 2026-12-22：实机隔离 —— `_see_enemy()` 的模板腿 (auto.find_element) 读**实时屏**：
+    #   游戏停在局内战斗区、画面上有敌人名牌 ⇒ 30/30 全被判 enemy_nameplate（测试假失败）。
+    #   这里关掉实时屏那条腿；模板腿（fast）/OCR 腿用的是注入的样本帧（_frame_grab）。
+    from sr_od.app.div_uni.m7a_compat import auto as _auto
+    monkeypatch.setattr(_auto, "find_element", lambda *a, **k: None, raising=False)
     S = _RS()
     rep = S.confusion(S.load_sets(SETS), S.load_samples(SAMPLES))
     bad = [r for r in rep["rows"] if r["truth"] != (r["pred"] or "none")]

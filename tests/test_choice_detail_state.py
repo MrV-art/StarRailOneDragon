@@ -37,6 +37,9 @@ def test_screen_kind_detects_overlay_via_rows(monkeypatch):
     rows = [("拥有祝福", 0.04, 0.04), ("查看方程详情", 0.93, 0.04), ("拥有方程", 0.04, 0.16),
             ("收起", 0.95, 0.29), ("确认", 0.88, 0.88)]
     monkeypatch.setattr(R, "_ocr_frame_norm", lambda bgr=None: rows)
+    # ★ 2026-12-22：实机隔离 —— bgr=None 时 `_screen_kind` 会走 `_ocr_line(RESET_CROP_STAGE)`
+    #   读**实时屏**（游戏正好停在局内战斗区 ⇒ 判 in_run、测试假失败）。注入行就是"没有阶段行"。
+    monkeypatch.setattr(R, "_ocr_line", lambda *a, **k: "", raising=False)
     assert R._screen_kind(None) == "choice_detail"
     # 正常选择页保留 choice_page
     rows2 = [("差分宇宙", 0.07, 0.04), ("选择祝福", 0.08, 0.07), ("查看祝福与方程", 0.84, 0.06),
