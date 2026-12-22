@@ -341,3 +341,13 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      # ㊳ 选择页标定帧必须成对（作者 2026-12-22 要求）：防「单帧标定」——
+      #    run55 把「青色边框的未选中帧」当「选中」正样本 ⇒ 判据反了、点卡 0 次、卡 13 分钟。
+      #    规则：tests/data 里名字以 `_selected`/`_unselected` 结尾的 choice 帧必须成对、
+      #    被同一个测试文件同时引用、且每张都被引用。自测：choice_frame_pair_gate.py --selftest
+      - id: choice-frame-pair
+        name: 选择页标定帧成对（_selected/_unselected 同测试引用）
+        entry: .venv/Scripts/python.exe tools/dbg/choice_frame_pair_gate.py
+        language: system
+        pass_filenames: false
+        always_run: true
