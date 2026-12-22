@@ -659,8 +659,10 @@ def _act(action: tuple) -> bool:
         #   现在：① 确认后轮询最多 ~4 秒；② 重试先再点确认，确认两次无效才重点卡。
         # ★ 2026-12-22（run53/run54 实机，作者裁决 A）：点卡**偶尔没选中**（两轮共 7 次，
         #   都在「选择祝福/请选择方程」），单点→确认→再确认→重点卡全救不回 ⇒ BLOCKED。
-        #   改成**闭环**：点卡后重抓帧、用标定过的「青色选中边框」判据
-        #   （``choice.selected_card_index``）看选中没；没选中就再点一次（最多 3 次）。
+        #   改成**闭环**：点卡后重抓帧看选中没；没选中就再点一次（最多 3 次）。
+        # ★ 2026-12-22（run55 实机诊断后更正，作者裁决）：判据**不是青色边框**（青色是卡自带的
+        #   标记，点第 2 张后第 1 张青色仍在）；真正选中 = **白色亮边框 + 「确认」变亮**
+        #   （tests/data/20261222-1850/1851_choice_bless_*.png 前后帧）。见 choice.selected_card_index。
         #   注意：该判据只决定「要不要再点卡」；**成功与否仍只看界面是否离开 choice**。
         from sr_od.app.div_uni.m7a_compat import frame_ops as DU   # G6-1：原 div_uni_auto
         from sr_od.app.div_uni.m7a_port import choice as CH
@@ -695,33 +697,49 @@ def _act(action: tuple) -> bool:
                     return st
             return "choice"
 
-        def _read_selected() -> int | None:
-            """重抓一帧，读「青色选中边框」落在第几张卡（None=没选中/读不到）。"""
+        def _read_selection():
+            """重抓一帧读当前选中态 → (选中卡下标 | None, 本页读得出吗)。
+
+            ``white_frame_page()`` 为 False = 「惊世奇迹」那种三张卡自带白边的页 ⇒ 白框判据不适用。
+            """
             try:
-                return CH.selected_card_index(DU.screenshot())
+                _f = DU.screenshot()
+                if not CH.white_frame_page(_f):
+                    return None, False
+                return CH.selected_card_index(_f), True
             except Exception as exc:            # noqa: BLE001
                 log.debug("[选择页] 读选中边框失败：%s", exc)
-                return None
+                return None, False
 
         def _click_card_closed(frame, idx: int, max_clicks: int = 3):
-            """点卡 → 重抓帧验「青色选中边框」→ 没选中再点（闭环，最多 max_clicks 次）。
+            """点卡 → 重抓帧验「白色选中框」→ 没选中再点（闭环，最多 max_clicks 次）。
 
-            返回 (选中的下标 | None, 点卡次数)。``max_clicks`` 取奇数：某些屏的选中边框
-            若判不出来（一直 None），点奇数次仍落在「选中」态（与旧行为同）。
+            返回 (选中的下标 | None, 点卡次数)。
+            · 判据读不出的页（惊世奇迹等三张都白边）⇒ 只点一次（与旧行为同），不空转重点；
+            · 读得出但白框不在目标卡 ⇒ 再点；点完还读不出 ⇒ 停手（不猜）。
             """
-            sel = _read_selected()
+            sel, readable = _read_selection()
+            if not readable:
+                cx, cy = CH.card_point(frame, idx)
+                log.info("[选择页] 点第 %d 张图案区 (%d,%d)（本页读不出白框选中 ⇒ 只点一次）",
+                         idx + 1, int(cx), int(cy))
+                DU.click_phys(int(cx), int(cy), settle=1.2)
+                time.sleep(0.4)
+                return None, 1
             n = 0
             while sel != idx and n < max_clicks:
                 cx, cy = CH.card_point(frame, idx)
                 if n == 0:
                     log.info("[选择页] 点第 %d 张图案区 (%d,%d)", idx + 1, int(cx), int(cy))
                 else:
-                    log.warning("[选择页] 点卡后选中边框=%s（不是要的第 %d 张）⇒ 再点一次(%d,%d)",
+                    log.warning("[选择页] 点卡后白框=%s（不是要的第 %d 张）⇒ 再点一次(%d,%d)",
                                 ("无" if sel is None else sel + 1), idx + 1, int(cx), int(cy))
                 DU.click_phys(int(cx), int(cy), settle=1.2)
                 time.sleep(0.4)
                 n += 1
-                sel = _read_selected()
+                sel, readable = _read_selection()
+                if not readable:
+                    break
             return sel, n
 
         frame = DU.screenshot()
@@ -732,14 +750,14 @@ def _act(action: tuple) -> bool:
         except Exception as exc:            # noqa: BLE001
             log.debug("[选择页] selected_index 失败：%s", exc)
 
-        # 第 0 步（闭环）：点卡 → 验「青色选中边框」→ 没选中就再点
+        # 第 0 步（闭环）：点卡 → 验「白色选中框」→ 没选中就再点
         sel, n_click = _click_card_closed(frame, idx)
         if sel == idx:
-            log.info("[选择页] 选中边框确认：第 %d 张（点卡 %d 次）", idx + 1, n_click)
+            log.info("[选择页] 白色选中框确认：第 %d 张（点卡 %d 次）", idx + 1, n_click)
         elif sel is None:
-            log.warning("[选择页] 点卡 %d 次仍看不到选中边框（该屏可能非青色边框）⇒ 照旧往下走", n_click)
+            log.warning("[选择页] 点卡 %d 次仍看不到白色选中框 ⇒ 照旧往下走", n_click)
         else:
-            log.warning("[选择页] 选中边框落在第 %d 张（不是要的第 %d 张）", sel + 1, idx + 1)
+            log.warning("[选择页] 白色选中框落在第 %d 张（不是要的第 %d 张）", sel + 1, idx + 1)
 
         # 第 1 次：确认 → 轮询
         if not _click_button_text(("确认", "确定")):
@@ -767,11 +785,11 @@ def _act(action: tuple) -> bool:
             _next_state_fail("pick_choice", st)
             return False
 
-        # 第 3 次：闭环补选（重抓帧 → 点卡直到看到选中边框）→ 再确认
+        # 第 3 次：闭环补选（重抓帧 → 点卡直到看到白色选中框）→ 再确认
         log.warning("[选择页] 两次确认都无效 ⇒ 重抓帧、闭环点卡重选 → 确认")
         frame = DU.screenshot()
         sel, n_click = _click_card_closed(frame, idx)
-        log.info("[选择页] 重点卡闭环：选中边框=%s（点卡 %d 次）",
+        log.info("[选择页] 重点卡闭环：白色选中框=%s（点卡 %d 次）",
                  ("无" if sel is None else sel + 1), n_click)
         _click_button_text(("确认", "确定"))
         st = _left_choice(4.0)

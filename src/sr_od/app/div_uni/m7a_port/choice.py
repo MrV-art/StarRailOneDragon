@@ -184,48 +184,62 @@ def selected_index(bgr) -> int | None:
     return None
 
 
-#: ★ 2026-12-22（run53/run54 实机后标定）：**「选中边框」是青色一圈**（不是亮度）。
-#:   实测 4K 帧（run53/run54 录制帧 + tests/data 帧）：
-#:     选中卡：四边青像素占比 0.39~0.53（卡片四边 strip 各自取占比再平均）；
-#:     未选中卡：0.00~0.05；「惊世奇迹」那种整屏亮边框的帧也是 0.00（亮度判据 0.75 会误报）。
-#:   所以用**颜色**（HSV 青绿区间）判选中，阈值 0.15 分离度充足。
-#:   注意：它只用来做「点卡 → 验选中 → 没选中再点」的闭环（作者 2026-12-22 裁决 A），
+#: ★ 2026-12-22（run55 实机诊断后更正，作者裁决）：**真正选中 = 白色亮边框**；
+#:   **青色边框不是选中**（run53/run54 那次把青色当选中标错了 —— run55 因此「以为已选中、
+#:   点卡 0 次」，点确认一直无效、卡在选择页 13 分钟）。
+#:   同一页、我们的两次点击前后的真帧（tests/data/20261222-1850/1851_choice_bless_*.png）量过：
+#:     点卡前（青色在第 1 张）：白边占比 0.00/0.00/0.00，确认按钮 V≈43（灰、禁用）→ 没选中；
+#:     点第 2 张后：白边占比 0.00/**0.25**/0.00，确认按钮 V≈164（亮白、可点）；**青色仍留在第 1 张**；
+#:   4K 未选中帧（run55 0134、20261210-150926）白边也都是 0.00。
+#:   ⚠️ 「惊世奇迹/愿力满盈」页三张卡自带白边（4K 0.12~0.18）⇒ 该页读不出选中（白边判据不适用），
+#:     ``white_frame_page()`` 返回 False，调用方退回「点一次卡就确认」。
+#:   注意：它只用来做「点卡 → 验选中 → 没选中再点」的闭环（作者 2026-12-22 裁决），
 #:   **成功与否仍只看界面是否离开 choice**（语义验证，见 ui_flow.pick_choice）。
-SELECT_BORDER_H = (75, 105)
-SELECT_BORDER_S = 60
-SELECT_BORDER_V = 120
-SELECT_BORDER_MIN = 0.15
-SELECT_BORDER_THICK = 6
+SELECT_WHITE_V = 200
+SELECT_WHITE_S = 45
+SELECT_WHITE_MIN = 0.12
+SELECT_WHITE_THICK_FRAC = 0.012
 
 
-def selected_border_ratio(bgr, rect, thick: int = SELECT_BORDER_THICK) -> float:
-    """卡片四边外框里「青色选中边」像素占比（0~1）。"""
+def selected_border_ratio(bgr, rect, thick: int = 0) -> float:
+    """卡片四边外框里「白色选中边」像素占比（0~1）。"""
     import cv2
 
     x1, y1, x2, y2 = rect
-    strips = (bgr[y1:y1 + thick, x1:x2], bgr[y2 - thick:y2, x1:x2],
-              bgr[y1:y2, x1:x1 + thick], bgr[y1:y2, x2 - thick:x2])
+    t = thick or max(3, int((x2 - x1) * SELECT_WHITE_THICK_FRAC))
+    strips = (bgr[y1:y1 + t, x1:x2], bgr[y2 - t:y2, x1:x2],
+              bgr[y1:y2, x1:x1 + t], bgr[y1:y2, x2 - t:x2])
     vals = []
     for st in strips:
         if st.size == 0:
             continue
         hsv = cv2.cvtColor(st, cv2.COLOR_BGR2HSV)
-        m = cv2.inRange(hsv, (SELECT_BORDER_H[0], SELECT_BORDER_S, SELECT_BORDER_V),
-                        (SELECT_BORDER_H[1], 255, 255))
+        m = cv2.inRange(hsv, (0, 0, SELECT_WHITE_V), (180, SELECT_WHITE_S, 255))
         vals.append(float((m > 0).mean()))
     return sum(vals) / len(vals) if vals else 0.0
 
 
-def selected_card_index(bgr) -> int | None:
-    """**标定过的**「选中卡」判据：青色边框落在第几张卡上；都没选中返回 None。
+def white_frame_page(bgr) -> bool:
+    """这一页的「选中」是否表现为白色亮边框。
 
-    判据来源见 ``SELECT_BORDER_H`` 的注释（2026-12-22 标定，4K 正负样本都量过）。
-    返回值是卡下标（0/1/2），None = 没有卡带青色选中边框（或读不到）。
+    三张卡里成片带白边（≥2 张过线）⇒ 是「惊世奇迹/愿力满盈」那种自带白框的页 ⇒
+    白边判据读不出选中，返回 False（调用方应退回「点一次卡就确认」，不要反复点）。
     """
-    for i, r in enumerate(card_rects(bgr)):
-        if selected_border_ratio(bgr, r) >= SELECT_BORDER_MIN:
-            return i
-    return None
+    hits = sum(1 for r in card_rects(bgr) if selected_border_ratio(bgr, r) >= SELECT_WHITE_MIN)
+    return hits <= 1
+
+
+def selected_card_index(bgr) -> int | None:
+    """**标定过的**「选中卡」判据：白色选中边框落在第几张卡；没选中/读不出返回 None。
+
+    判据来源见 ``SELECT_WHITE_V`` 的注释（run55 诊断前后帧标定，**不是** run53/54 的青色）。
+    恰好一张卡过线才算选中；0 张 = 没选中，≥2 张 = 奇迹页（读不出）。
+    """
+    hits = [i for i, r in enumerate(card_rects(bgr))
+            if selected_border_ratio(bgr, r) >= SELECT_WHITE_MIN]
+    if len(hits) != 1:
+        return None
+    return hits[0]
 
 
 def _count_pips_in_band(bgr, rect, frac: float) -> int:
