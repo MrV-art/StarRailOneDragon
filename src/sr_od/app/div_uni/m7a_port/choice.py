@@ -184,6 +184,50 @@ def selected_index(bgr) -> int | None:
     return None
 
 
+#: ★ 2026-12-22（run53/run54 实机后标定）：**「选中边框」是青色一圈**（不是亮度）。
+#:   实测 4K 帧（run53/run54 录制帧 + tests/data 帧）：
+#:     选中卡：四边青像素占比 0.39~0.53（卡片四边 strip 各自取占比再平均）；
+#:     未选中卡：0.00~0.05；「惊世奇迹」那种整屏亮边框的帧也是 0.00（亮度判据 0.75 会误报）。
+#:   所以用**颜色**（HSV 青绿区间）判选中，阈值 0.15 分离度充足。
+#:   注意：它只用来做「点卡 → 验选中 → 没选中再点」的闭环（作者 2026-12-22 裁决 A），
+#:   **成功与否仍只看界面是否离开 choice**（语义验证，见 ui_flow.pick_choice）。
+SELECT_BORDER_H = (75, 105)
+SELECT_BORDER_S = 60
+SELECT_BORDER_V = 120
+SELECT_BORDER_MIN = 0.15
+SELECT_BORDER_THICK = 6
+
+
+def selected_border_ratio(bgr, rect, thick: int = SELECT_BORDER_THICK) -> float:
+    """卡片四边外框里「青色选中边」像素占比（0~1）。"""
+    import cv2
+
+    x1, y1, x2, y2 = rect
+    strips = (bgr[y1:y1 + thick, x1:x2], bgr[y2 - thick:y2, x1:x2],
+              bgr[y1:y2, x1:x1 + thick], bgr[y1:y2, x2 - thick:x2])
+    vals = []
+    for st in strips:
+        if st.size == 0:
+            continue
+        hsv = cv2.cvtColor(st, cv2.COLOR_BGR2HSV)
+        m = cv2.inRange(hsv, (SELECT_BORDER_H[0], SELECT_BORDER_S, SELECT_BORDER_V),
+                        (SELECT_BORDER_H[1], 255, 255))
+        vals.append(float((m > 0).mean()))
+    return sum(vals) / len(vals) if vals else 0.0
+
+
+def selected_card_index(bgr) -> int | None:
+    """**标定过的**「选中卡」判据：青色边框落在第几张卡上；都没选中返回 None。
+
+    判据来源见 ``SELECT_BORDER_H`` 的注释（2026-12-22 标定，4K 正负样本都量过）。
+    返回值是卡下标（0/1/2），None = 没有卡带青色选中边框（或读不到）。
+    """
+    for i, r in enumerate(card_rects(bgr)):
+        if selected_border_ratio(bgr, r) >= SELECT_BORDER_MIN:
+            return i
+    return None
+
+
 def _count_pips_in_band(bgr, rect, frac: float) -> int:
     """在卡片 ``frac`` 高度处取一条带，数「同行、等大、小方块」的个数。"""
     import cv2

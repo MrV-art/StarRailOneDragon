@@ -656,7 +656,12 @@ def _act(action: tuple) -> bool:
         # ★ 2026-12-11 00:50 实机（A 修复）：单次点卡是有效的（卡框变白 + 「确认」转白），
         #   失败是**重试逻辑**造成的：确认后只等 1.0 秒就判定失败，然后第 2 次又点一次卡
         #   ⇒ 把选中**取消**了 ⇒ 确认禁用 ⇒ 必然失败。
-        #   现在：① 确认后轮询最多 ~4 秒；② 重试先再点确认，确认两次无效才重点卡（点两次）。
+        #   现在：① 确认后轮询最多 ~4 秒；② 重试先再点确认，确认两次无效才重点卡。
+        # ★ 2026-12-22（run53/run54 实机，作者裁决 A）：点卡**偶尔没选中**（两轮共 7 次，
+        #   都在「选择祝福/请选择方程」），单点→确认→再确认→重点卡全救不回 ⇒ BLOCKED。
+        #   改成**闭环**：点卡后重抓帧、用标定过的「青色选中边框」判据
+        #   （``choice.selected_card_index``）看选中没；没选中就再点一次（最多 3 次）。
+        #   注意：该判据只决定「要不要再点卡」；**成功与否仍只看界面是否离开 choice**。
         from sr_od.app.div_uni.m7a_compat import frame_ops as DU   # G6-1：原 div_uni_auto
         from sr_od.app.div_uni.m7a_port import choice as CH
 
@@ -690,6 +695,35 @@ def _act(action: tuple) -> bool:
                     return st
             return "choice"
 
+        def _read_selected() -> int | None:
+            """重抓一帧，读「青色选中边框」落在第几张卡（None=没选中/读不到）。"""
+            try:
+                return CH.selected_card_index(DU.screenshot())
+            except Exception as exc:            # noqa: BLE001
+                log.debug("[选择页] 读选中边框失败：%s", exc)
+                return None
+
+        def _click_card_closed(frame, idx: int, max_clicks: int = 3):
+            """点卡 → 重抓帧验「青色选中边框」→ 没选中再点（闭环，最多 max_clicks 次）。
+
+            返回 (选中的下标 | None, 点卡次数)。``max_clicks`` 取奇数：某些屏的选中边框
+            若判不出来（一直 None），点奇数次仍落在「选中」态（与旧行为同）。
+            """
+            sel = _read_selected()
+            n = 0
+            while sel != idx and n < max_clicks:
+                cx, cy = CH.card_point(frame, idx)
+                if n == 0:
+                    log.info("[选择页] 点第 %d 张图案区 (%d,%d)", idx + 1, int(cx), int(cy))
+                else:
+                    log.warning("[选择页] 点卡后选中边框=%s（不是要的第 %d 张）⇒ 再点一次(%d,%d)",
+                                ("无" if sel is None else sel + 1), idx + 1, int(cx), int(cy))
+                DU.click_phys(int(cx), int(cy), settle=1.2)
+                time.sleep(0.4)
+                n += 1
+                sel = _read_selected()
+            return sel, n
+
         frame = DU.screenshot()
         idx, info = CH.pick_card(frame)
         log.info("[选择页] 选第 %d 张（rule=%s）", idx + 1, info.get("rule"))
@@ -698,11 +732,16 @@ def _act(action: tuple) -> bool:
         except Exception as exc:            # noqa: BLE001
             log.debug("[选择页] selected_index 失败：%s", exc)
 
-        # 第 1 次：点卡 → 确认 → 轮询
-        cx, cy = CH.card_point(frame, idx)
-        log.info("[选择页] 点第 %d 张图案区 (%d,%d)", idx + 1, int(cx), int(cy))
-        DU.click_phys(int(cx), int(cy), settle=1.2)
-        time.sleep(0.5)
+        # 第 0 步（闭环）：点卡 → 验「青色选中边框」→ 没选中就再点
+        sel, n_click = _click_card_closed(frame, idx)
+        if sel == idx:
+            log.info("[选择页] 选中边框确认：第 %d 张（点卡 %d 次）", idx + 1, n_click)
+        elif sel is None:
+            log.warning("[选择页] 点卡 %d 次仍看不到选中边框（该屏可能非青色边框）⇒ 照旧往下走", n_click)
+        else:
+            log.warning("[选择页] 选中边框落在第 %d 张（不是要的第 %d 张）", sel + 1, idx + 1)
+
+        # 第 1 次：确认 → 轮询
         if not _click_button_text(("确认", "确定")):
             qx, qy = CH.confirm_point(frame)
             log.warning("[选择页] 文字定位「确认」失败 → 退回 confirm_point (%d,%d)", int(qx), int(qy))
@@ -728,14 +767,12 @@ def _act(action: tuple) -> bool:
             _next_state_fail("pick_choice", st)
             return False
 
-        # 第 3 次：可能是卡真的没选中 ⇒ 点两次卡（第一下可能是取消，第二下选回）→ 再确认
-        log.warning("[选择页] 两次确认都无效 ⇒ 重新点卡（点两次，防取消）→ 确认")
+        # 第 3 次：闭环补选（重抓帧 → 点卡直到看到选中边框）→ 再确认
+        log.warning("[选择页] 两次确认都无效 ⇒ 重抓帧、闭环点卡重选 → 确认")
         frame = DU.screenshot()
-        cx, cy = CH.card_point(frame, idx)
-        DU.click_phys(int(cx), int(cy), settle=0.8)
-        time.sleep(0.4)
-        DU.click_phys(int(cx), int(cy), settle=0.8)
-        time.sleep(0.4)
+        sel, n_click = _click_card_closed(frame, idx)
+        log.info("[选择页] 重点卡闭环：选中边框=%s（点卡 %d 次）",
+                 ("无" if sel is None else sel + 1), n_click)
         _click_button_text(("确认", "确定"))
         st = _left_choice(4.0)
         if st in PICK_NEXT_ALLOW["pick_choice"]:
