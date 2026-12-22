@@ -163,6 +163,24 @@ def test_battle_step_door_open_hands_off(monkeypatch):
     assert "交给走门分支" in R._battle_step()
 
 
+def test_battle_step_settle_report_hands_off(monkeypatch):
+    """2026-12-22 run52：结算报告页上 _battle_step 必须立刻交回（不去走位/开怪）。"""
+    R = _battle_step_env(monkeypatch, door="closed")
+    monkeypatch.setattr(R, "_screen_kind", lambda *a, **k: "settle_report", raising=False)
+    assert "settle_report" in R._battle_step()
+
+
+def test_battle_step_screen_kind_error_is_ignored(monkeypatch):
+    """_screen_kind 出错（如帧异常）不许影响 _battle_step：吞掉异常继续正常流程。"""
+    R = _battle_step_env(monkeypatch, door="open")
+
+    def _boom(*a, **k):
+        raise RuntimeError("frame bad")
+
+    monkeypatch.setattr(R, "_screen_kind", _boom, raising=False)
+    assert "交给走门分支" in R._battle_step()
+
+
 def test_battle_step_no_enemy_walks_and_does_not_mark_no_target(monkeypatch):
     """★ 2026-12-17 新契约：门没睁眼 ⇒ 怪还在；看不见名牌也要走位，且**不落「本区无敌人」**。"""
     R = _battle_step_env(monkeypatch, door="closed", see=False, probe=False)

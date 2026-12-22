@@ -5188,6 +5188,15 @@ def _handle_panels_until_stage(max_rounds: int = 8) -> bool:
         if st:
             log.info("面板链：第 %d 轮后阶段行恢复：%r", i, st)
             return True
+        # ★ 2026-12-21（run52）：面板链不是自己一套关键词状态机 —— 先查状态机 `_screen_kind`：
+        #   界面=settle_report（结算报告页）⇒ 停手，把控制交回主循环/flow 的 settle_report 分支收尾。
+        try:
+            _ck_pn = _screen_kind()
+        except Exception:                        # noqa: BLE001
+            _ck_pn = ""
+        if _ck_pn == "settle_report":
+            log.info("面板链：界面=settle_report（结算报告页）⇒ 停手，交回主循环收尾")
+            return False
         hint = _ocr_norm((0.28, 0.86, 0.44, 0.10))
         title = _ocr_norm((0.20, 0.08, 0.60, 0.12))
         if "空白" in hint:
@@ -5379,6 +5388,14 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS, allow_search: bool = True) 
             _decide("door_v2", phase="approach_failed", result=res)
             return False
         _handle_panels_until_stage()
+        try:
+            _ck_p = _screen_kind()
+        except Exception:                        # noqa: BLE001
+            _ck_p = ""
+        if _ck_p == "settle_report":
+            log.info("按 F 后到了结算报告页（settle_report）⇒ 不算失败，交回主循环收尾")
+            _decide("door_v2", phase="settle_report")
+            return "SETTLE_REPORT"
         k1 = _stage_key()
         if k1 is not None and key0 is not None and _progress_key(k1) != _progress_key(key0):
             log.info("过门成功：阶段 %r → %r", _stage_text(), _stage_text())
@@ -5422,6 +5439,8 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS, allow_search: bool = True) 
             return _terminal("EXIT_PASSED", True)
         if r is None:
             return _terminal("ENEMY_SEEN", False)
+        if r == "SETTLE_REPORT":
+            return _terminal("SETTLE_REPORT", False)
 
     # ---- R：重置位置（只允许 1 次）----
     if _resets < 1:
@@ -5443,6 +5462,8 @@ def _exit_door_strict(turns: int = _DOOR_SCAN_STEPS, allow_search: bool = True) 
                 return _terminal("EXIT_PASSED_AFTER_RESET", True)
             if r2 is None:
                 return _terminal("ENEMY_SEEN", False)
+            if r2 == "SETTLE_REPORT":
+                return _terminal("SETTLE_REPORT", False)
         return _terminal("BLOCKED", False)
 
     return _terminal("BLOCKED", False)
@@ -5886,6 +5907,11 @@ def _battle_step(max_walk: float = 3.0) -> str:
 
     if not _mp.move_allowed("approach_enemy"):
         return "开怪被策略拒绝（approach_enemy 未允许）"
+    try:
+        if _screen_kind() == "settle_report":
+            return "界面=settle_report（结算报告页）⇒ 交回主循环收尾"
+    except Exception:                            # noqa: BLE001
+        pass
     if _in_battle_now():
         try:
             _ensure_battle_toggles("已在战斗")      # ★ 2026-12-21：战斗中确保自动/二倍速开
@@ -6147,6 +6173,13 @@ def _our_battle_stage(self):
          说明目标不在搜索半径内 ⇒ 改为**统一过门链**（找不到就重置，不再漫游）：
          一段段走 + 每段转 90°（左右交替），途中遇到门/敌人/F/阶段推进立刻处理。
     """
+    # ★ 2026-12-21（run52）：结算报告页不是「战斗区」——看到它就交回主循环（check_click_return 收尾）
+    try:
+        if _screen_kind() == "settle_report":
+            log.info("战斗区：界面=settle_report（结算报告页）⇒ 不处理，交回主循环收尾")
+            return
+    except Exception:                            # noqa: BLE001
+        pass
     before = _stage_text()
     log.info("战斗区开始处理（阶段=%r）", before)
 
@@ -9864,6 +9897,10 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
             _decide("reset_position", result="in_main", trail=history[-6:])
             return False, "IN_MAIN（人在局外）⇒ 交给入口链"
 
+        elif kind == "settle_report":
+            # ★ 2026-12-21（run52 08:16~08:17）：结算报告页不是 unknown —— 原来没有分支、落 else 空等 90s。
+            _decide("reset_position", result="settle_report", trail=history[-6:])
+            return False, "SETTLE_REPORT（结算报告页）⇒ 交给主循环收尾"
         elif kind == "pause":
             if _act_allowed():
                 # ★ 2026-12-18（run30）：面板淡入未完成时点「暂离」= 点空（还关面板）。先等它完全不透明。
