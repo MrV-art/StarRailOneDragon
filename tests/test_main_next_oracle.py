@@ -19,7 +19,7 @@ BRANCH_KINDS = {
     "enemy_info", "adventure_exit", "settle_report", "pause", "reward_panel", "du_confirm",
     "du_home", "du_mode_select", "reward_popup", "event_panel", "station_select", "choice_page",
     "mask", "login", "kicked", "world_entrance", "main", "guide", "phone_menu",
-    "supply_popup", "item_desc",
+    "supply_popup", "item_desc", "choice_detail",
 }
 STATES = BRANCH_KINDS | {"in_run", "unknown"}
 

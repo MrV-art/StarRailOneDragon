@@ -567,3 +567,15 @@ def test_station_policy_adventure_lowest_priority():
     assert SP.best_of(["冒险"]) == "冒险"
     # 固定区域仍然优先于一切
     assert SP.best_of(["冒险", "首领"]) == "首领"
+
+def test_flow_choice_detail_collapses_overlay(monkeypatch):
+    """2026-12-22（run52 ×2）：选择页「拥有祝福/方程」详情浮层 ⇒ 点「收起」回到选择页。"""
+    R = _flow_env(monkeypatch, kind="choice_detail")
+    clicks = []
+    monkeypatch.setattr(R, "_ocr_crop_rows", lambda *a, **k: [("收起", 0.95, 0.29)], raising=False)
+    monkeypatch.setattr(R, "_send_click_norm", lambda x, y: clicks.append((x, y)) or True, raising=False)
+    monkeypatch.setattr(R, "_screen_kind",
+                        lambda *a, **k: "choice_page" if clicks else "choice_detail", raising=False)
+    monkeypatch.setattr(R.time, "sleep", lambda s: None)
+    out = R._flow_step_once_raw()
+    assert "choice_detail" in out and clicks == [(0.95, 0.29)], (out, clicks)

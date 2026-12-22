@@ -5795,7 +5795,7 @@ BATTLE_HUD_SKILL = (0.55, 0.75, 1.0, 1.0)
 BATTLE_HUD_CROP = (0.55, 0.75, 0.45, 0.25)
 
 #: 这些界面在场时**一律不算战斗中**（选卡/暂停/弹窗/选站点）—— 用既有 detect_state 定。
-BATTLE_VETO_UI = ("choice", "pause", "popup_close", "station")
+BATTLE_VETO_UI = ("choice", "choice_detail", "pause", "popup_close", "station")
 
 BATTLE_CUES = CueSet(
     "battle",
@@ -5856,6 +5856,15 @@ def _ensure_battle_toggles(tag: str = "") -> str:
             _st, _sc = _fn()
             if _st != "off":
                 notes.append("%s=%s" % (_lab, _st))
+                continue
+            # ★ 2026-12-22（run52 实机 ×2）：**点击前重新确认还在战斗** —— 步首快照是战斗帧，
+            #   到读开关时画面可能已切到「选择祝福/奇迹」页：(0.865,0.06) 正好点中「查看祝福与方程」
+            #   ⇒ 展开「拥有祝福/方程」浮层 ⇒ 旧版 unknown 卡 165s 强制重置。
+            _obs_invalidate()
+            if not _in_battle_now():
+                log.info("战斗开关（%s）：%s=off 但现在不在战斗中 ⇒ 不点（可能已切页）",
+                         tag or "-", _lab)
+                notes.append("%s off 但已不在战斗" % _lab)
                 continue
             _send_click_norm(rx, ry)
             _st2, _sc2 = _st, _sc
@@ -7136,6 +7145,25 @@ def _handle_station_select() -> tuple[bool, str]:
         except Exception:          # noqa: BLE001
             pass
     return gone, f"选 {best}（rank={_SP.rank(best)}）⇒ {'已进入下一区域' if gone else '界面仍在'}"
+
+
+def _close_choice_detail() -> bool:
+    """收起选择页的「拥有祝福 / 拥有方程」详情浮层（点「收起」）；返回是否已离开。
+
+    ★ 2026-12-22（run52 实机 ×2）：浮层展开时标题被盖住 ⇒ `_screen_kind`=choice_detail ⇒ unknown 卡 165s。
+      收起按钮实测 @(0.95, 0.29)（0036/0250 帧）；先在右上角裁一块读「收起」定位，读不到用实测点。
+    """
+    _pt = None
+    try:
+        _rows_cd = _ocr_crop_rows(_frame_grab(), (0.80, 0.20, 0.20, 0.16))
+        _pt = next(((x, y) for (t, x, y) in _rows_cd if "收起" in (t or "")), None)
+    except Exception as exc:                 # noqa: BLE001
+        log.debug("读「收起」失败（用实测点）：%s", exc)
+    if _pt is None:
+        _pt = (0.95, 0.29)
+    _send_click_norm(_pt[0], _pt[1])
+    time.sleep(1.0)
+    return _screen_kind() != "choice_detail"
 
 
 def _handle_choice_page() -> bool:
@@ -9350,6 +9378,7 @@ def _screen_kind(bgr=None) -> str:
         log.debug("敌方信息面板判定失败（忽略）：%s", _e_ei)
 
 
+
     _stage_hit = _frame_region_has(RESET_CROP_STAGE, ("/",), rows=_rows)
     # ★ 离线判定（传了 bgr）时**不许**回落 auto 通道 —— 那会去读当前实机屏幕，
     #   把离线用例判成实机状态（2026-11-30 实测：du_home 用例被判 in_run）
@@ -9386,6 +9415,15 @@ def _screen_kind(bgr=None) -> str:
     #   判定一旦用子串就会先命中它 ⇒ 永远判 du_home ⇒ 跑去点「继续进度/开始游戏」按钮
     #   （弹窗里根本没有）⇒ 作者看到的"怎么又不点确认了"。
     _JOIN = "".join(t for (t, _rx, _ry) in _rows)
+    # ★ 2026-12-22（run52 实机 ×2）：选择页的「拥有祝福 / 拥有方程」详情浮层（点「查看祝福与方程」展开）。
+    #   展开后**标题被盖住** ⇒ 原判据判 unknown ⇒ fail-closed 卡 90s 超时 → 强制重置（每次 ~165s）。
+    #   区分：正常选择页是「查看祝福与方程」+ 标题（选择祝福/…）；展开态是「拥有祝福 / 拥有方程」
+    #   +「查看方程详情 / 收起」。动作：点「收起」（`_close_choice_detail`，flow 的 choice_detail 分支）。
+    if (("拥有祝福" in _JOIN) or ("拥有方程" in _JOIN)) and (
+            ("查看方程详情" in _JOIN) or ("收起" in _JOIN)):
+        _rec_kind("choice_detail", bgr, _rows)
+        return "choice_detail"
+
     if "确定继续进度" in _JOIN or ("确认" in _JOIN and "取消" in _JOIN and "提示" in _JOIN):
         _rec_kind("du_confirm", bgr, _rows)
         return "du_confirm"
@@ -10947,6 +10985,17 @@ def _flow_step_once_raw(dry: bool = False) -> str:
         if _ok_mk:
             _note_action("mask")
         return (f"界面=mask（欢愉假面·选择一张面具）⇒ 选面具 结果={_ok_mk}，"
+                f"现在界面={_screen_kind()}")
+    if kind == "choice_detail":
+        # ★ 2026-12-22（run52）：选择页的「拥有祝福 / 拥有方程」详情浮层 ⇒ 点「收起」回选择页
+        try:
+            _ok_cd = bool(_close_choice_detail())
+        except Exception as _e_cd:            # noqa: BLE001
+            log.warning("选择页详情浮层收起异常：%s: %s", type(_e_cd).__name__, _e_cd)
+            _ok_cd = False
+        if _ok_cd:
+            _note_action("choice_detail")
+        return (f"界面=choice_detail（选择页·拥有祝福/方程 详情浮层）⇒ 点「收起」结果={_ok_cd}，"
                 f"现在界面={_screen_kind()}")
     if kind == "choice_page":
         # ★ 2026-12-01（作者裁定 A）：**复用**既有 `_handle_choice_page()`

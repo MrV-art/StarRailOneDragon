@@ -162,6 +162,8 @@ EXIT: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
     # ★ 2026-12-14（作者裁决 A）：13/13 打完后**进门即自动结算**（不需要暂停面板那套），
     #   本页正解是点「返回主界面」收尾；不点「结束并结算」（那一步早已由系统自动完成）。
     ("settle_report", ("分析报告",),                 ("text", "return_main"),                "world"),
+    # ★ 2026-12-22（run52）：选择页「拥有祝福 / 拥有方程」详情浮层 ⇒ 点「收起」回选择页
+    ("choice_detail", ("拥有祝福", "拥有方程"),      ("collapse_detail",),                   "choice"),
     ("du_tab",     ("前往参与",),                    ("esc",),                                "world"),
     ("du_home",    LOBBY_KEYS,                      ("esc",),                                "world"),
     ("fenxiang",   ("旷宇纷争",),                    ("esc",),                                "world"),
@@ -205,6 +207,7 @@ LEGACY_STATE_ALIAS: dict[str, str] = {
     #   这里补齐到局内状态，否则 `screen.is_in_run()` 在「选择祝福/选站点/奖励弹窗」
     #   这些全屏面板上一律 False ⇒ ensure_ready 以为不在局内 ⇒ 跑入口里瞎点。
     "choice_page": "choice",        # 选择祝福/方程/奇物
+    "choice_detail": "choice",      # 选择页的「拥有祝福/方程」详情浮层（run52）
     "station_select": "station",    # 选择站点卡
     "reward_popup": "popup_close",  # 「获得物品」弹窗
     "supply_popup": "popup_close",
@@ -301,6 +304,10 @@ def classify(texts: str) -> str:
         return "station"
     # ② 选择页（奇物/祝福/方程/惊世奇迹）：弹在区域上面，必须先认出来
     #    作者 2026-12-09：从这里一路点下去就能回到区域 ⇒ 它属于「回区域」路径的起点
+    # ★ 2026-12-22（run52）：选择页的「拥有祝福 / 拥有方程」详情浮层（点「查看祝福与方程」展开）
+    #   展开时标题被盖住 → 必须判在 choice 之前；动作=点「收起」→ 回选择页。
+    if ("拥有祝福" in txt or "拥有方程" in txt) and ("查看方程详情" in txt or "收起" in txt):
+        return "choice_detail"
     if any(kw in txt for kw in choice_titles()):
         return "choice"
     # ②.9 结算报告页（作者 2026-12-14：「进入门后就已经进入结算流程了」）
@@ -548,6 +555,7 @@ MAIN_NEXT_ALLOW: dict[str, tuple[str, ...]] = {
     # ★ 2026-12-21（run48 实机误报 ×7）：多张卡的选择流程点第一张后**仍在 choice_page**（要选多张）；
     #   允许集原来只有别的界面 ⇒ 每条都记假警告。
     "choice_page": ("choice_page", "in_run", "station_select", "event_panel", "reward_popup"),
+    "choice_detail": ("choice_page", "in_run", "station_select", "reward_popup"),
     "mask": ("choice_page", "in_run"),
     "login": ("main", "world_entrance", "phone_menu", "du_home"),
     "kicked": ("login", "main"),
@@ -577,6 +585,11 @@ def _act(action: tuple) -> bool:
         auto.press_key("esc")
         time.sleep(1.5)
         return True
+    if kind == "collapse_detail":
+        # ★ 2026-12-22（run52）：选择页「拥有祝福/方程」详情浮层 ⇒ 点「收起」（唯一实现在 runner）
+        from sr_od.app.div_uni.m7a_port import runner as _R_cd
+
+        return bool(_R_cd._close_choice_detail())
     if kind == "text":
         return _click_text_phys(action[1])
     if kind == "text_any":

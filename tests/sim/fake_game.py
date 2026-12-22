@@ -71,6 +71,9 @@ STATE_ROWS: dict[str, list[tuple[str, float, float]]] = {
                    ("取消", 0.45, 0.62), ("✕ 确认", 0.608, 0.621)],
     "phone_menu": [("商店", 0.80, 0.30), ("好友", 0.85, 0.30), ("委托", 0.90, 0.30),
                    ("背包", 0.80, 0.40)],
+    # ★ 2026-12-22（run52）：选择页的「拥有祝福/拥有方程」详情浮层（点「查看祝福与方程」展开）
+    "choice_detail": [("拥有祝福", 0.04, 0.04), ("查看方程详情", 0.93, 0.04),
+                      ("拥有方程", 0.04, 0.16), ("收起", 0.95, 0.29)],
     "unknown": [],
 }
 
@@ -118,6 +121,9 @@ TRANSITIONS: dict[tuple[str, str], str] = {
     ("in_run", "key:z"): "enemy_info",               # 按 Z 看敌人详情（会遮阶段行）
     ("guide", "click:差分宇宙"): "du_mode_select",     # 指南 → 差分宇宙 → 前往参与
     ("unknown", "tick"): "in_run",                    # unknown 是**过渡态**：等待后自行稳定
+    # ★ 2026-12-22（run52）：选择页「拥有祝福/方程」详情浮层 ↔ 收起
+    ("choice_page", "open_detail"): "choice_detail",
+    ("choice_detail", "click:收起"): "choice_page",
 }
 
 

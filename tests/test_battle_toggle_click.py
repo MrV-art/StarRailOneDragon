@@ -35,6 +35,7 @@ def _patch(monkeypatch, R, auto_seq, speed_seq, clicks):
     monkeypatch.setattr(battle_ui, "speed_state", _mk(speed_seq))
     monkeypatch.setattr(R, "_send_click_norm",
                         lambda x, y: clicks.append((round(x, 4), round(y, 4))) or True)
+    monkeypatch.setattr(R, "_in_battle_now", lambda *a, **k: True)   # 2026-12-22：点击前复核（默认视为仍在战斗）
     monkeypatch.setattr(R.time, "sleep", lambda s: None)
 
 
@@ -93,3 +94,15 @@ def test_loop_does_not_force_reset_while_in_battle():
         encoding="utf-8")
     assert "卡住但仍在战斗中 ⇒ 不强制重置" in src
     assert "if _in_battle_now():" in src
+
+def test_no_click_when_switched_to_choice_overlay(monkeypatch):
+    """2026-12-22（run52 实机 ×2）：步首是战斗帧，读开关时画面已切到「选择祝福/奇迹」页 ⇒ 不点。
+    修前：点在 (0.865,0.06) 正好命中「查看祝福与方程」→ 展开「拥有祝福/方程」浮层 → unknown 卡 165s 强制重置。
+    """
+    R = _R()
+    clicks = []
+    _patch(monkeypatch, R, [("off", 0.9)], [("off", 0.9)], clicks)
+    monkeypatch.setattr(R, "_in_battle_now", lambda *a, **k: False)
+    out = R._ensure_battle_toggles("战斗中")
+    assert clicks == [], clicks
+    assert "不在战斗" in out, out
