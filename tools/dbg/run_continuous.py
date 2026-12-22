@@ -13,6 +13,9 @@
 用法：
     python tools/dbg/run_continuous.py --minutes 10
     python tools/dbg/run_continuous.py --minutes 10 --log .log/continuous.log
+
+★ 2026-12-22（作者）：默认 **一局就停**（`--max-runs` 默认 1）—— 一局结算回大厅后主循环结束，
+  不再自动开下一局；要像以前那样预算内一直接着打，传 `--max-runs 0`。
 """
 from __future__ import annotations
 
@@ -38,6 +41,8 @@ def main() -> int:
     ap.add_argument("--minutes", type=float, default=10.0, help="时间预算（分钟）")
     ap.add_argument("--log", default="", help="日志文件（默认只打到控制台）")
     ap.add_argument("--no-enter", action="store_true", help="不自动进场（已经在局内时用）")
+    ap.add_argument("--max-runs", type=int, default=1,
+                    help="最多打几局（默认 1 = 一局就停；0 = 不限，按 --minutes 预算一直连跑）")
     args = ap.parse_args()
 
     if args.log:
@@ -72,7 +77,7 @@ def main() -> int:
     du.process_battle_stage_finish = types.MethodType(runner._our_stage_finish, du)
     try:
         print(f"[连续] 开始跑，预算 {args.minutes} 分钟，阶段={runner._stage_label()}", flush=True)
-        ok = runner._our_loop(du, max_minutes=args.minutes)
+        ok = runner._our_loop(du, max_minutes=args.minutes, max_runs=args.max_runs)
         print(f"[连续] 结束 ok={ok} 阶段={runner._stage_label()}", flush=True)
         if ok is None:
             # ★ 2026-12-15：`_our_loop` 里一个裸 return 会让它返回 None（不是 True/False），

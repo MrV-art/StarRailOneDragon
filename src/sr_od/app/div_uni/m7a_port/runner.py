@@ -10272,8 +10272,15 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
     return False, detail
 
 
-def _our_loop(self, max_minutes: float = 120.0) -> bool:
+def _our_loop(self, max_minutes: float = 120.0,
+              max_runs: int = 0) -> bool:
     """自研主循环：OCR 阶段行分发 + **显式状态机**（M2）。
+
+    ``max_runs``（2026-12-22 作者）：**最多打几局**。0 = 不限（按 ``max_minutes`` 预算一直跑，
+    应用/旧入口默认不变）；``run_continuous.py --max-runs`` 默认 1 ⇒ 默认**一局就停**。
+    计数：看到结算页（settle_report）⇒ 本局结束；回到大厅（world=LOBBY）计 1 局；
+    打满就在大厅结束（不点「开始游戏」、不再自动开下一局）。
+
 
     与旧版的区别（M2，2026-11-25）：
       * 每轮把"看到的"归纳成 ``(world, task, stage)`` 三元组喂给 ``fsm.Machine``；
@@ -10301,6 +10308,12 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
     # 昂贵判据（YOLO/模板）节流：1.5 秒刷新一次，避免把主循环拖成 5 秒/轮
     cache = {"t": 0.0, "door": False, "size": None, "f": False,
              "icon": False, "enemy": False, "panel": None}
+    # ★ 2026-12-22（作者：「为什么跑完一局又自动开下一局，我明明没下指令」）：`max_runs` 计数。
+    #   0 = 不限（按时间预算一直跑；应用/旧入口默认不变）；run_continuous.py 的 --max-runs 默认 1。
+    #   口径：看到结算页 settle_report ⇒ 本局结束；回到大厅（world=LOBBY）计 1 局；
+    #   打满 max_runs 就在大厅结束（不点「开始游戏」、不再自动开下一局）。
+    _runs_done = 0
+    _settle_seen = False
 
     def refresh(panel_name):
         now = time.monotonic()
@@ -10412,6 +10425,14 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
         elif key is not None:
             refresh(None)
         world = world_of(in_run_now, key is not None)
+        # ★ 2026-12-22：一局结算完回到大厅 ⇒ 第 N 局完成；到上限就结束（不再自动开下一局）
+        if _settle_seen and world == _fsm.WORLD_LOBBY:
+            _settle_seen = False
+            _runs_done += 1
+            log.info("一局结算完成（第 %d 局）⇒ 已回到大厅", _runs_done)
+            if max_runs and _runs_done >= max_runs:
+                log.info("已打满 max_runs=%d 局 ⇒ 主循环结束（不自动开下一局）", max_runs)
+                return True
         # 进展指纹里要用"事件框数"（作者裁定 A）：放在构造 Obs 之前算
         try:
             from sr_od.app.div_uni.m7a_port import event_templates as _et_sig
@@ -10500,6 +10521,8 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
             try:
                 _out_none = flow_step_once()
                 log.info("连续跑·单步（无阶段行）：%s", _out_none)
+                if "settle_report" in (_out_none or ""):
+                    _settle_seen = True        # 本局结算页（settle_report）出现 ⇒ 本局结束
             except Exception as exc:             # noqa: BLE001
                 log.warning("单步决策异常（无阶段行）：%s: %s", type(exc).__name__, exc)
             time.sleep(2.0)
@@ -10524,6 +10547,8 @@ def _our_loop(self, max_minutes: float = 120.0) -> bool:
             _step_ok = bool(_step_out) and not any(
                 k in _step_out for k in ("暂不处理", "fail-closed", "抓帧失败"))
             log.info("连续跑·单步：%s", _step_out)
+            if "settle_report" in (_step_out or ""):
+                _settle_seen = True            # 本局结算页（settle_report）出现 ⇒ 本局结束
         except Exception as exc:             # noqa: BLE001
             log.warning("单步决策异常（回退旧处理器）：%s: %s", type(exc).__name__, exc)
             _step_ok = False
