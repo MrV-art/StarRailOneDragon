@@ -1689,6 +1689,10 @@ def _approach_and_attack(self, max_steps: int = 10) -> bool:
         if auto.find_element(STAGE_TEMPLATE, "image", 0.9, crop=STAGE_CROP) is None:
             log.info("阶段图标消失 ⇒ 已进入战斗（第 %d 步）", step)
             return True
+        # ★ 2026-12-22：同上 —— 阶段图标有时在战斗里仍可见（宽容度 0.9）⇒ 再用战斗 HUD 复核。
+        if _in_battle_now():
+            log.info("战斗 HUD 已出现 ⇒ 已进入战斗（第 %d 步）", step)
+            return True
         _walk(1.5, sprint=False, stop_on_enemy=False)
         if auto.find_element(STAGE_TEMPLATE, "image", 0.9, crop=STAGE_CROP) is None:
             log.info("阶段图标消失 ⇒ 已进入战斗（第 %d 步前压后）", step)
@@ -6016,6 +6020,14 @@ def _battle_step(max_walk: float = 3.0) -> str:
     #   现在：看见过敌人 ⇒ 循环内不再重探，直接「小步(0.3s W) → 左键 → 等 0.8s 读阶段行」×_ATTACK_TRIES。
     _tries = 0
     for _tries in range(1, _ATTACK_TRIES + 1):
+        # ★ 2026-12-22（run52 07:12 实录；待办「开怪前先 _in_battle_now」）：**每次平A 前先问是不是已经在打**。
+        #   战斗里阶段行常读成残串（'1/3'/'2/3'）⇒ `_stage_key()`=None ⇒ 旧判据只能靠点后那一次
+        #   `_in_battle_now()`；而 HUD 裁区里的『我方行动中』/『战技点』不是每帧都读得到
+        #   ⇒ 旧版白点 8 次「小步+平A」（run52 07:12:06→07:12:46 ≈40 s）。点前多问一次，HUD 一出现就收手。
+        if _in_battle_now():
+            _log_battle_toggles("进战")
+            return (f"开怪成功：第 {_tries} 次「贴近+平A」前已确认在战斗中"
+                    f"（阶段行 {key0!r} → {_stage_text()!r}）")
         try:
             _park_cursor_mid()
         except Exception:                              # noqa: BLE001
@@ -6024,7 +6036,12 @@ def _battle_step(max_walk: float = 3.0) -> str:
         _left_click()
         time.sleep(0.8)
         k = _stage_key()
-        if _entered_battle(key0, k):
+        _in_bt = _entered_battle(key0, k)
+        if not _in_bt and k is not None and _in_battle_now():
+            # k==key0（阶段行还读得到、没变）也可能已经在打（自动战斗 HUD）：补一次 HUD 判据。
+            # k is None 时 `_entered_battle` 已问过 `_in_battle_now`，这里不再重复问（避免同帧两次把滞回直接顶翻）。
+            _in_bt = True
+        if _in_bt:
             _log_battle_toggles("进战")
             return f"开怪成功：第 {_tries} 次「贴近+平A」（阶段行 {key0!r} → {_stage_text()!r}）"
         auto.press_key_down("w")
@@ -6136,6 +6153,12 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
             # 2026-11-29 14:2x（作者：差分宇宙的怪站着不动；攻击距离因角色而异）：
             #   攻击 → 小幅前进 → 再攻击，最多 10 步（约 4 米）。
             for _ in range(10):
+                # ★ 2026-12-22：平A 前先问是不是已经在打（同 `_battle_step`：阶段行残串 '1/3' 时
+                #   `_entered_battle` 只能靠 HUD 复核，而 HUD 不是每帧都读得到 ⇒ 会白点到 10 次）。
+                if _in_battle_now():
+                    log.info("开怪成功：平A 前已确认在战斗中（阶段行 %r → %r）", key0, _stage_text())
+                    _log_battle_toggles("进战")
+                    return True
                 _park_cursor_mid()
                 time.sleep(0.1)
                 _left_click()
@@ -6144,7 +6167,7 @@ def _battle_engage_by_z(self, max_seconds: float = 60.0) -> bool:
                 # ★ 2026-11-28 16:1x 实机误报：进战瞬间阶段行从 None 变 ''，原来 `k is None` 就判成功
                 #   （日志 '阶段行变化（None → \'\'）'）⇒ 平A没打中也以为开怪了。
                 #   正确语义：**之前必须看得到阶段行**，之后『消失』或『内容变了』才算进战。
-                if _entered_battle(key0, k):
+                if _entered_battle(key0, k) or (k is not None and _in_battle_now()):
                     log.info("开怪成功：阶段行变化（%r → %r）", key0, _stage_text())
                     _log_battle_toggles("进战")
                     return True

@@ -205,6 +205,43 @@ def test_battle_step_engages_when_enemy_visible(monkeypatch):
     assert isinstance(out, str) and out
 
 
+def test_battle_step_checks_hud_before_click(monkeypatch):
+    """2026-12-22 run52 07:12：**平A 前先 `_in_battle_now()`** —— HUD 已出现就一次都不点。"""
+    R = _battle_step_env(monkeypatch, door="closed", see=True, attack=True)
+    st = {"n": 0}
+
+    def _in_bt():
+        st["n"] += 1
+        return st["n"] >= 2      # 入口那次（没进循环）False；循环头那次 True
+
+    monkeypatch.setattr(R, "_in_battle_now", _in_bt, raising=False)
+    click = _Stub()
+    monkeypatch.setattr(R, "_left_click", click, raising=False)
+    monkeypatch.setattr(R.time, "sleep", lambda *a, **k: None)
+    out = R._battle_step()
+    assert click.calls == [], "已确认在战斗时不许再平A：%s" % (out,)
+    assert "已确认在战斗中" in out, out
+
+
+def test_battle_step_hud_check_after_click_when_stage_unchanged(monkeypatch):
+    """点后阶段行还读得到（k==key0、没变）⇒ 也要用 HUD 复核进战（run52 残串的同类路径）。"""
+    R = _battle_step_env(monkeypatch, door="closed", see=True, attack=True)
+    st = {"clicked": 0}
+
+    def _in_bt():
+        return st["clicked"] >= 1      # 点完第一下 HUD 才出现
+
+    def _click(*a, **k):
+        st["clicked"] += 1
+
+    monkeypatch.setattr(R, "_in_battle_now", _in_bt, raising=False)
+    monkeypatch.setattr(R, "_left_click", _click, raising=False)
+    monkeypatch.setattr(R.time, "sleep", lambda *a, **k: None)
+    out = R._battle_step()
+    assert st["clicked"] == 1, "HUD 出现后应立即收手：%s" % (out,)
+    assert "开怪成功" in out, out
+
+
 # ────────────────────────── _flow_step_once_raw ──────────────────────────
 
 
