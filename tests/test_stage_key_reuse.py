@@ -110,7 +110,7 @@ def test_flow_seen_open_calls_pass_stage_text():
     from sr_od.app.div_uni.m7a_port import runner as R
 
     src = _code_only(inspect.getsource(R._flow_step_once_raw))
-    assert "_mark_door_seen_open(stage_text)" in src
+    assert "_mark_door_seen_open(stage_text, box=" in src
     assert "_door_seen_recently(stage_text)" in src
     assert "_mark_door_seen_open()" not in src
     assert "_door_seen_recently()" not in src

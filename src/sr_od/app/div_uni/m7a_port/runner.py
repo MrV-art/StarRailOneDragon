@@ -4084,8 +4084,12 @@ def _find_door_by_eye_anchor(bgr=None):
     return best[1], best[2], best[0]
 
 
-def _find_eyes_by_template(bgr=None):
+def _find_eyes_by_template(bgr=None, roi=None):
     """用**4K 眼球模板**找随意门（主判据，2026-11-28 21:x 起）。
+
+    :param roi: 可选 `(x1, y1, x2, y2)`（**全帧像素**坐标）—— 只在这次扫（优化 #1-C，2026-12-23）：
+        上一步刚见过睁眼门时由 `_door_roi_hint()` 给出保守窗口；尺度标定/门宽闸门仍按**全帧宽**算，
+        返回框仍是全帧坐标。ROI 没命中 ⇒ 调用方 `_find_door_by_eyes` 立刻回退整帧重扫（结果不降级）。
 
     为什么换模板法
     --------------
@@ -4125,6 +4129,20 @@ def _find_eyes_by_template(bgr=None):
     fh, fw = gray.shape[:2]
     frame_rel = fw / 3840.0                  # 4K = 1.0，1920 归一化 = 0.5
 
+    # ★ 2026-12-23（优化 #1-C）：给了 roi 就只在这块里做模板匹配（坐标仍按全帧、尺度仍按全帧宽）。
+    _ox, _oy = 0, 0
+    if roi is not None:
+        try:
+            _rx1, _ry1, _rx2, _ry2 = (int(v) for v in roi)
+            _rx1, _ry1 = max(0, _rx1), max(0, _ry1)
+            _rx2, _ry2 = min(fw, _rx2), min(fh, _ry2)
+            if _rx2 - _rx1 >= 16 and _ry2 - _ry1 >= 16:
+                gray = gray[_ry1:_ry2, _rx1:_rx2]
+                _ox, _oy = _rx1, _ry1
+        except Exception:                    # noqa: BLE001
+            _ox, _oy = 0, 0
+    gh, gw = gray.shape[:2]
+
     best = (0.0, None, 0.0)                  # (score, box, eye_d)
 
     # ★★★ 2026-11-29 22:4x（作者裁定 A1）：**半分辨率预扫**。
@@ -4133,7 +4151,7 @@ def _find_eyes_by_template(bgr=None):
     #   所以：先在 1/2 图上把 27 档全扫一遍（不漏档位！之前"只挑7档"才导致近门漏检），
     #   拿到最高分档位后，再回 4K 只对 ±1 档做精细匹配（3×138ms）。
     #   总耗时 ≈ 0.84 + 0.42 ≈ 1.3s（原来 4.1s），召回保持（档位没被跳过）。
-    _half_w, _half_h = max(1, fw // 2), max(1, fh // 2)
+    _half_w, _half_h = max(1, gw // 2), max(1, gh // 2)
     gray_half = cv2.resize(gray, (_half_w, _half_h), interpolation=cv2.INTER_AREA)
     _prescan = (0.0, 0)                      # (score, scale_index)
     for _idx, _base in enumerate(EYE_SCALES):
@@ -4156,7 +4174,7 @@ def _find_eyes_by_template(bgr=None):
     for base in _cand_scales:
         k = base * frame_rel
         side = int(round(tpl.shape[1] * k))
-        if side < 12 or side >= min(fh, fw):
+        if side < 12 or side >= min(gh, gw):
             continue
         tt = cv2.resize(tpl, (side, side), interpolation=cv2.INTER_AREA)
         res = cv2.matchTemplate(gray, tt, cv2.TM_CCOEFF_NORMED)
@@ -4166,7 +4184,7 @@ def _find_eyes_by_template(bgr=None):
             _, mx, _, loc = cv2.minMaxLoc(work)
             if mx < EYE_NCC_MIN:
                 break
-            peaks.append((mx, loc[0] + side / 2.0, loc[1] + side / 2.0))
+            peaks.append((mx, loc[0] + side / 2.0 + _ox, loc[1] + side / 2.0 + _oy))
             x0 = max(0, loc[0] - side // 2)
             y0 = max(0, loc[1] - side // 2)
             work[y0:y0 + side, x0:x0 + side] = -1.0
@@ -4252,13 +4270,13 @@ def _door_occluded(box, bgr=None) -> bool:
 
 
 def _door_state_stable(frame, *, kind: str = "", stage: str = "",
-                       prompt_whitelist: bool = False):
+                       prompt_whitelist: bool = False, roi=None):
     """带记忆的**门状态**判定（作者 2026-12-01 拍板的滞回方案）。
 
     :return: ``(state, box, rule)``；state ∈ {open, closed, unknown}
     """
     try:
-        raw_state, box = _door_lock_state(bgr=frame)
+        raw_state, box = _door_lock_state(bgr=frame, roi=roi)
     except Exception:                        # noqa: BLE001
         raw_state, box = None, None
     has_eyes = (raw_state == "open")
@@ -4277,7 +4295,7 @@ _DOOR_SEEN_OPEN: dict = {}
 _DOOR_SEEN_OPEN_HOLD = 2
 
 
-def _mark_door_seen_open(stage_text: str | None = None) -> None:
+def _mark_door_seen_open(stage_text: str | None = None, box=None) -> None:
     """记下「刚见过睁眼门」（flow 算出 门态=open 时调）。只记流程序号与区域键。
 
     :param stage_text: flow 本步已读到的阶段行文本（`_flow_step_once_raw(stage_text=...)` 传下来）
@@ -4289,6 +4307,7 @@ def _mark_door_seen_open(stage_text: str | None = None) -> None:
         area = ""
     _DOOR_SEEN_OPEN["seq"] = _FLOW_SEQ
     _DOOR_SEEN_OPEN["area"] = area
+    _DOOR_SEEN_OPEN["box"] = box          # 优化 #1-C：下一步的保守 ROI 提示（`_door_roi_hint`）
 
 
 def _door_seen_recently(stage_text: str | None = None) -> bool:
@@ -4314,6 +4333,84 @@ def _door_seen_recently(stage_text: str | None = None) -> bool:
     return True
 
 
+# ---- 优化 #1-C（2026-12-23）：门搜索 ROI（保守）-----------------------------------------------
+#: ROI 命中/回退统计（只记）
+_DOOR_ROI_STATS = {"hit": 0, "miss": 0}
+
+#: ROI 最小窗口（保守；作者 2026-12-23：「一开始先保守一点，我担心 ROI 太小学别不到」）
+DOOR_ROI_MIN_W_RATIO = 0.60
+DOOR_ROI_MIN_H_RATIO = 0.70
+
+
+def _note_door_roi(hit: bool) -> None:
+    """记一次 ROI 结果；未命中回退时打日志（前 5 次 + 每 20 次），便于看窗口够不够大。"""
+    try:
+        _DOOR_ROI_STATS["hit" if hit else "miss"] += 1
+        if not hit:
+            _n = _DOOR_ROI_STATS["miss"]
+            if _n <= 5 or _n % 20 == 0:
+                log.info("门 ROI 未命中 ⇒ 回退整帧重扫（累计 miss=%d hit=%d）",
+                         _n, _DOOR_ROI_STATS["hit"])
+    except Exception:                        # noqa: BLE001
+        pass
+
+
+def _door_roi_from_box(box, fw: int, fh: int):
+    """上次睁眼门框 → 保守 ROI（全帧像素 `(x1,y1,x2,y2)`）；算不出就 None。
+
+    保守口径：框外各扩 max(15% 帧宽, 0.5×框宽) / max(15% 帧高, 0.4×框高)；
+    且窗口不小于 60% 帧宽 × 70% 帧高（围绕框中心扩）。
+    """
+    try:
+        (x1, y1), (x2, y2) = box
+        bw, bh = float(x2 - x1), float(y2 - y1)
+        if bw <= 0 or bh <= 0:
+            return None
+        mx = max(0.15 * fw, 0.5 * bw)
+        my = max(0.15 * fh, 0.4 * bh)
+        cx, cy = (float(x1) + float(x2)) / 2.0, (float(y1) + float(y2)) / 2.0
+        rx1, ry1, rx2, ry2 = x1 - mx, y1 - my, x2 + mx, y2 + my
+        min_w, min_h = DOOR_ROI_MIN_W_RATIO * fw, DOOR_ROI_MIN_H_RATIO * fh
+        if rx2 - rx1 < min_w:
+            rx1, rx2 = cx - min_w / 2.0, cx + min_w / 2.0
+        if ry2 - ry1 < min_h:
+            ry1, ry2 = cy - min_h / 2.0, cy + min_h / 2.0
+        rx1, ry1 = max(0, int(rx1)), max(0, int(ry1))
+        rx2, ry2 = min(int(fw), int(round(rx2))), min(int(fh), int(round(ry2)))
+        if rx2 - rx1 < 16 or ry2 - ry1 < 16:
+            return None
+        return (rx1, ry1, rx2, ry2)
+    except Exception:                        # noqa: BLE001
+        return None
+
+
+def _door_roi_hint(stage_text: str | None = None):
+    """本步找门用的**保守 ROI**（全帧像素）；拿不准 ⇒ None（=整帧，行为同旧）。
+
+    条件（与「刚见过睁眼门」同一预算）：最近一步（≤ `_DOOR_SEEN_OPEN_HOLD` 步、同区域）门态=open
+    且记过门框。区域用 `_current_area_key(stage_text)` 复用本步阶段行（不再 OCR）。
+    """
+    try:
+        seq = _DOOR_SEEN_OPEN.get("seq")
+        box = _DOOR_SEEN_OPEN.get("box")
+        if seq is None or box is None or _FLOW_SEQ <= 0:
+            return None
+        age = _FLOW_SEQ - int(seq)
+        if age < 0 or age > _DOOR_SEEN_OPEN_HOLD:
+            return None
+        area0 = _DOOR_SEEN_OPEN.get("area") or ""
+        area1 = _current_area_key(stage_text) or ""
+        if area0 and area1 and area0 != area1:
+            return None
+        frame = _frame_grab()
+        if frame is None:
+            return None
+        fh, fw = frame.shape[:2]
+        return _door_roi_from_box(box, fw, fh)
+    except Exception:                        # noqa: BLE001
+        return None
+
+
 def _door_prompt_open(bgr) -> bool:
     """提示带里是否读到「随意门」—— 门的**第三条判据**（近/斜角：眼睛模板与粉体模板都失手）。
 
@@ -4332,7 +4429,7 @@ def _door_prompt_open(bgr) -> bool:
     return False
 
 
-def _door_lock_state(bgr=None, box=None):
+def _door_lock_state(bgr=None, box=None, roi=None):
     """判断随意门是**睁眼（可交互）**还是**闭眼（未解锁）**，返回 ``(state, box)``。
 
     ★ 2026-11-28 20:3x（作者手动验证）：「门闭眼是因为没交互完事件」。
@@ -4358,7 +4455,7 @@ def _door_lock_state(bgr=None, box=None):
     #   认识：**几何法只是二次验证，不该否决"看见眼睛"这个强证据**（模板匹配本身就是拿眼睛当模板）。
     _by_eyes = None
     try:
-        _by_eyes = _find_door_by_eyes(bgr=bgr)
+        _by_eyes = _find_door_by_eyes(bgr=bgr, roi=roi)
     except Exception:                        # noqa: BLE001
         _by_eyes = None
     if _by_eyes is not None:
@@ -4425,7 +4522,7 @@ def _door_lock_state(bgr=None, box=None):
     return None, box
 
 
-def _find_door_by_eyes(bgr=None, min_d: int = 0, max_d: int = 0):
+def _find_door_by_eyes(bgr=None, min_d: int = 0, max_d: int = 0, roi=None):
     """**直接用「两只白眼」在整帧里找随意门**，返回门框 ``((x1,y1),(x2,y2))`` 或 None。
 
     为什么改成"从眼睛找门"
@@ -4455,9 +4552,17 @@ def _find_door_by_eyes(bgr=None, min_d: int = 0, max_d: int = 0):
     #   所以先试模板，失败才落到下面的几何判据（保留以兼容 1080p 与异常画面）。
     if EYE_TEMPLATE_ENABLE and bgr is not None:
         try:
-            _tb, _td, _ts = _find_eyes_by_template(bgr=bgr)
+            _tb, _td, _ts = _find_eyes_by_template(bgr=bgr, roi=roi)
             if _tb is not None:
+                if roi is not None:
+                    _note_door_roi(True)
                 return _tb
+            if roi is not None:
+                # ★ 2026-12-23（优化 #1-C，保守）：ROI 没命中 ⇒ 立刻回退整帧重扫（结果不降级）
+                _tb, _td, _ts = _find_eyes_by_template(bgr=bgr)
+                if _tb is not None:
+                    _note_door_roi(False)
+                    return _tb
             # ★ 2026-12-16（作者 D1）：**预扫最高分不够就不跑锚点兜底**（级联/coarse-to-fine）。
             #   锚点自己放宽到 EYE_ANCHOR_MIN=0.45 才收峰；半分辨率预扫留 15% 余量都够不着它的 85%
             #   ⇒ 4K 全分辨率也够不着 ⇒ 白扫 27 档（实测 4.2~4.6s/无门帧，作者 17:57 定 D1）。
@@ -11277,14 +11382,15 @@ def _flow_step_once_raw(dry: bool = False, stage_text: str | None = None) -> str
         # ★ 2026-12-01（作者拍板）：改用**带记忆的滞回判定**（防遮挡/单帧误判）
         _door_state, _door_box, _door_rule = _door_state_stable(
             frame, kind=kind, stage=_area_now,
-            prompt_whitelist=bool(_lab and _should_press_f(_lab)))
+            prompt_whitelist=bool(_lab and _should_press_f(_lab)),
+            roi=_door_roi_hint(stage_text))
         print(f"    flow 门态：state={_door_state} rule={_door_rule}", flush=True)
     except Exception as _e_dl:                        # noqa: BLE001
         log.debug("门锁状态判定失败：%s", _e_dl)
         _door_state, _door_box, _door_rule = None, None, "error"
     # ★ 2026-12-22（作者裁 C）：记「刚见过睁眼门」——下一步漏检时 `_battle_step` / 盲走分支**不盲走**（原地重判）
     if _door_state == "open":
-        _mark_door_seen_open(stage_text)
+        _mark_door_seen_open(stage_text, box=_door_box)
 
     # ★ 2026-12-01（作者裁定 A）：**一次算好"过滤后的画框数"**，战斗分支与决策表共用，
     #   避免同一概念在两个分支里取不同口径（实测被 1 个假候选挡住开怪）。
