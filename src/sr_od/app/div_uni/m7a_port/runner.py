@@ -4411,6 +4411,22 @@ def _door_roi_hint(stage_text: str | None = None):
         return None
 
 
+def _should_check_enemy(stage_text: str | None = None) -> bool:
+    """主循环 refresh 里「要不要跑 `_see_enemy()`（模板 + 两级 ROI OCR ≈1.3 s/次）」的闸门。
+
+    ★ 2026-12-23（优化 #1-D，作者确认）：既有规则**「门已睁眼 ⇒ 本区已清完」**（`_battle_step` 同款）
+      ⇒ 刚见过睁眼门（≤ `_DOOR_SEEN_OPEN_HOLD` 步、同区域）的走门步里本区没有怪，`obs.enemy` 必为 False；
+      没必要每步花 ~1.08 s 做两级 OCR 去确认「没有名牌」。其余步骤一律照旧查（返回 True）。
+      `stage_text` 传本步已读的阶段行 → `_current_area_key(stage_text)` 不再 OCR。
+    """
+    try:
+        if _door_seen_recently(stage_text):
+            return False
+    except Exception:                        # noqa: BLE001
+        pass
+    return True
+
+
 def _door_prompt_open(bgr) -> bool:
     """提示带里是否读到「随意门」—— 门的**第三条判据**（近/斜角：眼睛模板与粉体模板都失手）。
 
@@ -10436,7 +10452,7 @@ def _our_loop(self, max_minutes: float = 120.0,
     _runs_done = 0
     _settle_seen = False
 
-    def refresh(panel_name):
+    def refresh(panel_name, stage_text=None):
         now = time.monotonic()
         cache["panel"] = panel_name
         if now - cache["t"] < 1.5:
@@ -10455,6 +10471,10 @@ def _our_loop(self, max_minutes: float = 120.0,
         # 但 `_see_enemy()` 是**无参**模块函数 ⇒ TypeError 被 except 吞掉 ⇒ 敌人永远记"无"，
         # 诊断会失真。三个判据统一按"无参"调用。
         for key_name, fn in (("f", _f_prompt), ("icon", _door_icon), ("enemy", _see_enemy)):
+            if key_name == "enemy" and not _should_check_enemy(stage_text):
+                # ★ 2026-12-23（优化 #1-D）：刚见过睁眼门 ⇒ 本区已清完 ⇒ 无怪可判（跳过 ~1.08 s 两级 OCR）
+                cache["enemy"] = False
+                continue
             try:
                 cache[key_name] = bool(fn())
             except Exception as exc:         # noqa: BLE001
@@ -10542,9 +10562,9 @@ def _our_loop(self, max_minutes: float = 120.0,
             in_run_now = key is not None
         if panel_name:
             quiet = 0
-            refresh(panel_name)
+            refresh(panel_name, text)
         elif key is not None:
-            refresh(None)
+            refresh(None, text)
         world = world_of(in_run_now, key is not None)
         # ★ 2026-12-22：一局结算完回到大厅 ⇒ 第 N 局完成；到上限就结束（不再自动开下一局）
         if _settle_seen and world == _fsm.WORLD_LOBBY:
