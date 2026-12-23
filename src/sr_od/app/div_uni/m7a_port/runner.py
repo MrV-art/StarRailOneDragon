@@ -2297,8 +2297,14 @@ def _door_walk_step(step_s: float, w_before: int) -> int:
                  int(w_before or 0))
     _t0 = time.monotonic()
     _send_key_raw("w", up=False)
-    time.sleep(step_s)
-    _send_key_raw("w", up=True)
+    try:
+        time.sleep(step_s)
+    finally:
+        # ★ 2026-12-23（run59 12:06 走过门事故的防再犯）：原写法是「按下 W → sleep → 松开 W」线性三行。
+        #   当天我 job_kill 正落在 sleep 里（强杀不跑 finally/atexit）→ keyup 没发出 ⇒ W 按着 ~10 s
+        #   ⇒ 角色一路走过门。强杀那一路只能靠操作侧「kill 完立刻 release_keys.py」；
+        #   这里先包 try/finally，兜住异常路径（中途抛异常也会松 W）。
+        _send_key_raw("w", up=True)
     _hold = time.monotonic() - _t0
     _DOOR_STEP_PREV = {"step_s": float(step_s), "hold": _hold, "w": int(w_before or 0)}
     return int(w_before or 0)
