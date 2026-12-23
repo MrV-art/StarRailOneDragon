@@ -42,7 +42,7 @@ def _run_loop(monkeypatch):
 
     calls = {"n": 0}
 
-    def _flow_step_once():
+    def _flow_step_once(*a, **k):
         calls["n"] += 1
         return "flow#x 12:00:00 界面=unknown ⇒ **不动作**（fail-closed）"
 

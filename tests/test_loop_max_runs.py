@@ -37,7 +37,7 @@ def _run_loop(monkeypatch, max_runs):
 
     calls = {"n": 0}
 
-    def _flow_step_once():
+    def _flow_step_once(*a, **k):
         calls["n"] += 1
         # 第 1 步：结算页（settle_report）出现；之后都是大厅里的普通步骤
         if calls["n"] == 1:

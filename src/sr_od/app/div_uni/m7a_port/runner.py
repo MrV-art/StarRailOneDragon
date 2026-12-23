@@ -2913,10 +2913,14 @@ def _remember_area_type(key) -> None:
         _LAST_AREA_TYPE["key"] = (key[0], key[1])
 
 
-def _area_needs_engage_first() -> bool:
-    """当前区域是不是"必须先开怪"的类型。"""
+def _area_needs_engage_first(stage_text: str | None = None) -> bool:
+    """当前区域是不是"必须先开怪"的类型。
+
+    :param stage_text: 本步开头已读到的阶段行文本（`_flow_step_once_raw(stage_text=...)` 传下来）；
+        None = 没传（单步/影子/其它调用方）→ 照旧现读 `_stage_key()`。
+    """
     try:
-        k = _stage_key()
+        k = _stage_key(stage_text)
         if k is None:
             return False
         _remember_area_type(k)
@@ -2926,8 +2930,8 @@ def _area_needs_engage_first() -> bool:
         return False
 
 
-def _current_area_key() -> str:
-    k = _stage_key()
+def _current_area_key(stage_text: str | None = None) -> str:
+    k = _stage_key(stage_text)
     if k is None:
         return ""
     return f"{k[0]}/{k[1]}|{k[3] or ''}"
@@ -10525,7 +10529,7 @@ def _our_loop(self, max_minutes: float = 120.0,
             #   ⇒ 单步与连续跑不是同一套（G2 的委托在连续跑里白做）。
             #   flow 自己会 fail-closed（unknown ⇒ 不动作）；异常照旧记日志、sleep 2 秒再继续。
             try:
-                _out_none = flow_step_once()
+                _out_none = flow_step_once(stage_text=text)
                 log.info("连续跑·单步（无阶段行）：%s", _out_none)
                 if "settle_report" in (_out_none or ""):
                     _settle_seen = True        # 本局结算页（settle_report）出现 ⇒ 本局结束
@@ -10549,7 +10553,7 @@ def _our_loop(self, max_minutes: float = 120.0,
         _step_out = ""
         _step_ok = False
         try:
-            _step_out = flow_step_once()
+            _step_out = flow_step_once(stage_text=text)
             _step_ok = bool(_step_out) and not any(
                 k in _step_out for k in ("暂不处理", "fail-closed", "抓帧失败"))
             log.info("连续跑·单步：%s", _step_out)
@@ -10902,8 +10906,12 @@ def _pick_event_box(frame, boxes, fp_locked=None):
     return best, _box_fingerprint(frame, best), "new"
 
 
-def flow_step_once() -> str:
+def flow_step_once(stage_text: str | None = None) -> str:
     """**自动化单步**（外层包装）：给结论加上序号与时间戳，便于按序号核对日志。
+
+    :param stage_text: 主循环本步开头已读到的阶段行文本（`_our_loop` 传）→ 透传给
+        `_flow_step_once_raw(stage_text=...)`；flow 里**动作之前**的只读判据复用它（不再重复 OCR）。
+        None = 没传（`step.py` 单步 / 影子 等）→ 照旧现读。
 
     ★ 作者 2026-11-30 要求：日志里每条结论必须唯一可识别 ——
       之前用 `tail | grep` 读日志会读到上一条旧行，导致误判"cx 乱跳"。
@@ -10935,7 +10943,7 @@ def flow_step_once() -> str:
         _frame_path = ""
         _EVIDENCE_REC = None
     try:
-        body = _flow_step_once_raw()
+        body = _flow_step_once_raw(stage_text=stage_text)
     except Exception as exc:                        # noqa: BLE001
         body = f"异常 {type(exc).__name__}: {exc}"
     finally:
@@ -10997,18 +11005,23 @@ def _oracle_step_check(kind: str) -> None:
         log.warning("[动作后验] 主循环 %s：动作后没到预期节点：预期=%s 实际=%s", _src, _allow, kind)
 
 
-def _flow_step_once_raw(dry: bool = False) -> str:
+def _flow_step_once_raw(dry: bool = False, stage_text: str | None = None) -> str:
     """**自动化单步**：判界面 → 自己选一个动作 → 只做这一个 → 返回结论。
 
     :param dry: True = **影子模式**（作者 2026-12-13 C1a）：照常判界面/选动作，
         但所有输入（键盘/鼠标/点击，含 `auto` 包装层）都被吞掉并记录 ⇒
         用来和旧主循环 `div_uni_auto.run()` 做决策对照，不碰游戏。
+    :param stage_text: 本步开头主循环已读到的阶段行文本。**只给动作之前的只读判据复用**
+        （`_stage_key(stage_text)`）——动作前没发过输入 ⇒ 画面没变 ⇒ 与现读等价；
+        **动作之后**的读取（`_press_f_series` 按 F 后等阶段变化、`_battle_step()` 之后的
+        `_stage_key()`）仍走无参现读（发过输入画面就变了，不能复用）。
+        None = 没传（单步/影子/旧调用方）→ 全部照旧现读。
     """
     if dry:
         from sr_od.app.div_uni.m7a_port.shadow import shadow_input
 
         with shadow_input() as _sh:
-            _out = _flow_step_once_raw(dry=False)
+            _out = _flow_step_once_raw(dry=False, stage_text=stage_text)
             log.info("[影子] 决策=%r｜%s", _out, _sh.summary())
             return _out
     from sr_od.app.div_uni.m7a_port import move_policy as _mv   # 局部导入，避免依赖模块别名
@@ -11248,7 +11261,7 @@ def _flow_step_once_raw(dry: bool = False) -> str:
     # 读不到区域类型时**不拦**（保持旧行为），免得因为 OCR 抖动反而漏掉真事件。
     _area_now = ""
     try:
-        _k_area = _stage_key()
+        _k_area = _stage_key(stage_text)
         _area_now = _k_area[3] if _k_area else ""
     except Exception:                                  # noqa: BLE001
         _area_now = ""
@@ -11275,7 +11288,7 @@ def _flow_step_once_raw(dry: bool = False) -> str:
     #   正确语义：非 事件/奖励/遭遇 区**一律把画框当 0**（作者早已定过这条规则）。
     _area_now_bt = ""
     try:
-        _kk = _stage_key()
+        _kk = _stage_key(stage_text)
         _area_now_bt = (_kk[3] if _kk else "") or ""
     except Exception:                              # noqa: BLE001
         _area_now_bt = ""
@@ -11300,17 +11313,17 @@ def _flow_step_once_raw(dry: bool = False) -> str:
         # ★ 2026-12-01（作者裁定 A）：阶段行**读不到**时，用画面特征兜底判"是否战斗区"：
         #   顶部有 BOSS 名牌（"等级xx"）或 `_see_enemy()` 命中 ⇒ 也算战斗区。
         #   这样"阶段行刚好读空"不会让开怪分支失效（实测首领区就是这样漏掉的）。
-        _engage_area = _area_needs_engage_first()
+        _engage_area = _area_needs_engage_first(stage_text)
         # 记忆「最近一次解析到的区域类型」：阶段行**短暂读空**时用它兜底。
         # 实测 22:53 那一步就是这样漏掉战斗分支的：`_area_needs_engage_first()` 因
         # `_stage_key()` 读到 None 返回 False，而画面特征兜底只认 BOSS 名牌
         # （普通「战斗」区没有"等级xx"字样）=> 落到"小步搜索"，本该开怪。
         global _LAST_BATTLE_AREA
         try:
-            _area_key_bt = _current_area_key()
+            _area_key_bt = _current_area_key(stage_text)
         except Exception:                      # noqa: BLE001
             _area_key_bt = ""
-        _k_area_now = _stage_key()
+        _k_area_now = _stage_key(stage_text)
         if _k_area_now is not None:
             _LAST_BATTLE_AREA = any(t in (_k_area_now[3] or "") for t in BATTLE_AREA_TYPES)
         if not _engage_area:
@@ -11465,13 +11478,13 @@ def _flow_step_once_raw(dry: bool = False) -> str:
         if _door_seen_recently():
             return (f"**门态={_door_state}** 但刚见过睁眼门（≤{_DOOR_SEEN_OPEN_HOLD} 步内门态=open）"
                     " ⇒ 本轮不盲走，交回主循环原地重判门态（漏检兜底，非『本区无门』）")
-        _key_bw = _current_area_key() or ""
+        _key_bw = _current_area_key(stage_text) or ""
         # ★ 落盘读（单步跨进程有效；内存字典只当缓存，与磁盘合并取大值）
         _disk_bw = _load_blind_walk()
         _n_bw = max(int(_BLIND_WALK_COUNT.get(_key_bw, 0)), int(_disk_bw.get(_key_bw, 0)))
         try:
             # 复用 `_stage_key()`（唯一阶段行解析）：它第 4 段就是区域类型
-            _sk_bw = _stage_key()
+            _sk_bw = _stage_key(stage_text)
             _kind_bw = (_sk_bw[3] if _sk_bw else "") or ""
         except Exception:                      # noqa: BLE001
             _kind_bw = ""

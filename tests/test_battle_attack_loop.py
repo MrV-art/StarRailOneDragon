@@ -23,9 +23,9 @@ def test_seen_enemy_loops_attack_without_reprobing(monkeypatch):
     counts = {"click": 0, "probe": 0, "fast": 0, "slow": 0}
 
     monkeypatch.setattr(R, "_in_battle_now", lambda: False)
-    monkeypatch.setattr(R, "_current_area_key", lambda: "4/13|首领")
+    monkeypatch.setattr(R, "_current_area_key", lambda *a, **k: "4/13|首领")
     monkeypatch.setattr(R, "_door_lock_state", lambda bgr=None, box=None: ("closed", None))
-    monkeypatch.setattr(R, "_stage_key", lambda: ("4", "13", "", "首领"))
+    monkeypatch.setattr(R, "_stage_key", lambda *a, **k: ("4", "13", "", "首领"))
     monkeypatch.setattr(R, "_stage_text", lambda: "(4/13)第一位面-首领")
     monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: "frame")
     monkeypatch.setattr(R, "_load_engage_tried", lambda: {"4/13|首领"})

@@ -129,8 +129,8 @@ def _battle_step_env(monkeypatch, *, in_battle=False, door=None, see=False, prob
     monkeypatch.setattr(R, "_see_enemy", lambda *a, **k: see, raising=False)
     monkeypatch.setattr(R, "_see_enemy_fast", lambda *a, **k: see, raising=False)
     monkeypatch.setattr(R, "_probe_enemy_by_z", lambda *a, **k: probe, raising=False)
-    monkeypatch.setattr(R, "_current_area_key", lambda: area, raising=False)
-    monkeypatch.setattr(R, "_stage_key", lambda: ("13", "13", "", "首领"), raising=False)
+    monkeypatch.setattr(R, "_current_area_key", lambda *a, **k: area, raising=False)
+    monkeypatch.setattr(R, "_stage_key", lambda *a, **k: ("13", "13", "", "首领"), raising=False)
     monkeypatch.setattr(R, "_stage_text", lambda: "(13/13)第三位面-首领", raising=False)
     monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: "frame", raising=False)
     monkeypatch.setattr(R, "_left_click", _Stub(), raising=False)
@@ -294,7 +294,7 @@ def _flow_env(monkeypatch, *, kind="in_run", stage="(13/13)第三位面-首领",
     monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: "frame", raising=False)
     monkeypatch.setattr(R, "_screen_kind", lambda *a, **k: kind, raising=False)
     monkeypatch.setattr(R, "_stage_text", lambda: stage, raising=False)
-    monkeypatch.setattr(R, "_stage_key", lambda: ("13", "13", "", "首领"), raising=False)
+    monkeypatch.setattr(R, "_stage_key", lambda *a, **k: ("13", "13", "", "首领"), raising=False)
     monkeypatch.setattr(R, "_enumerate_events", lambda *a, **k: list(events), raising=False)
     monkeypatch.setattr(R, "_door_lock_state", lambda bgr=None: (door, ((1500, 500), (1900, 1400))),
                         raising=False)
@@ -356,8 +356,8 @@ def test_flow_blind_walk_graded_step(monkeypatch):
     """盲走按门宽分级（门宽 400 ⇒ W 1.40s；2026-12-21 全线×2）；真的进入盲走+走一步分支。"""
     R = _flow_env(monkeypatch, door="unknown", events=())
     monkeypatch.setattr(R, "_door_state_stable", lambda *a, **k: ("unknown", ((1500, 500), (1900, 1400)), "stub"), raising=False)
-    monkeypatch.setattr(R, "_current_area_key", lambda: "13/13|商店", raising=False)
-    monkeypatch.setattr(R, "_stage_key", lambda: ("13", "13", "", "商店"), raising=False)
+    monkeypatch.setattr(R, "_current_area_key", lambda *a, **k: "13/13|商店", raising=False)
+    monkeypatch.setattr(R, "_stage_key", lambda *a, **k: ("13", "13", "", "商店"), raising=False)
     monkeypatch.setattr(R, "_find_event_titles", lambda *a, **k: [], raising=False)
     out = R._flow_step_once_raw()
     assert "盲走第 1/" in out and "W 1.40s" in out, out
@@ -367,8 +367,8 @@ def test_flow_hold_when_door_seen_recently(monkeypatch):
     """2026-12-22（作者裁 C）：门态 unknown/closed 但刚见过睁眼门（预算内）⇒ **不盲走**，原地重判。"""
     R = _flow_env(monkeypatch, door="unknown", events=())
     monkeypatch.setattr(R, "_door_state_stable", lambda *a, **k: ("unknown", None, "stub"), raising=False)
-    monkeypatch.setattr(R, "_current_area_key", lambda: "13/13|商店", raising=False)
-    monkeypatch.setattr(R, "_stage_key", lambda: ("13", "13", "", "商店"), raising=False)
+    monkeypatch.setattr(R, "_current_area_key", lambda *a, **k: "13/13|商店", raising=False)
+    monkeypatch.setattr(R, "_stage_key", lambda *a, **k: ("13", "13", "", "商店"), raising=False)
     monkeypatch.setattr(R, "_find_event_titles", lambda *a, **k: [], raising=False)
     monkeypatch.setattr(R, "_FLOW_SEQ", 10, raising=False)
     R._DOOR_SEEN_OPEN.update({"seq": 9, "area": "13/13|商店"})
@@ -382,8 +382,8 @@ def test_flow_hold_when_door_seen_recently(monkeypatch):
 def test_flow_blind_walk_resumes_after_hold_budget(monkeypatch):
     R = _flow_env(monkeypatch, door="unknown", events=())
     monkeypatch.setattr(R, "_door_state_stable", lambda *a, **k: ("unknown", None, "stub"), raising=False)
-    monkeypatch.setattr(R, "_current_area_key", lambda: "13/13|商店", raising=False)
-    monkeypatch.setattr(R, "_stage_key", lambda: ("13", "13", "", "商店"), raising=False)
+    monkeypatch.setattr(R, "_current_area_key", lambda *a, **k: "13/13|商店", raising=False)
+    monkeypatch.setattr(R, "_stage_key", lambda *a, **k: ("13", "13", "", "商店"), raising=False)
     monkeypatch.setattr(R, "_find_event_titles", lambda *a, **k: [], raising=False)
     monkeypatch.setattr(R, "_FLOW_SEQ", 20, raising=False)
     R._DOOR_SEEN_OPEN.update({"seq": 20 - R._DOOR_SEEN_OPEN_HOLD - 1, "area": "13/13|商店"})

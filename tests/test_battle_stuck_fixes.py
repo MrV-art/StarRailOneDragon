@@ -64,7 +64,7 @@ def test_mark_area_cleared_refuses_empty(tmp_path, monkeypatch):
 def _battle_env(monkeypatch, *, tried_disk=(), see=False, probe=False):
     R = _R()
     monkeypatch.setattr(R, "_in_battle_now", lambda *a, **k: False, raising=False)
-    monkeypatch.setattr(R, "_current_area_key", lambda: "13/13|首领", raising=False)
+    monkeypatch.setattr(R, "_current_area_key", lambda *a, **k: "13/13|首领", raising=False)
     monkeypatch.setattr(R, "_door_lock_state", lambda bgr=None, box=None: ("closed", None), raising=False)
     monkeypatch.setattr(R, "_stage_key", lambda *a, **k: ("13", "13", "", "首领"), raising=False)
     monkeypatch.setattr(R, "_frame_grab", lambda *a, **k: "frame", raising=False)

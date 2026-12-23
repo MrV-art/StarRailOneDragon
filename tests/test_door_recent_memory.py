@@ -25,7 +25,7 @@ def _R():
 def test_mark_and_recently_within_budget(monkeypatch):
     R = _R()
     R._DOOR_SEEN_OPEN.clear()
-    monkeypatch.setattr(R, "_current_area_key", lambda: "13/13|首领", raising=False)
+    monkeypatch.setattr(R, "_current_area_key", lambda *a, **k: "13/13|首领", raising=False)
     monkeypatch.setattr(R, "_FLOW_SEQ", 10, raising=False)
     R._mark_door_seen_open()
     assert R._door_seen_recently() is True, "当步看到睁眼门后应算『刚见过』"
@@ -39,12 +39,12 @@ def test_recent_false_when_seq_zero_or_area_changed(monkeypatch):
     R = _R()
     R._DOOR_SEEN_OPEN.clear()
     assert R._door_seen_recently() is False, "没记过 ⇒ False"
-    monkeypatch.setattr(R, "_current_area_key", lambda: "4/13|首领", raising=False)
+    monkeypatch.setattr(R, "_current_area_key", lambda *a, **k: "4/13|首领", raising=False)
     monkeypatch.setattr(R, "_FLOW_SEQ", 0, raising=False)
     R._mark_door_seen_open()
     assert R._door_seen_recently() is False, "流程序号为 0（未走 flow_step_once）⇒ 不启用"
     monkeypatch.setattr(R, "_FLOW_SEQ", 10, raising=False)
     R._mark_door_seen_open()
     monkeypatch.setattr(R, "_FLOW_SEQ", 11, raising=False)
-    monkeypatch.setattr(R, "_current_area_key", lambda: "5/13|财富", raising=False)
+    monkeypatch.setattr(R, "_current_area_key", lambda *a, **k: "5/13|财富", raising=False)
     assert R._door_seen_recently() is False, "换区 ⇒ 旧记忆作废（不许拿上一区的门当理由原地不动）"
