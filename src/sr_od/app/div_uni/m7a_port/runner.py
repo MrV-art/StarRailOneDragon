@@ -4277,18 +4277,24 @@ _DOOR_SEEN_OPEN: dict = {}
 _DOOR_SEEN_OPEN_HOLD = 2
 
 
-def _mark_door_seen_open() -> None:
-    """记下「刚见过睁眼门」（flow 算出 门态=open 时调）。只记流程序号与区域键。"""
+def _mark_door_seen_open(stage_text: str | None = None) -> None:
+    """记下「刚见过睁眼门」（flow 算出 门态=open 时调）。只记流程序号与区域键。
+
+    :param stage_text: flow 本步已读到的阶段行文本（`_flow_step_once_raw(stage_text=...)` 传下来）
+        → 区域键复用 `_current_area_key(stage_text)`，不再单独 OCR；None ⇒ 照旧现读。
+    """
     try:
-        area = _current_area_key() or ""
+        area = _current_area_key(stage_text) or ""
     except Exception:                      # noqa: BLE001
         area = ""
     _DOOR_SEEN_OPEN["seq"] = _FLOW_SEQ
     _DOOR_SEEN_OPEN["area"] = area
 
 
-def _door_seen_recently() -> bool:
+def _door_seen_recently(stage_text: str | None = None) -> bool:
     """刚见过睁眼门（≤ `_DOOR_SEEN_OPEN_HOLD` 步、同一区域）⇒ True：**不盲走**，原地重判门态。
+
+    :param stage_text: 传给 `_current_area_key(stage_text)` 复用本步阶段行（None ⇒ 照旧现读）。
 
     用途唯一：漏检兜底（作者 2026-12-22 裁 C）。超过预算或换了区域 ⇒ False（恢复原行为）。
     """
@@ -4300,7 +4306,7 @@ def _door_seen_recently() -> bool:
         return False
     area0 = _DOOR_SEEN_OPEN.get("area") or ""
     try:
-        area1 = _current_area_key() or ""
+        area1 = _current_area_key(stage_text) or ""
     except Exception:                      # noqa: BLE001
         area1 = ""
     if area0 and area1 and area0 != area1:
@@ -11278,7 +11284,7 @@ def _flow_step_once_raw(dry: bool = False, stage_text: str | None = None) -> str
         _door_state, _door_box, _door_rule = None, None, "error"
     # ★ 2026-12-22（作者裁 C）：记「刚见过睁眼门」——下一步漏检时 `_battle_step` / 盲走分支**不盲走**（原地重判）
     if _door_state == "open":
-        _mark_door_seen_open()
+        _mark_door_seen_open(stage_text)
 
     # ★ 2026-12-01（作者裁定 A）：**一次算好"过滤后的画框数"**，战斗分支与决策表共用，
     #   避免同一概念在两个分支里取不同口径（实测被 1 个假候选挡住开怪）。
@@ -11475,7 +11481,7 @@ def _flow_step_once_raw(dry: bool = False, stage_text: str | None = None) -> str
                     f" ⇒ 保持视角向右平移 0.8s（移动={_moved}）后交给找门")
         # ★ 2026-12-22（作者裁 A+C 的 C）：刚见过睁眼门（≤2 步）⇒ 本轮**不盲走**（原地重判门态）。
         #   防其它漏检场景下「门态 unknown ⇒ 盲走 0.5s 离门 ⇒ 8 步同结论 ⇒ 强制重置」。
-        if _door_seen_recently():
+        if _door_seen_recently(stage_text):
             return (f"**门态={_door_state}** 但刚见过睁眼门（≤{_DOOR_SEEN_OPEN_HOLD} 步内门态=open）"
                     " ⇒ 本轮不盲走，交回主循环原地重判门态（漏检兜底，非『本区无门』）")
         _key_bw = _current_area_key(stage_text) or ""

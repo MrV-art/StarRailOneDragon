@@ -93,6 +93,29 @@ def test_our_loop_passes_stage_text():
     assert "flow_step_once()" not in src
 
 
+def test_seen_open_helpers_accept_stage_text(monkeypatch):
+    """`_mark_door_seen_open(stage_text)` / `_door_seen_recently(stage_text)` 不触发 OCR。"""
+    from sr_od.app.div_uni.m7a_port import runner as R
+
+    monkeypatch.setattr(R, "_stage_text", _no_ocr)
+    monkeypatch.setattr(R, "_FLOW_SEQ", 5, raising=False)
+    monkeypatch.setattr(R, "_DOOR_SEEN_OPEN", {}, raising=False)
+    R._mark_door_seen_open(_STAGE)
+    assert R._DOOR_SEEN_OPEN.get("area") == "5/13|战斗"
+    assert R._door_seen_recently(_STAGE) is True
+
+
+def test_flow_seen_open_calls_pass_stage_text():
+    """源码守卫：flow 里两处「刚见过睁眼门」调用必须带 stage_text（否则每走门步仍 1 次 OCR）。"""
+    from sr_od.app.div_uni.m7a_port import runner as R
+
+    src = _code_only(inspect.getsource(R._flow_step_once_raw))
+    assert "_mark_door_seen_open(stage_text)" in src
+    assert "_door_seen_recently(stage_text)" in src
+    assert "_mark_door_seen_open()" not in src
+    assert "_door_seen_recently()" not in src
+
+
 def test_bare_stage_key_only_post_action():
     """源码守卫：`_flow_step_once_raw` 里裸 `_stage_key()` 只剩动作后的 `_k_bt` 那一处。
 
