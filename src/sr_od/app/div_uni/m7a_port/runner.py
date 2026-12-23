@@ -11436,7 +11436,10 @@ def _flow_step_once_raw(dry: bool = False, stage_text: str | None = None) -> str
     #   顺序守卫 `_order_guard_blocks_walk()` 本来就是这个意思，但 flow 之前没调它）。
     #   战斗中 ⇒ 只报告；未进战 ⇒ 走一轮 `_battle_step()`。
     try:
-        if _in_battle_now():
+        # ★ 2026-12-23（优化 #1-E）：刚见过睁眼门（同区、≤2 步）⇒ 既有规则「门已睁眼 ⇒ 本区已清完」
+        #   ⇒ 没有怪 ⇒ 不可能在战斗 ⇒ 不调 `_in_battle_now()`（省 HUD 裁片 OCR 0.72 s/走门步）。
+        #   其它步骤照旧查；`_in_battle_now()` 本身不改。
+        if not _door_seen_recently(stage_text) and _in_battle_now():
             try:
                 _ensure_battle_toggles("战斗中")      # ★ 2026-12-21：战斗中确保自动/二倍速开
             except Exception as exc:               # noqa: BLE001

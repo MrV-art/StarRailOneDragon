@@ -55,3 +55,16 @@ def test_refresh_gates_enemy_and_passes_stage_text():
     assert block.index("_should_check_enemy(stage_text)") < block.index("cache[key_name] = bool(fn())"), \
         "enemy 闸门必须在取判据之前（不能先调 _see_enemy 再判）"
     assert 'cache["enemy"] = False' in block
+
+
+def test_flow_skips_in_battle_now_when_door_seen():
+    """优化 #1-E：flow 的战斗判定必须过 `not _door_seen_recently(stage_text)` 闸门（同一条规则：
+    门已睁眼 ⇒ 本区已清完 ⇒ 无怪 ⇒ 不可能在战斗）。其余步骤照旧 `_in_battle_now()`。"""
+    from sr_od.app.div_uni.m7a_port import runner as R
+
+    src = inspect.getsource(R._flow_step_once_raw)
+    assert "if not _door_seen_recently(stage_text) and _in_battle_now():" in src
+    # flow 里 `_in_battle_now()` 只允许这一处（不许绕过闸门再调）
+    code_lines = [ln for ln in src.splitlines()
+                  if "_in_battle_now()" in ln and not ln.lstrip().startswith("#")]
+    assert len(code_lines) == 1, code_lines
