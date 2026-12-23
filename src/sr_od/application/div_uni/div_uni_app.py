@@ -170,13 +170,16 @@ class DivUniApp(SrApplication):
     def _run_weekly(self, ctl, runner, du, target: int) -> bool:
         """「每周跑到 target 就行」（作者 2026-12-23；类似绝区零那种每周任务）。
 
-        循环：① `ensure_ready(enter_run=False)` 到差分宇宙大厅/续档屏（不点「继续进度」）
-             ② 读左下角本周积分（`weekly_score.read_weekly_score`）——
-                已达 target ⇒ 顺手领每周奖励（若可领），**不再开新局**，成功返回；
-             ③ `ensure_ready(enter_run=True)` 进局 → `runner._our_loop(du)` 跑一局；
-             ④ 回 ①（结算后 ensure_ready(enter_run=False) 会重新回到大厅屏）。
-        fail-open：读不到积分（total<=0）⇒ 不按目标循环——第一局前读不到就照老行为跑一局；
-        跑过一局还读不到就不再开新局（绝不因为读不到而连开很多局）。
+        积分只在**差分宇宙大厅**（`_screen_kind() == "du_home"`，左下角 `本周积分 18000/18000`）能读；
+        `ensure_ready(enter_run=False)` 停的屏（难度 V 详情页）不是大厅、读不到（2026-12-23 实机证）。
+        所以（作者裁 A）：
+          ① 当前就在 `du_home`（结算返回主界面后正好在这屏）⇒ 读本周积分：
+             已达 target ⇒ 顺手领每周奖励（满则领）+ 不再开新局，成功返回；
+             没到 ⇒ 继续进局跑一局；
+          ② 不在 `du_home`（如一条龙刚开始时在大世界/详情页）⇒ 读不到 ⇒ 当作没到（fail-open）——
+             `ensure_ready(enter_run=True)` 进局跑一局（老行为；首次最多多打一局）；
+          ③ 跑完（成功）后回到循环：此时通常在 `du_home` ⇒ 读分决定再开一局还是停。
+        fail-open：在 du_home 但读到 (0,0)（OCR 失败）⇒ 第一局前照老行为跑一局；跑过一局还读不到就不再开新局。
         上限：`WEEKLY_MAX_GAMES` 局 / `FLOW_TIMEOUT_SECONDS` 总时长。
         """
         import time as _time
@@ -192,27 +195,31 @@ class DivUniApp(SrApplication):
                             target, FLOW_TIMEOUT_SECONDS)
                 return False
             try:
-                runner.ensure_ready(ctl, enter_run=False)
-            except Exception as exc:                  # noqa: BLE001
-                log.debug('差分宇宙：到大厅(enter_run=False) 异常：%s', exc)
-            cur, total = _read_weekly_from_screen(runner)
-            log.info('差分宇宙：本周积分 %d/%d（目标 %d；第 %d 局前，已用 %.0fs）',
-                     cur, total, target, game, _time.time() - started)
-            _unreadable = total <= 0
-            if _unreadable:
-                log.warning('差分宇宙：读不到本周积分 ⇒ %s',
-                            '照老行为跑一局' if game == 1 else '不再开新局')
-                if game > 1:
+                _kind = runner._screen_kind()
+            except Exception:                        # noqa: BLE001
+                _kind = ""
+            _unreadable_here = False
+            if _kind == "du_home":
+                cur, total = _read_weekly_from_screen(runner)
+                log.info('差分宇宙：本周积分 %d/%d（目标 %d；第 %d 局前，已用 %.0fs）',
+                         cur, total, target, game, _time.time() - started)
+                _unreadable_here = total <= 0
+                if _unreadable_here:
+                    log.warning('差分宇宙：在大厅但读不到本周积分 ⇒ %s',
+                                '照老行为跑一局' if game == 1 else '不再开新局')
+                    if game > 1:
+                        return True
+                elif _weekly_reached(cur, total, target):
+                    log.info('差分宇宙：本周积分已达目标 %d/%d ≥ %d ⇒ 不再开新局', cur, total, target)
+                    try:
+                        if WS.is_weekly_capped():
+                            ok_c, det_c = WC.claim_weekly_rewards()
+                            log.info('差分宇宙：每周积分奖励领取 → %s（%s）', ok_c, det_c)
+                    except Exception as exc:              # noqa: BLE001
+                        log.debug('差分宇宙：领取每周奖励异常：%s', exc)
                     return True
-            elif _weekly_reached(cur, total, target):
-                log.info('差分宇宙：本周积分已达目标 %d/%d ≥ %d ⇒ 不再开新局', cur, total, target)
-                try:
-                    if WS.is_weekly_capped():
-                        ok_c, det_c = WC.claim_weekly_rewards()
-                        log.info('差分宇宙：每周积分奖励领取 → %s（%s）', ok_c, det_c)
-                except Exception as exc:              # noqa: BLE001
-                    log.debug('差分宇宙：领取每周奖励异常：%s', exc)
-                return True
+            else:
+                log.info('差分宇宙：不在大厅屏（kind=%r）⇒ 读不到本周积分，照老行为进局一局', _kind)
             if not runner.ensure_ready(ctl, enter_run=True):
                 log.warning('差分宇宙：第 %d 局进局失败（ensure_ready enter_run=True）', game)
                 return False
@@ -225,7 +232,7 @@ class DivUniApp(SrApplication):
             if not ok:
                 log.warning('差分宇宙：第 %d 局未成功 ⇒ 停止（一条龙会记失败）', game)
                 return False
-            if _unreadable:
+            if _unreadable_here:
                 return True
         log.warning('差分宇宙：连打 %d 局仍未达每周积分目标 %d ⇒ 结束（下次一条龙再试）',
                     WEEKLY_MAX_GAMES, target)
