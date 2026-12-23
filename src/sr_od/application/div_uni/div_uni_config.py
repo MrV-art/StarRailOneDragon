@@ -51,3 +51,31 @@ class DivUniConfig(YamlConfig):
     @skip_entry.setter
     def skip_entry(self, new_value: bool) -> None:
         self.update('skip_entry', bool(new_value))
+
+    # ---------------- 每周积分目标（2026-12-23，作者） ----------------
+    @property
+    def weekly_score_target(self) -> int:
+        """每周积分目标（默认 18000 = 游戏内本周积分上限；0 = 不检查、照旧跑）。
+
+        ★ 2026-12-23（作者）：「设置里可以设置每周跑到 18000 就行，类似绝区零那种每周跑一次」。
+        一条龙跑差分宇宙时（`DivUniApp._run_weekly`）：先到差分宇宙大厅读本周积分（左下角 `18000/18000`）——
+          已 >= 目标 ⇒ 本次不打（顺手领每周奖励），直接成功；
+          没到     ⇒ 进局跑 `_our_loop`；结算完再回大厅读，仍没到 ⇒ 再开一局（带局数/时间上限）。
+        读不到积分（0/0）⇒ fail-open 当作没到，照常进局（老行为）。
+        """
+        try:
+            v = int(self.get('weekly_score_target', 18000))
+        except (TypeError, ValueError):
+            v = 18000
+        return max(0, v)
+
+    @weekly_score_target.setter
+    def weekly_score_target(self, new_value: int) -> None:
+        self.update('weekly_score_target', max(0, int(new_value)))
+
+    @property
+    def weekly_score_target_adapter(self):
+        """GUI「设置」页的输入框适配器（每周积分目标，默认 18000）。"""
+        from one_dragon_qt.widgets.setting_card.yaml_config_adapter import YamlConfigAdapter
+
+        return YamlConfigAdapter(self, 'weekly_score_target', 18000, 'str', 'int')

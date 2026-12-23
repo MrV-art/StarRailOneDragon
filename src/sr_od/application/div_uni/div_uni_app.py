@@ -34,6 +34,27 @@ from sr_od.context.sr_context import SrContext
 # 一局的硬上限（秒）。13 个区域实测 30~60 分钟，给 90 分钟兜底，防止线程永久挂着。
 FLOW_TIMEOUT_SECONDS = 90 * 60
 
+#: 「每周跑到目标积分」最多连开几局（防死循环；一局 ~15~30 分钟）
+WEEKLY_MAX_GAMES = 6
+
+
+def _weekly_reached(cur: int, total: int, target: int) -> bool:
+    """本周积分是否已达目标（`weekly_score.read_weekly_score` 的读数）：
+    target<=0 或读不到（total<=0）⇒ False（fail-open，照常进局跑）。"""
+    return bool(target > 0 and total > 0 and cur >= target)
+
+
+def _read_weekly_from_screen(runner):
+    """读**当前屏幕**的本周积分（差分宇宙大厅左下角 `18000/18000`）→ (cur, total)；读不到 (0,0)。
+    只读、不发输入；复用 `weekly_score.read_weekly_score`。"""
+    try:
+        from sr_od.app.div_uni.m7a_port import weekly_score as _ws
+
+        rows = runner._ocr_frame_norm(runner._frame_grab())
+        return _ws.read_weekly_score(rows)
+    except Exception:                        # noqa: BLE001
+        return 0, 0
+
 
 class DivUniApp(SrApplication):
 
@@ -111,14 +132,20 @@ class DivUniApp(SrApplication):
             bridge.install_bridge(ctl)
             installed = True
             entry.install_entry_hook()
-            if not runner.ensure_ready(ctl, enter_run=not self.config.skip_entry):
-                log.warning('差分宇宙：ensure_ready 失败（没进到局内）')
-                self._result = 3
-                return
             du = DivergentUniverse()
             du.process_re_enter = types.MethodType(runner._our_re_enter, du)
             du.process_battle_stage = types.MethodType(runner._our_battle_stage, du)
             du.process_battle_stage_finish = types.MethodType(runner._our_stage_finish, du)
+            # ★ 2026-12-23（作者）：「每周跑到 18000 就行」—— weekly_score_target>0 时走每周积分门
+            #   （先到差分宇宙大厅读本周积分：已达标 ⇒ 不打；没到 ⇒ 跑，结算回来再看要不要再来一局）
+            _target = int(self.config.weekly_score_target or 0)
+            if _target > 0 and not self.config.skip_entry:
+                self._result = 0 if self._run_weekly(ctl, runner, du, _target) else 1
+                return
+            if not runner.ensure_ready(ctl, enter_run=not self.config.skip_entry):
+                log.warning('差分宇宙：ensure_ready 失败（没进到局内）')
+                self._result = 3
+                return
             ok = runner._our_loop(du, max_minutes=FLOW_TIMEOUT_SECONDS / 60.0)
             if ok is None:
                 log.error('差分宇宙：主循环返回 None（不是 True/False）——见 docs/FMEA-主循环裸return.md')
@@ -139,6 +166,70 @@ class DivUniApp(SrApplication):
                     bridge.uninstall_bridge()
             except Exception as _e:                 # noqa: BLE001
                 log.debug('差分宇宙收尾忽略异常：%s' % _e)
+
+    def _run_weekly(self, ctl, runner, du, target: int) -> bool:
+        """「每周跑到 target 就行」（作者 2026-12-23；类似绝区零那种每周任务）。
+
+        循环：① `ensure_ready(enter_run=False)` 到差分宇宙大厅/续档屏（不点「继续进度」）
+             ② 读左下角本周积分（`weekly_score.read_weekly_score`）——
+                已达 target ⇒ 顺手领每周奖励（若可领），**不再开新局**，成功返回；
+             ③ `ensure_ready(enter_run=True)` 进局 → `runner._our_loop(du)` 跑一局；
+             ④ 回 ①（结算后 ensure_ready(enter_run=False) 会重新回到大厅屏）。
+        fail-open：读不到积分（total<=0）⇒ 不按目标循环——第一局前读不到就照老行为跑一局；
+        跑过一局还读不到就不再开新局（绝不因为读不到而连开很多局）。
+        上限：`WEEKLY_MAX_GAMES` 局 / `FLOW_TIMEOUT_SECONDS` 总时长。
+        """
+        import time as _time
+
+        from sr_od.app.div_uni.m7a_port import weekly_claim as WC
+        from sr_od.app.div_uni.m7a_port import weekly_score as WS
+
+        started = _time.time()
+        for game in range(1, WEEKLY_MAX_GAMES + 1):
+            left = FLOW_TIMEOUT_SECONDS - (_time.time() - started)
+            if left <= 0:
+                log.warning('差分宇宙：每周目标 %d 未达，但已到总时长上限 %ds ⇒ 结束',
+                            target, FLOW_TIMEOUT_SECONDS)
+                return False
+            try:
+                runner.ensure_ready(ctl, enter_run=False)
+            except Exception as exc:                  # noqa: BLE001
+                log.debug('差分宇宙：到大厅(enter_run=False) 异常：%s', exc)
+            cur, total = _read_weekly_from_screen(runner)
+            log.info('差分宇宙：本周积分 %d/%d（目标 %d；第 %d 局前，已用 %.0fs）',
+                     cur, total, target, game, _time.time() - started)
+            _unreadable = total <= 0
+            if _unreadable:
+                log.warning('差分宇宙：读不到本周积分 ⇒ %s',
+                            '照老行为跑一局' if game == 1 else '不再开新局')
+                if game > 1:
+                    return True
+            elif _weekly_reached(cur, total, target):
+                log.info('差分宇宙：本周积分已达目标 %d/%d ≥ %d ⇒ 不再开新局', cur, total, target)
+                try:
+                    if WS.is_weekly_capped():
+                        ok_c, det_c = WC.claim_weekly_rewards()
+                        log.info('差分宇宙：每周积分奖励领取 → %s（%s）', ok_c, det_c)
+                except Exception as exc:              # noqa: BLE001
+                    log.debug('差分宇宙：领取每周奖励异常：%s', exc)
+                return True
+            if not runner.ensure_ready(ctl, enter_run=True):
+                log.warning('差分宇宙：第 %d 局进局失败（ensure_ready enter_run=True）', game)
+                return False
+            left = FLOW_TIMEOUT_SECONDS - (_time.time() - started)
+            ok = runner._our_loop(du, max_minutes=max(1.0, left / 60.0))
+            log.info('差分宇宙：第 %d 局结束 ok=%r（已用 %.0fs）', game, ok, _time.time() - started)
+            if ok is None:
+                log.error('差分宇宙：主循环返回 None（不是 True/False）')
+                return False
+            if not ok:
+                log.warning('差分宇宙：第 %d 局未成功 ⇒ 停止（一条龙会记失败）', game)
+                return False
+            if _unreadable:
+                return True
+        log.warning('差分宇宙：连打 %d 局仍未达每周积分目标 %d ⇒ 结束（下次一条龙再试）',
+                    WEEKLY_MAX_GAMES, target)
+        return False
 
     def _elapsed(self) -> float:
         import time as _time

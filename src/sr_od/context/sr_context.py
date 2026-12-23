@@ -15,6 +15,7 @@ from sr_od.application.relic_salvage.relic_salvage_config import RelicSalvageCon
 from sr_od.application.relic_salvage.relic_salvage_run_record import RelicSalvageRunRecord
 from sr_od.application.sim_universe.sim_uni_challenge_config import SimUniChallengeConfig, SimUniChallengeConfigData
 from sr_od.application.sim_universe.sim_uni_config import SimUniConfig
+from sr_od.application.div_uni.div_uni_config import DivUniConfig
 from sr_od.application.sim_universe.sim_uni_route_data import SimUniRouteData
 from sr_od.application.sim_universe.sim_uni_run_record import SimUniRunRecord
 from sr_od.application.support_character.support_character_run_record import SupportCharacterRunRecord
@@ -274,6 +275,7 @@ class SrContext(OneDragonContext):
 
         self.sim_uni_challenge_config_data: SimUniChallengeConfigData = SimUniChallengeConfigData()
         self.sim_uni_config: SimUniConfig = SimUniConfig(self.current_instance_idx)
+        self.div_uni_config: DivUniConfig = DivUniConfig(self.current_instance_idx)
         self.sim_uni_record: SimUniRunRecord = SimUniRunRecord(self.sim_uni_config, self.current_instance_idx, game_refresh_hour_offset)
 
         self.assignments_run_record: AssignmentsRunRecord = AssignmentsRunRecord(self.current_instance_idx, game_refresh_hour_offset)
