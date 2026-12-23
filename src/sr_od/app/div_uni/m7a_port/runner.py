@@ -11396,7 +11396,9 @@ def _flow_step_once_raw(dry: bool = False, stage_text: str | None = None) -> str
         #   只认「随意门」（_is_random_door_label）：事件/战利品/结束/退出 都有 F，但标签不同，不会误按。
         _lab_f = ""
         try:
-            _lab_f = _prompt_label() or _prompt_label_ours()
+            # ★ 2026-12-23（优化 #1-B）：本步开头已读过 `_lab`（同一帧、无输入）⇒ 直接复用，
+            #   不再调第二次 `_prompt_label()`（那会再付 0.14~0.6 s；且它内部本来就先试 _prompt_label_ours）
+            _lab_f = _lab
         except Exception as exc:                 # noqa: BLE001
             log.debug("走门分支读 F 标签失败：%s", exc)
         if _lab_f and _is_random_door_label(_lab_f):
@@ -11434,7 +11436,7 @@ def _flow_step_once_raw(dry: bool = False, stage_text: str | None = None) -> str
         #   读到的标签）；读不到就**不动**（别落进「没门+无事件 ⇒ 小步搜索」把镜头/人带走）。
         _lab_o = ""
         try:
-            _lab_o = _prompt_label() or _prompt_label_ours() or ""
+            _lab_o = _lab
         except Exception as exc:                 # noqa: BLE001
             log.debug("门 open 无框：读 F 标签失败：%s", exc)
         if not _lab_o:
@@ -11462,7 +11464,7 @@ def _flow_step_once_raw(dry: bool = False, stage_text: str | None = None) -> str
         #   M7A（process_battle_stage_finish L786-883）也不认宝箱本体：先走 + 查 F。
         _lab_bw = ""
         try:
-            _lab_bw = _prompt_label() or _prompt_label_ours() or ""
+            _lab_bw = _lab
         except Exception as exc:                 # noqa: BLE001
             log.debug("盲走分支读 F 标签失败：%s", exc)
         if _lab_bw and _should_press_f(_lab_bw):

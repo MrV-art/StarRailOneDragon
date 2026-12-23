@@ -32,11 +32,11 @@ def test_blind_walk_budget_defined():
 
 
 def test_branch_checks_f_prompt_before_walking():
-    """闭眼门+无事件 分支必须先查 F 提示（复用白名单），再盲走。"""
+    """闭眼门+无事件 分支必须先有 F 标签（2026-12-23 B-1 起复用本步开头 `_lab`）→ 判白名单 → 盲走。"""
     text = _src()
     i = text.index('if _door_state in ("closed", "unknown") and not _has_event_now:')
     block = text[i:i + 3200]
-    i_lab = block.index("_prompt_label()")
+    i_lab = block.index("_lab_bw = _lab")
     i_press = block.index("_should_press_f(")
     i_walk = block.index("_door_walk_step(")
     assert i_lab < i_press < i_walk, "顺序必须是 读标签 → 判白名单 → 按 F/盲走"
