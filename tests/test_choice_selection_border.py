@@ -35,6 +35,14 @@ MISLABELED_1210 = _HERE / "data" / "20261210-150926_choice_bless.jpg"
 #: 惊世奇迹 4K 帧：三张卡自带白边（0.12~0.18）⇒ 白框判据不适用
 MIRACLE_4K = _HERE / "data" / "20261209-111528_choice.jpg"
 MIRACLE_4K_B = _HERE / "data" / "20261209-090401_choice2.jpg"
+#: ★ 2026-12-23（run59 实拍）：4K「已选中」帧（第 1 张白框 + 确认按钮 V≈162/225 亮白）。
+#:   白框比 card_rects 的框内缩 14~21px ⇒ 旧口径（只采外沿 10px 的条）只测到 0.028（<0.12）
+#:   ⇒ selected_card_index=None ⇒ 日志「点卡后白框=无⇒再点一次」→ 同一张卡连点 3 次。
+WHITEBORDER_4K = _HERE / "data" / "20261223-120333_choice_bless_4k_whiteborder.jpg"
+WHITEBORDER_4K_EQ = _HERE / "data" / "20261223-120109_choice_equation_4k_whiteborder.jpg"
+#: 新弹出的选择页（未选中：确认按钮 V≈41/42 灰）——「换页」判据的样本（见 test_choice_page_identity.py）
+EXTRA_BLESS_PAGE = _HERE / "data" / "20261223-120347_choice_extra_bless_page.jpg"
+BLESS_PAGE_C = _HERE / "data" / "20261223-120441_choice_bless_page_c.jpg"
 
 
 def _cv2():
@@ -118,6 +126,36 @@ def test_criterion_is_scale_robust():
         assert CH.selected_card_index(img) == want, f"{path.name} 放大到 4K 后结论变了"
 
 
+def test_4k_selected_frame_detected_after_inset_search():
+    """★ 2026-12-23（run59 实拍，作者 B）：4K 已选中帧的白框缩进在 card_rects 框内侧 14~21px。
+
+    旧口径只采「外沿 10px 的条」⇒ 只测到 0.028（<0.12）⇒ 以为没选中、又点卡（同一张卡连点 3 次）。
+    修：`selected_border_ratio` 每条边在「外沿→内缩 3.5% 卡宽」的带里逐条找、取最大。
+    独立通道（确认按钮亮度）同结论：亮白。
+    """
+    from sr_od.app.div_uni.m7a_port import choice as CH
+
+    for f in (WHITEBORDER_4K, WHITEBORDER_4K_EQ):
+        img = _load(f)
+        assert _confirm_v(img) > 120, f"{f.name} 确认按钮应是亮白（独立通道）"
+        assert CH.white_frame_page(img) is True, f"{f.name} 应仍是白框型页"
+        assert CH.selected_card_index(img) == 0, f"{f.name} 应判出第 1 张选中"
+        ratios = [CH.selected_border_ratio(img, r) for r in CH.card_rects(img)]
+        assert ratios[0] >= CH.SELECT_WHITE_MIN, f"{f.name} 选中卡白边没过线：{ratios}"
+        assert max(ratios[1], ratios[2]) < CH.SELECT_WHITE_MIN, f"{f.name} 非选中卡不该过线：{ratios}"
+
+
+def test_new_choice_pages_not_selected():
+    """确认后新弹出的选择页（run59 额外祝福页 / 再一张祝福页）：没选中 ⇒ None；确认按钮灰。"""
+    from sr_od.app.div_uni.m7a_port import choice as CH
+
+    for f in (EXTRA_BLESS_PAGE, BLESS_PAGE_C):
+        img = _load(f)
+        assert _confirm_v(img) < 80, f"{f.name} 新页未选卡，确认按钮应是灰的"
+        assert CH.selected_card_index(img) is None, f"{f.name} 不该判出选中卡"
+        assert CH.white_frame_page(img) is True
+
+
 def _setup_pick(monkeypatch, frames, target=1, state="in_run"):
     """把 pick_choice 的 IO 换成脚本给的帧序列；返回 (ui_flow, 点击记录)。"""
     cv2 = _cv2()
@@ -143,6 +181,8 @@ def _setup_pick(monkeypatch, frames, target=1, state="in_run"):
     monkeypatch.setattr(ui_flow, "_click_button_text", lambda *a, **k: True)
     monkeypatch.setattr(ui_flow, "detect_state", lambda: state)
     monkeypatch.setattr(ui_flow.time, "sleep", lambda *_: None)
+    # ★ 2026-12-23：页面身份占位（恒定 = 同一页）—— 「换页」行为见 test_choice_page_identity.py
+    monkeypatch.setattr(ui_flow, "_choice_page_sig", lambda *a, **k: frozenset({"<stub>"}))
     return ui_flow, clicks
 
 

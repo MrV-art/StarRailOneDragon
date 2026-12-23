@@ -199,23 +199,45 @@ SELECT_WHITE_V = 200
 SELECT_WHITE_S = 45
 SELECT_WHITE_MIN = 0.12
 SELECT_WHITE_THICK_FRAC = 0.012
+#: ★ 2026-12-23（作者：「你确认一下，是否真的选卡了」）：白框**并不总贴着 card_rects 的外沿** ——
+#:   run59 12:03:33 的 4K 帧（f_120333_96：第 1 张有白框 + 确认 V≈225）里白框在框内缩进 14~21px，
+#:   旧口径只采「外沿 10px 的细条」⇒ 白边占比只测到 0.028（<0.12）⇒ selected_card_index=None
+#:   ⇒ 日志「点卡后白框=无⇒再点一次」→ 同一张卡连点 3 次（奇偶碰运气）。而 12:01:09 的方程页同判据
+#:   测到 0.206 是通的 ⇒ 判据不稳定。现在每条边在「外沿 → 内缩 band」的带里逐条找、取该边最大值。
+SELECT_WHITE_SEARCH_FRAC = 0.035
 
 
 def selected_border_ratio(bgr, rect, thick: int = 0) -> float:
-    """卡片四边外框里「白色选中边」像素占比（0~1）。"""
+    """卡片四边「白色选中边」像素占比（0~1）。
+
+    ★ 2026-12-23：每条边在 0..``SELECT_WHITE_SEARCH_FRAC``×卡宽 的内缩带里逐条采样、取该边最大占比，
+      再四边平均 —— 白框可能比 card_rects 框缩进十几像素（4K 实测 14~21px），只采外沿会漏。
+    """
     import cv2
 
     x1, y1, x2, y2 = rect
-    t = thick or max(3, int((x2 - x1) * SELECT_WHITE_THICK_FRAC))
-    strips = (bgr[y1:y1 + t, x1:x2], bgr[y2 - t:y2, x1:x2],
-              bgr[y1:y2, x1:x1 + t], bgr[y1:y2, x2 - t:x2])
+    cw = x2 - x1
+    t = thick or max(3, int(cw * SELECT_WHITE_THICK_FRAC))
+    band = max(t, int(cw * SELECT_WHITE_SEARCH_FRAC))
+    step = max(1, t // 2)
     vals = []
-    for st in strips:
-        if st.size == 0:
-            continue
-        hsv = cv2.cvtColor(st, cv2.COLOR_BGR2HSV)
-        m = cv2.inRange(hsv, (0, 0, SELECT_WHITE_V), (180, SELECT_WHITE_S, 255))
-        vals.append(float((m > 0).mean()))
+    for side in ("top", "bottom", "left", "right"):
+        best = 0.0
+        for off in range(0, max(1, band - t + 1), step):
+            if side == "top":
+                st = bgr[y1 + off:y1 + off + t, x1:x2]
+            elif side == "bottom":
+                st = bgr[y2 - off - t:y2 - off, x1:x2]
+            elif side == "left":
+                st = bgr[y1:y2, x1 + off:x1 + off + t]
+            else:
+                st = bgr[y1:y2, x2 - off - t:x2 - off]
+            if st.size == 0:
+                continue
+            hsv = cv2.cvtColor(st, cv2.COLOR_BGR2HSV)
+            m = cv2.inRange(hsv, (0, 0, SELECT_WHITE_V), (180, SELECT_WHITE_S, 255))
+            best = max(best, float((m > 0).mean()))
+        vals.append(best)
     return sum(vals) / len(vals) if vals else 0.0
 
 

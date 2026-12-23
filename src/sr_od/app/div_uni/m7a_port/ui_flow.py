@@ -511,6 +511,39 @@ def _click_button_text(names: tuple[str, ...], min_y_ratio: float = 0.75) -> boo
     return False
 
 
+#: ★ 2026-12-23（run59 实机，作者裁决 A）：选择页「确认后**换了页**」判据 ——
+#:   确认成功后游戏**可能再弹一张「选择祝福」页**（「由于技能树额外祝福的效果，可额外选择1次祝福」，
+#:   或紧跟着又一张「你战胜了普通敌人，可选择1次祝福」）。标题一样 ⇒ `_screen_kind` 仍 choice_page ⇒
+#:   旧判据「界面是否离开 choice」把成功误判成「确认无效」→ 再点确认（新页没选卡→无效）→ 重卡 → 空转。
+#:   用整屏 OCR 文本集合的 Jaccard 比「是不是同一页」：
+#:     标定（run58/run59 的帧，见 tests/test_choice_page_identity.py）：同一页 1.00；不同页 0.10~0.64。
+#:     读不出（空集）⇒ 保守当同一页（走旧重试，不误报成功）。
+CHOICE_PAGE_SAME_MIN = 0.75
+#: 一次 pick_choice 最多处理几页（防「一直换页」空转）
+CHOICE_MAX_PAGES = 5
+
+
+def _choice_page_sig(bgr) -> frozenset:
+    """选择页「身份」= 该帧整屏 OCR 文本集合（长度≥2 的串）。"""
+    try:
+        from sr_od.app.div_uni.m7a_port import runner as _R_sig
+
+        rows = _R_sig._ocr_frame_norm(bgr) or []
+    except Exception:                        # noqa: BLE001
+        return frozenset()
+    return frozenset((t or "").strip() for (t, _x, _y) in rows if len((t or "").strip()) >= 2)
+
+
+def _same_choice_page(sig_a, sig_b) -> bool:
+    """两帧是不是**同一张**选择页（Jaccard ≥ CHOICE_PAGE_SAME_MIN）。读不出 ⇒ 保守 True。"""
+    if not sig_a or not sig_b:
+        return True
+    union = len(sig_a | sig_b)
+    if union == 0:
+        return True
+    return (len(sig_a & sig_b) / union) >= CHOICE_PAGE_SAME_MIN
+
+
 def _in_battle() -> bool:
     """当前是否在战斗中（**复用** ``runner._in_battle_now``，别在这里另写一份判据）。
 
@@ -742,68 +775,98 @@ def _act(action: tuple) -> bool:
                     break
             return sel, n
 
-        frame = DU.screenshot()
-        idx, info = CH.pick_card(frame)
-        log.info("[选择页] 选第 %d 张（rule=%s）", idx + 1, info.get("rule"))
-        try:
-            log.info("[选择页] selected_index（未标定，仅记录）= %s", CH.selected_index(frame))
-        except Exception as exc:            # noqa: BLE001
-            log.debug("[选择页] selected_index 失败：%s", exc)
+        # ── ★ 2026-12-23（run59 实机，作者裁决 A）：确认生效后游戏**可能再弹一张「选择祝福」页**
+        #    （「由于技能树额外祝福的效果，可额外选择1次祝福」/ 紧跟着又一张「你战胜了普通敌人…」），
+        #    标题一样 ⇒ `_screen_kind` 仍 choice_page ⇒ 旧判据「界面离开 choice」把成功误判成「确认无效」→
+        #    再点确认（新页没选卡→无效）→ 重卡 → 空转。现在：确认后仍 choice ⇒ 比**页面身份**
+        #    （整屏 OCR 文本集合 Jaccard，`_same_choice_page`）：换了页 ⇒ 上一页确认生效，对**新页**重新
+        #    选卡→确认（多页循环，上限 CHOICE_MAX_PAGES 页）；同一页才走旧的「再点确认 / 重卡」重试。
+        #    成功仍以「界面离开 choice」为准。
+        pages = 0
+        while True:
+            pages += 1
+            if pages > CHOICE_MAX_PAGES:
+                log.error("[选择页] 连续换了 %d 页仍未离开 choice ⇒ 停止（不空转）", pages - 1)
+                _fail_snap("blocked")
+                return False
 
-        # 第 0 步（闭环）：点卡 → 验「白色选中框」→ 没选中就再点
-        sel, n_click = _click_card_closed(frame, idx)
-        if sel == idx:
-            log.info("[选择页] 白色选中框确认：第 %d 张（点卡 %d 次）", idx + 1, n_click)
-        elif sel is None:
-            log.warning("[选择页] 点卡 %d 次仍看不到白色选中框 ⇒ 照旧往下走", n_click)
-        else:
-            log.warning("[选择页] 白色选中框落在第 %d 张（不是要的第 %d 张）", sel + 1, idx + 1)
+            page_frame = DU.screenshot()
+            idx, info = CH.pick_card(page_frame)
+            log.info("[选择页] 选第 %d 张（rule=%s）", idx + 1, info.get("rule"))
+            try:
+                log.info("[选择页] selected_index（未标定，仅记录）= %s", CH.selected_index(page_frame))
+            except Exception as exc:            # noqa: BLE001
+                log.debug("[选择页] selected_index 失败：%s", exc)
 
-        # 第 1 次：确认 → 轮询
-        if not _click_button_text(("确认", "确定")):
-            qx, qy = CH.confirm_point(frame)
-            log.warning("[选择页] 文字定位「确认」失败 → 退回 confirm_point (%d,%d)", int(qx), int(qy))
-            DU.click_phys(int(qx), int(qy), settle=1.5)
-        st = _left_choice(4.0)
-        if st in PICK_NEXT_ALLOW["pick_choice"]:
-            log.info("[选择页] 界面已变成 %s ⇒ 选中并确认生效（预期节点内）", st)
-            return True
-        if st != "choice":
-            _fail_snap("unexpected")
-            _next_state_fail("pick_choice", st)
+            # 第 0 步（闭环）：点卡 → 验「白色选中框」→ 没选中就再点
+            sel, n_click = _click_card_closed(page_frame, idx)
+            if sel == idx:
+                log.info("[选择页] 白色选中框确认：第 %d 张（点卡 %d 次）", idx + 1, n_click)
+            elif sel is None:
+                log.warning("[选择页] 点卡 %d 次仍看不到白色选中框 ⇒ 照旧往下走", n_click)
+            else:
+                log.warning("[选择页] 白色选中框落在第 %d 张（不是要的第 %d 张）", sel + 1, idx + 1)
+
+            # 第 1 次：确认 → 轮询
+            if not _click_button_text(("确认", "确定")):
+                qx, qy = CH.confirm_point(page_frame)
+                log.warning("[选择页] 文字定位「确认」失败 → 退回 confirm_point (%d,%d)", int(qx), int(qy))
+                DU.click_phys(int(qx), int(qy), settle=1.5)
+            st = _left_choice(4.0)
+            if st in PICK_NEXT_ALLOW["pick_choice"]:
+                log.info("[选择页] 界面已变成 %s ⇒ 选中并确认生效（预期节点内）", st)
+                return True
+            if st != "choice":
+                _fail_snap("unexpected")
+                _next_state_fail("pick_choice", st)
+                return False
+            if not _same_choice_page(_choice_page_sig(page_frame),
+                                     _choice_page_sig(DU.screenshot())):
+                log.info("[选择页] 确认后仍是 choice，但**换了一张新选择页**（第 %d 页）"
+                         "⇒ 上一页确认生效，对新页重新选卡→确认", pages + 1)
+                continue
+
+            # 第 2 次：只**再点一次确认**（卡大概率还选中，重点卡会取消选中！）
+            log.warning("[选择页] 确认后仍在 choice ⇒ 再点一次「确认」（不重卡，避免取消选中）")
+            _click_button_text(("确认", "确定"))
+            st = _left_choice(4.0)
+            if st in PICK_NEXT_ALLOW["pick_choice"]:
+                log.info("[选择页] 第二次确认生效 ⇒ 界面 %s（预期节点内）", st)
+                return True
+            if st != "choice":
+                _fail_snap("unexpected")
+                _next_state_fail("pick_choice", st)
+                return False
+            if not _same_choice_page(_choice_page_sig(page_frame),
+                                     _choice_page_sig(DU.screenshot())):
+                log.info("[选择页] 再点确认后仍是 choice，但**换了一张新选择页**（第 %d 页）"
+                         "⇒ 上一页确认生效，对新页重新选卡→确认", pages + 1)
+                continue
+
+            # 第 3 次：闭环补选（重抓帧 → 点卡直到看到白色选中框）→ 再确认
+            log.warning("[选择页] 两次确认都无效 ⇒ 重抓帧、闭环点卡重选 → 确认")
+            frame = DU.screenshot()
+            sel, n_click = _click_card_closed(frame, idx)
+            log.info("[选择页] 重点卡闭环：白色选中框=%s（点卡 %d 次）",
+                     ("无" if sel is None else sel + 1), n_click)
+            _click_button_text(("确认", "确定"))
+            st = _left_choice(4.0)
+            if st in PICK_NEXT_ALLOW["pick_choice"]:
+                log.info("[选择页] 重点卡后生效 ⇒ 界面 %s（预期节点内）", st)
+                return True
+            if st != "choice":
+                _fail_snap("unexpected")
+                _next_state_fail("pick_choice", st)
+                return False
+            if not _same_choice_page(_choice_page_sig(page_frame),
+                                     _choice_page_sig(DU.screenshot())):
+                log.info("[选择页] 重卡后仍是 choice，但**换了一张新选择页**（第 %d 页）"
+                         "⇒ 上一页确认生效，对新页重新选卡→确认", pages + 1)
+                continue
+
+            log.error("[选择页] 三条路径都试过仍未离开 choice ⇒ BLOCKED_NO_SELECTION（不谎报成功）")
+            _fail_snap("blocked")
             return False
-
-        # 第 2 次：只**再点一次确认**（卡大概率还选中，重点卡会取消选中！）
-        log.warning("[选择页] 确认后仍在 choice ⇒ 再点一次「确认」（不重卡，避免取消选中）")
-        _click_button_text(("确认", "确定"))
-        st = _left_choice(4.0)
-        if st in PICK_NEXT_ALLOW["pick_choice"]:
-            log.info("[选择页] 第二次确认生效 ⇒ 界面 %s（预期节点内）", st)
-            return True
-        if st != "choice":
-            _fail_snap("unexpected")
-            _next_state_fail("pick_choice", st)
-            return False
-
-        # 第 3 次：闭环补选（重抓帧 → 点卡直到看到白色选中框）→ 再确认
-        log.warning("[选择页] 两次确认都无效 ⇒ 重抓帧、闭环点卡重选 → 确认")
-        frame = DU.screenshot()
-        sel, n_click = _click_card_closed(frame, idx)
-        log.info("[选择页] 重点卡闭环：白色选中框=%s（点卡 %d 次）",
-                 ("无" if sel is None else sel + 1), n_click)
-        _click_button_text(("确认", "确定"))
-        st = _left_choice(4.0)
-        if st in PICK_NEXT_ALLOW["pick_choice"]:
-            log.info("[选择页] 重点卡后生效 ⇒ 界面 %s（预期节点内）", st)
-            return True
-        if st != "choice":
-            _fail_snap("unexpected")
-            _next_state_fail("pick_choice", st)
-            return False
-
-        log.error("[选择页] 三条路径都试过仍未离开 choice ⇒ BLOCKED_NO_SELECTION（不谎报成功）")
-        _fail_snap("blocked")
-        return False
 
     if kind == "pick_station":
         # ★★ 2026-12-13（作者裁决）：**先点右下「确定」**，再考虑选卡。
