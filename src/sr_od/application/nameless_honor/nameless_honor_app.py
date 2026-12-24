@@ -8,6 +8,8 @@ from one_dragon.base.operation.operation_edge import node_from
 from one_dragon.base.operation.operation_notify import NotifyTiming, node_notify
 from one_dragon.base.operation.operation_node import operation_node
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
+from one_dragon.base.screen import screen_utils
+from one_dragon.base.screen.screen_utils import FindAreaResultEnum
 from one_dragon.utils.i18_utils import gt
 from sr_od.application.nameless_honor import nameless_honor_const
 from sr_od.application.sr_application import SrApplication
@@ -16,6 +18,23 @@ from sr_od.operations.back_to_normal_world_plus import BackToNormalWorldPlus
 from sr_od.operations.menu import phone_menu_utils, phone_menu_const
 from sr_od.operations.menu.open_phone_menu import OpenPhoneMenu
 from sr_od.screen_state import common_screen_state
+
+
+def _honor_page_ready(ctx: SrContext, screen: MatLike) -> bool:
+    """无名勋礼页是否已经显示出来（2026-12-24 4.8 新赛季：点完「无名勋礼」后页面要 ~1~3 s 才出来）。
+
+    任一满足即算页面到了：
+      · tab1 / tab2 图标模板命中（无名勋礼 主页）
+      · OCR 见「开启无名勋礼」（4.8 新赛季首次打开的全屏「开启无名勋礼」页）
+      · 左上标题「无名勋礼」（二级页面标题）
+    """
+    if phone_menu_utils.get_nameless_honor_tab_pos(ctx, screen, 1, alert=False) is not None:
+        return True
+    if phone_menu_utils.get_nameless_honor_tab_pos(ctx, screen, 2, alert=False) is not None:
+        return True
+    if common_screen_state.in_secondary_ui(ctx, screen, '无名勋礼'):
+        return True
+    return screen_utils.find_area(ctx, screen, '菜单', '无名勋礼-开启无名勋礼') == FindAreaResultEnum.TRUE
 
 
 class NamelessHonorApp(SrApplication):
@@ -56,6 +75,20 @@ class NamelessHonorApp(SrApplication):
             return self.round_success(NamelessHonorApp.STATUS_WITH_ALERT, wait=1)
 
     @node_from(from_name='点击无名勋礼', status=STATUS_WITH_ALERT)
+    @operation_node(name='等无名勋礼页', node_max_retry_times=8)
+    def _wait_honor_page(self) -> OperationRoundResult:
+        """点完「无名勋礼」后**等页面加载**（2026-12-24 4.8 新赛季事故 04:19 的修）。
+
+        以前点完 0.46 s 就进「点击任务」查 tab（4 次重试只覆盖 ~1.5 s），页面要 ~2 s 才出来
+        ⇒ 判「无红点」跳过 → 完成后返回 卡在「开启无名勋礼」全屏页（BackToNormalWorldPlus 点空 15 次）。
+        现在：页面可见（tab / 「开启无名勋礼」 / 标题「无名勋礼」）才继续；否则 retry（0.8 s，最多 8 次）。
+        """
+        screen = self.last_screenshot
+        if _honor_page_ready(self.ctx, screen):
+            return self.round_success(wait=0.2)
+        return self.round_retry('等无名勋礼页加载', wait=0.8)
+
+    @node_from(from_name='等无名勋礼页')
     @operation_node(name='点击任务')
     def _click_tab_2(self) -> OperationRoundResult:
         screen = self.last_screenshot
@@ -64,14 +97,14 @@ class NamelessHonorApp(SrApplication):
         # 没有第二页
         if result is None:
             # 是否是版本更新后第一次打开此页面
+            # 4.8 新赛季首次打开：这一屏是「开启无名勋礼」全屏页 ⇒ 直接点它进 无名勋礼 主页
+            #   （2026-12-24 实机：点完直接到 无名勋礼 主页，有 tab1/tab2 + 右上 X；旧代码点完还
+            #    sleep(1)+click() 一下——4.8 下那下会落到奖励格子上，去掉，改成 round_wait 等页面）
             result_new_ver = self.round_by_find_and_click_area(screen, '菜单', '无名勋礼-开启无名勋礼')
             if result_new_ver.is_success:
-                time.sleep(1)
-                # 再点一遍, 点掉更新详情
-                self.ctx.controller.click()
-                return self.round_wait()
+                return self.round_wait('已点「开启无名勋礼」，等无名勋礼页', wait=1.5)
             # 啥都找不到
-            return self.round_retry(NamelessHonorApp.STATUS_NO_ALERT)
+            return self.round_retry(NamelessHonorApp.STATUS_NO_ALERT, wait=0.8)
         else:
             self.ctx.controller.click(result.center)
             return self.round_success(NamelessHonorApp.STATUS_WITH_ALERT, wait=1)

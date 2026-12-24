@@ -3,6 +3,7 @@ from one_dragon.base.geometry.point import Point
 from one_dragon.base.operation.operation_node import operation_node
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
 from one_dragon.utils.i18_utils import gt
+from one_dragon.utils.log_utils import log
 from sr_od.application.sim_universe import sim_uni_screen_state
 from sr_od.application.sim_universe.operations.bless.sim_uni_choose_bless import SimUniChooseBless
 from sr_od.application.sim_universe.operations.bless.sim_uni_drop_bless import SimUniDropBless
@@ -174,6 +175,13 @@ class BackToNormalWorldPlus(SrOperation):
         if result.is_success:
             return self.round_wait(result.status, wait=2)
 
+        # ★ 2026-12-24（作者）：4.8 新赛季的「无名勋礼·开启无名勋礼」全屏页 —— 没有右上角返回按钮；
+        #   但页面上有个「开启无名勋礼」按钮：**直接点它**进 无名勋礼 主页（那页有右上 X 可退）。
+        #   实机 2026-12-24 08:5x：点完直接到 无名勋礼 主页（有 tab1/tab2 + 右上 X）。
+        result = self.round_by_find_and_click_area(screen, '菜单', '无名勋礼-开启无名勋礼')
+        if result.is_success:
+            return self.round_wait('无名勋礼开启页 ⇒ 点「开启无名勋礼」', wait=1.5)
+
         # 其他情况 - 均点击右上角触发返回上一级
         # ★ 2026-11-09 加限：认不出的画面不再无限点（见 FALLBACK_CLICK_LIMIT 注释）；
         #   超限时**存一张截图**（以前只有被杀掉之后的黑屏图，取不到卡住时的原文画面 ✗）
@@ -190,10 +198,14 @@ class BackToNormalWorldPlus(SrOperation):
         # ★ 2026-11-13：星铁 4.7 的「无名勋礼·开启无名勋礼」全屏页**没有**右上角返回按钮 ✗，
         #   只吃 ESC → 兜底里每 3 次插一次 ESC（否则只会傻点十几次右上角、把后面的「每日实训」也拖死 ✗）
         if self._fallback_clicks % 3 == 0:
+            # ★ 2026-12-24：键名 'escape' 不是 pynput 认识的名字（只认 Key 成员名 'esc'）⇒
+            #   `get_keyboard_button('escape')` 返回裸字符串 ⇒ `Controller._resolve` 抛 `ValueError`
+            #   ⇒ 被 `except Exception: pass` 吞掉 ⇒ **ESC 从没真的发出去**（11-13 加的兜底空转至今）。
+            #   改用 `SrPcController.esc()`（= `btn_tap(game_config.key_esc)`，默认 'esc'，支持用户改键）。
             try:
-                self.ctx.controller.btn_tap('escape')
-            except Exception:
-                pass
+                self.ctx.controller.esc()
+            except Exception as exc:                 # noqa: BLE001
+                log.warning('返回普通大世界：按 ESC 失败：%s', exc)
             return self.round_wait('按 ESC 尝试退出当前页面', wait=1)
         result = self.round_by_click_area('菜单', '右上角返回')
         return self.round_wait(result.status, wait=1)
