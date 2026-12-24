@@ -56,6 +56,56 @@ def _read_weekly_from_screen(runner):
         return 0, 0
 
 
+def _goto_weekly_detail_screen(runner) -> bool:
+    """走到「指南 → 旷宇纷争 → 差分宇宙」**详情页**（那里左下显示 `周期积分 cur/total`，能读）。
+
+    ★ 2026-12-24（作者）：`ensure_ready(enter_run=False)` 停在的是「难度 V 详情页」不是这屏；
+      另一条能读分的路就是这里——指南里点「差分宇宙」后的详情页。复用 entry 的既有导航原语
+      （`_open_guide` / `_click_std(GUIDE_PLANET_STD)` / `ui_flow._click_text_phys('divergent')`），不另写实现。
+    已在大厅（能读分）就直接返回；局内/选择页先退回大世界。返回值只表示「走完了导航」，
+    读不读得到由调用方再读一次 `_read_weekly_from_screen`。
+    """
+    import time as _time
+
+    from sr_od.app.div_uni.m7a_port import entry as _E
+    from sr_od.app.div_uni.m7a_port import ui_flow as _UF
+
+    try:
+        kind = runner._screen_kind()
+    except Exception:                        # noqa: BLE001
+        kind = ""
+    if kind == "du_home":
+        return True
+    if kind in ("in_run", "pause", "choice_page", "station_select", "popup_close",
+                "mask", "event_panel", "reward_popup", "enemy_info"):
+        try:
+            _E.leave_to_world_via_zzz(timeout=60.0)
+        except Exception:                    # noqa: BLE001
+            pass
+    try:
+        if runner._screen_kind() != "guide":
+            if not _E._open_guide():
+                return False
+            _time.sleep(1.5)
+        _E._click_std(*_E.GUIDE_PLANET_STD)
+        _time.sleep(1.5)
+        _UF._click_text_phys("divergent", timeout=8.0)   # noqa: SLF001 — ui_flow 唯一实现（下半屏按钮）
+        _time.sleep(1.5)
+        return True
+    except Exception:                        # noqa: BLE001
+        return False
+
+
+def _back_to_world(runner) -> None:
+    """从大厅 / 指南→差分宇宙详情页回大世界（复用 ui_flow 退场表）。失败只记日志。"""
+    from sr_od.app.div_uni.m7a_port import entry as _E
+
+    try:
+        _E.leave_to_world_via_zzz(timeout=60.0)
+    except Exception as exc:                 # noqa: BLE001
+        log.debug('差分宇宙：回大世界异常：%s', exc)
+
+
 class DivUniApp(SrApplication):
 
     def __init__(self, ctx: SrContext, config: Optional[DivUniConfig] = None):
@@ -168,18 +218,16 @@ class DivUniApp(SrApplication):
                 log.debug('差分宇宙收尾忽略异常：%s' % _e)
 
     def _run_weekly(self, ctl, runner, du, target: int) -> bool:
-        """「每周跑到 target 就行」（作者 2026-12-23；类似绝区零那种每周任务）。
+        """「每周跑到 target 就行」（作者 2026-12-23；2026-12-24 v2）。
 
-        积分只在**差分宇宙大厅**（`_screen_kind() == "du_home"`，左下角 `本周积分 18000/18000`）能读；
-        `ensure_ready(enter_run=False)` 停的屏（难度 V 详情页）不是大厅、读不到（2026-12-23 实机证）。
-        所以（作者裁 A）：
-          ① 当前就在 `du_home`（结算返回主界面后正好在这屏）⇒ 读本周积分：
-             已达 target ⇒ 顺手领每周奖励（满则领）+ 不再开新局，成功返回；
-             没到 ⇒ 继续进局跑一局；
-          ② 不在 `du_home`（如一条龙刚开始时在大世界/详情页）⇒ 读不到 ⇒ 当作没到（fail-open）——
-             `ensure_ready(enter_run=True)` 进局跑一局（老行为；首次最多多打一局）；
-          ③ 跑完（成功）后回到循环：此时通常在 `du_home` ⇒ 读分决定再开一局还是停。
-        fail-open：在 du_home 但读到 (0,0)（OCR 失败）⇒ 第一局前照老行为跑一局；跑过一局还读不到就不再开新局。
+        读分点有两个（都能读到 `周期积分 18000/18000`，实机验证）：
+          · 差分宇宙大厅（`du_home`，左下角标志）
+          · 指南 → 旷宇纷争 → 差分宇宙 **详情页**（左下「周期积分 18000/18000」，点它同样开「积分奖励」面板）
+        一条龙从大世界起跑时：读不到 ⇒ 先走到详情页读（`_goto_weekly_detail_screen`）——
+          ① 已达 target ⇒ **不进局**：满则领奖（`weekly_claim.claim_weekly_rewards()` 按屏自动选点击点）→
+             `_back_to_world` 回大世界 → 成功返回；
+          ② 没到 ⇒ 进局打一局（`ensure_ready(enter_run=True)` + `_our_loop`）→ 打完回大厅读分，再判；
+          ③ 读不到（OCR 失败）⇒ fail-open：第一局前照老行为跑一局；跑过一局还读不到就不再开新局。
         上限：`WEEKLY_MAX_GAMES` 局 / `FLOW_TIMEOUT_SECONDS` 总时长。
         """
         import time as _time
@@ -194,32 +242,31 @@ class DivUniApp(SrApplication):
                 log.warning('差分宇宙：每周目标 %d 未达，但已到总时长上限 %ds ⇒ 结束',
                             target, FLOW_TIMEOUT_SECONDS)
                 return False
-            try:
-                _kind = runner._screen_kind()
-            except Exception:                        # noqa: BLE001
-                _kind = ""
-            _unreadable_here = False
-            if _kind == "du_home":
+            cur, total = _read_weekly_from_screen(runner)
+            if total <= 0:
+                try:
+                    _goto_weekly_detail_screen(runner)
+                except Exception as exc:              # noqa: BLE001
+                    log.debug('差分宇宙：去详情页读分异常：%s', exc)
                 cur, total = _read_weekly_from_screen(runner)
-                log.info('差分宇宙：本周积分 %d/%d（目标 %d；第 %d 局前，已用 %.0fs）',
-                         cur, total, target, game, _time.time() - started)
-                _unreadable_here = total <= 0
-                if _unreadable_here:
-                    log.warning('差分宇宙：在大厅但读不到本周积分 ⇒ %s',
-                                '照老行为跑一局' if game == 1 else '不再开新局')
-                    if game > 1:
-                        return True
-                elif _weekly_reached(cur, total, target):
-                    log.info('差分宇宙：本周积分已达目标 %d/%d ≥ %d ⇒ 不再开新局', cur, total, target)
-                    try:
-                        if WS.is_weekly_capped():
-                            ok_c, det_c = WC.claim_weekly_rewards()
-                            log.info('差分宇宙：每周积分奖励领取 → %s（%s）', ok_c, det_c)
-                    except Exception as exc:              # noqa: BLE001
-                        log.debug('差分宇宙：领取每周奖励异常：%s', exc)
+            log.info('差分宇宙：本周积分 %d/%d（目标 %d；第 %d 局前，已用 %.0fs）',
+                     cur, total, target, game, _time.time() - started)
+            _unreadable_here = total <= 0
+            if _unreadable_here:
+                log.warning('差分宇宙：读不到本周积分 ⇒ %s',
+                            '照老行为跑一局' if game == 1 else '不再开新局')
+                if game > 1:
                     return True
-            else:
-                log.info('差分宇宙：不在大厅屏（kind=%r）⇒ 读不到本周积分，照老行为进局一局', _kind)
+            elif _weekly_reached(cur, total, target):
+                log.info('差分宇宙：本周积分已达目标 %d/%d ≥ %d ⇒ 不再开新局', cur, total, target)
+                try:
+                    if WS.is_weekly_capped():
+                        ok_c, det_c = WC.claim_weekly_rewards()
+                        log.info('差分宇宙：每周积分奖励领取 → %s（%s）', ok_c, det_c)
+                except Exception as exc:              # noqa: BLE001
+                    log.debug('差分宇宙：领取每周奖励异常：%s', exc)
+                _back_to_world(runner)
+                return True
             if not runner.ensure_ready(ctl, enter_run=True):
                 log.warning('差分宇宙：第 %d 局进局失败（ensure_ready enter_run=True）', game)
                 return False

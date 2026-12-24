@@ -30,6 +30,9 @@ from sr_od.app.div_uni.m7a_compat import log
 
 #: 大厅左下角「本周积分」标志（归一化；实测图标在 18000/18000 左边）
 WEEKLY_BADGE_XY = (0.095, 0.924)
+#: 指南 → 旷宇纷争 → 差分宇宙 **详情页** 上的「周期积分 18000/18000」（归一化；实测 2026-12-24）
+#:   ★ 点它同样打开「积分奖励」页（与大厅左下角徽章同一个面板）——作者 2026-12-24 确认。
+DETAIL_SCORE_XY = (0.287, 0.828)
 #: 积分奖励页「一键领取」按钮（实测 0.861, 0.672）
 CLAIM_BTN_XY = (0.861, 0.672)
 #: 积分奖励页右上 X（实测 0.945, 0.293）
@@ -134,6 +137,11 @@ def _kind() -> str:
     return runner._screen_kind()             # noqa: SLF001
 
 
+def _at_score_screen() -> bool:
+    """是不是「能读到本周积分」的两屏之一：大厅 du_home / 指南→差分宇宙详情页 guide。"""
+    return _kind() in ("du_home", "guide")
+
+
 def _wait_for(pred, timeout=6.0, interval=0.6) -> bool:
     """等一个判据成立（最多 timeout 秒）。
 
@@ -159,30 +167,35 @@ def _wait_for(pred, timeout=6.0, interval=0.6) -> bool:
     return False
 
 
-def claim_weekly_rewards(dry: bool = False) -> tuple[bool, str]:
+def claim_weekly_rewards(dry: bool = False, badge_xy=None) -> tuple[bool, str]:
     """闭环领取本周积分奖励。返回 ``(ok, detail)``。
 
     :param dry: True = 只读（不点任何按钮），只报告"会怎么做"，供测试/影子模式用。
+    :param badge_xy: 点哪个坐标开「积分奖励」面板（归一化）；None=按当前屏自动选——
+        大厅 `du_home` 用 WEEKLY_BADGE_XY，指南→差分宇宙详情页 `guide` 用 DETAIL_SCORE_XY。
     """
     from sr_od.app.div_uni.m7a_port import weekly_score as WS
 
-    if _kind() != "du_home":
-        return False, "不在大厅（界面=%r）⇒ 不领奖" % (_kind(),)
+    _k = _kind()
+    if _k not in ("du_home", "guide"):
+        return False, "不在大厅/差分宇宙详情页（界面=%r）⇒ 不领奖" % (_k,)
+    if badge_xy is None:
+        badge_xy = WEEKLY_BADGE_XY if _k == "du_home" else DETAIL_SCORE_XY
     if not WS.is_weekly_capped():
         return True, "本周积分未满（%s）⇒ 无需领奖" % (WS.describe(),)
 
-    log.info("本周积分已满 ⇒ 打开领奖面板")
+    log.info("本周积分已满 ⇒ 打开领奖面板（%s）", "大厅" if _k == "du_home" else "指南详情页")
     if dry:
-        return True, "[dry] 会点左下角标志 → 一键领取 → 关弹窗 → 关面板"
+        return True, "[dry] 会点标志 → 一键领取 → 关弹窗 → 关面板（坐标 %r）" % (badge_xy,)
 
-    _click_norm(WEEKLY_BADGE_XY)
+    _click_norm(badge_xy)
     if not _wait_for(is_reward_panel):
         return False, BLOCKED_NO_PANEL
     if not has_claim_button():
         # 已经领过（10 个勾、无按钮）⇒ 只剩关面板
         log.info("领奖面板：没有「一键领取」⇒ 视为已领过，直接关面板")
         _click_norm(PANEL_CLOSE_XY)
-        if _wait_for(lambda: _kind() == "du_home"):
+        if _wait_for(_at_score_screen):
             return True, "已领过（无「一键领取」）⇒ 关面板回大厅"
         return False, BLOCKED_NOT_BACK_HOME
 
@@ -194,7 +207,7 @@ def claim_weekly_rewards(dry: bool = False) -> tuple[bool, str]:
         if is_reward_panel() and required_tiers_claimed():
             log.info("一键领取后没弹窗，且星琼档 + 18000 档已领 ⇒ 只剩溢出档，视为无可领")
             _click_norm(PANEL_CLOSE_XY)
-            if not _wait_for(lambda: _kind() == "du_home", timeout=8.0):
+            if not _wait_for(_at_score_screen, timeout=8.0):
                 return False, BLOCKED_NOT_BACK_HOME
             return True, "本周积分奖励：无可领（星琼+18000 已领；溢出档跳过）"
         return False, BLOCKED_POPUP
@@ -207,13 +220,13 @@ def claim_weekly_rewards(dry: bool = False) -> tuple[bool, str]:
         if is_reward_panel() and required_tiers_claimed():
             log.info("一键领取完成（**部分领取**：溢出档被跳过）；星琼档 + 18000 档已领")
             _click_norm(PANEL_CLOSE_XY)
-            if not _wait_for(lambda: _kind() == "du_home", timeout=8.0):
+            if not _wait_for(_at_score_screen, timeout=8.0):
                 return False, BLOCKED_NOT_BACK_HOME
             return True, "本周积分奖励已领取（星琼+18000 已领；溢出档跳过）"
         return False, BLOCKED_NO_CLAIM_BTN
 
     log.info("已领完且按钮消失 ⇒ 关面板")
     _click_norm(PANEL_CLOSE_XY)
-    if not _wait_for(lambda: _kind() == "du_home", timeout=8.0):
+    if not _wait_for(_at_score_screen, timeout=8.0):
         return False, BLOCKED_NOT_BACK_HOME
     return True, "本周积分奖励已领取（一键领取 → 获得物品 → 关闭 → 回大厅）"

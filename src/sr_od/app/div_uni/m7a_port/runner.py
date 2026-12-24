@@ -9832,10 +9832,19 @@ def _screen_kind(bgr=None) -> str:
     _menu_texts = {t.strip() for (t, _rx, _ry) in _rows}
     _has_resume = bool(_menu_texts & {"继续进度", "结束并结算"})
     _has_start = "开始游戏" in _menu_texts
-    _has_home_title = "乐园漫记" in _menu_texts          # 差分宇宙主界面标题
+    # ★ 2026-12-24（指南详情页被误判成 du_home）：「乐园漫记」也出现在**指南→旷宇纷争**页的卡片名里
+    #   （货币战争 / 乐园漫记 / 智械帝皇…，实测 (0.818,0.374)）⇒ 只看文本会把它判成大厅 ⇒ 大厅动作
+    #   （点徽章 (0.095,0.924) / 继续进度 / 开始游戏）全落到指南页上（claim 等 6s 后 BLOCKED_WEEKLY_NO_PANEL）。
+    #   现在：① 文本里有「星际和平指南」⇒ 指南页，不算大厅；②「乐园漫记」必须在左上标题区
+    #   （rx≤0.30, ry≤0.25；大厅实测 (0.108,0.112)）。
+    _is_guide_text = "星际和平指南" in _JOIN
+    _has_home_title = (
+        (not _is_guide_text)
+        and any(t.strip() == "乐园漫记" and rx <= 0.30 and ry <= 0.25 for (t, rx, ry) in _rows)
+    )
     # 登录页特征（星穹列车/点击进入）—— 有它们就说明「开始游戏」是登录按钮，不能算 du_home
     _login_like = _train_hit or _bottom_hit
-    if _has_resume or _has_home_title or (_has_start and not _login_like):
+    if _has_resume or _has_home_title or (_has_start and not _login_like and not _is_guide_text):
         _rec_kind("du_home", bgr, _rows)
         return "du_home"
     # ★★ 2026-11-30：**世界里的差分宇宙入口**（F 提示「差分宇宙」）。
