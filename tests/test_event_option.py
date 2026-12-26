@@ -87,6 +87,9 @@ def test_option_pick_uses_random(runner_mod, monkeypatch):
     # ★ 2026-12-17：新契约 = 点完确定后**真的离开事件页**（状态机为准）：_screen_kind() != event_panel
     monkeypatch.setattr(R, "_stage_key", lambda *a, **k: None)
     monkeypatch.setattr(R, "_screen_kind", lambda *a, **k: "reward_popup")
+    # ★ 2026-12-26 隔离：_event_option_pick 收尾的日志行会调 `_stage_text()` → auto.get_all_text
+    #   → 按窗口标题找真游戏窗口截图（游戏没开就 RuntimeError）。这里钉死阶段文本为空。
+    monkeypatch.setattr(R, "_stage_text", lambda *a, **k: "")
     ok, why = R._event_option_pick(max_tries=3)
     assert ok is True, why
     # 第一次点击必须落在某个选项上（不是固定坐标），第二次点在「确定」

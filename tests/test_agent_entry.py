@@ -109,6 +109,9 @@ def test_normalize_to_world_no_esc_on_kicked(monkeypatch):
     monkeypatch.setattr(S, "current_screen", lambda *a, **k: "unknown")
     monkeypatch.setattr(R, "_screen_kind", lambda *a, **k: "kicked")
     monkeypatch.setattr(E.auto, "press_key", lambda *a, **k: presses.append(a) or True)
+    # ★ 2026-12-26 隔离：`_seen("return_main")` 会走 auto.find_element → 按窗口标题找真游戏窗口截图；
+    #   游戏没开就 RuntimeError（测试与环境耦合）。这里钉死「没有结算页」。
+    monkeypatch.setattr(E, "_seen", lambda *a, **k: False)
     assert E._normalize_to_world(max_esc=6) is False
     assert presses == [], "被顶下线弹窗上不许按 ESC"
 
