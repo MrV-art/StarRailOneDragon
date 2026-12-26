@@ -25,7 +25,11 @@ class SrOneDragonInterface(PivotNavigatorInterface):
         self._app_run_cards: List[AppRunCard] = []
 
     def create_sub_interface(self):
-        self.add_sub_interface(SrOneDragonRunInterface(self.ctx))
+        # ★ 2026-12-26（作者：像绝区零那样 app 行上有设置齿轮）：一条龙运行页必须包一层 PageStackWrapper，
+        #   齿轮的 INTERFACE 型设置才会被 push_setting_interface 推入（不包的话 currentWidget 不是
+        #   PageStackWrapper ⇒ push 静默什么也不做）。app 设置提供者见各 app 目录的 *_app_setting.py
+        #   （目前：div_uni → 差分宇宙设置）。
+        self.add_sub_interface(SrOneDragonRunInterface(self.ctx), enable_page_stack=True)
         self.add_sub_interface(PowerPlanInterface(self.ctx))
         self.add_sub_interface(EchoOfWarSettingInterface(self.ctx))
         self.add_sub_interface(SrOdSettingInterface(self.ctx))

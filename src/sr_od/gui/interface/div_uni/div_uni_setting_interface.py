@@ -1,15 +1,16 @@
 from PySide6.QtWidgets import QWidget
-from qfluentwidgets import FluentIcon
+from qfluentwidgets import FluentIcon, SettingCardGroup
 
 from one_dragon_qt.widgets.column import Column
 from one_dragon_qt.widgets.setting_card.switch_setting_card import SwitchSettingCard
 from one_dragon_qt.widgets.setting_card.text_setting_card import TextSettingCard
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
+from one_dragon.utils.i18_utils import gt
 from sr_od.context.sr_context import SrContext
 
 
 class DivUniSettingInterface(VerticalScrollInterface):
-    """差分宇宙·设置：每周积分目标（默认 18000）+ 跳过进场（调试）。"""
+    """差分宇宙设置（一条龙条目齿轮打开；作者 2026-12-26）：每周积分目标（默认 18000）+ 跳过进场（调试）。"""
 
     def __init__(self, ctx: SrContext, parent=None):
         self.ctx: SrContext = ctx
@@ -18,11 +19,14 @@ class DivUniSettingInterface(VerticalScrollInterface):
             self,
             object_name='sr_div_uni_setting_interface',
             content_widget=None, parent=parent,
-            nav_text_cn='设置'
+            nav_text_cn='差分宇宙设置'
         )
 
     def get_content_widget(self) -> QWidget:
         content_widget = Column()
+
+        # 推入的二级页不显示 push 标题（PageStackWrapper.push_setting 的 title 没用上）⇒ 页内自己给个组标题
+        group = SettingCardGroup(gt('差分宇宙设置'))
 
         self.weekly_score_target_opt = TextSettingCard(
             icon=FluentIcon.CALENDAR,
@@ -30,15 +34,16 @@ class DivUniSettingInterface(VerticalScrollInterface):
             content='每周打到这个积分就停（游戏内上限 18000；0 = 不检查，照旧每次都跑）',
             input_placeholder='18000',
         )
-        content_widget.add_widget(self.weekly_score_target_opt)
+        group.addSettingCard(self.weekly_score_target_opt)
 
         self.skip_entry_opt = SwitchSettingCard(
             icon=FluentIcon.GAME,
             title='跳过进场（调试用）',
             content='True = 假定已在局内，不走入口链',
         )
-        content_widget.add_widget(self.skip_entry_opt)
+        group.addSettingCard(self.skip_entry_opt)
 
+        content_widget.add_widget(group)
         content_widget.add_stretch(1)
         return content_widget
 

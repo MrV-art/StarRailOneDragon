@@ -116,9 +116,6 @@ try:
             from sr_od.gui.interface.sim_uni.sim_uni_interface import SimUniInterface
             self.add_sub_interface(SimUniInterface(self.ctx, parent=self))
 
-            from sr_od.gui.interface.div_uni.div_uni_interface import DivUniInterface
-            self.add_sub_interface(DivUniInterface(self.ctx, parent=self))
-
             from one_dragon_qt.widgets.pip_button import PipButton
             self.pip_btn = PipButton(self.ctx, parent=self)
             self.add_nav_widget(self.pip_btn)
