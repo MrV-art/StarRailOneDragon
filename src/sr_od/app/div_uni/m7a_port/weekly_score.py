@@ -21,7 +21,10 @@ from sr_od.app.div_uni.m7a_compat import log
 WEEKLY_SCORE_ROI = (0.00, 0.82, 0.32, 0.13)
 
 #: 数字形态：`18000/18000`（OCR 常见 `18000 / 18000`、`18000|18000`）
-_SCORE_RE = re.compile(r"(\d{2,6})\s*[/|｜]\s*(\d{2,6})")
+#: ★ 2026-12-28：左右都允许 1 位 —— 周一 04:00 周重置后本周积分是「0/18000」，
+#:   旧写法 `(\d{2,6})…(\d{2,6})` 匹配不上 ⇒ 读成 (0,0)「读不到」⇒ `_run_weekly` 走 fail-open，
+#:   且 `_unreadable_here=True` 让它打一局就直接 return、不再复查积分（应连打到 18000）。
+_SCORE_RE = re.compile(r"(\d{1,6})\s*[/|｜]\s*(\d{1,6})")
 
 
 def _rows_in_roi(rows, roi):
