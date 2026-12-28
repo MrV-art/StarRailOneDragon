@@ -496,6 +496,72 @@ STATION_CARD_Y = 1270
 BLANK_XY: tuple[int, int] = (400, 1700)
 
 
+# ── ★ 2026-12-28（作者 A）：选择页「点确认无效」诊断（只写盘 + 日志，不改任何判定/动作）──
+#  背景：12-24 09:14 与 12-28 12:11 两次 `BLOCKED_NO_SELECTION` —— 选择祝福页卡已白框选中、
+#  「确认」点击坐标在按钮内（OCR 中心 (3380,1914) 落在白色胶囊按钮里），20 s 后仍是同一页
+#  （诊断帧整屏 OCR 文本 Jaccard = 1.0）。到底「点击没被游戏接受」还是「确认生效了但判据误判同页」，
+#  现有日志定不出 ⇒ 每次点「确认/确定」前后各存一帧 + 记前台窗口/点击坐标/白框 OCR 结果。
+#: 诊断目录（空 = `choice.SAMPLE_DIR/confirm_diag`；可用环境变量 DIV_UNI_CONFIRM_DIAG 覆盖）
+CHOICE_CONFIRM_DIAG_DIR = os.environ.get("DIV_UNI_CONFIRM_DIAG", "")
+
+
+def _confirm_diag_dir() -> str:
+    if CHOICE_CONFIRM_DIAG_DIR:
+        return CHOICE_CONFIRM_DIAG_DIR
+    from sr_od.app.div_uni.m7a_port import choice as _CH
+
+    return str(_CH.SAMPLE_DIR / "confirm_diag")
+
+
+def _fg_window_info() -> str:
+    """前台窗口：hwnd / 标题 / 是否游戏窗口（只读）。"""
+    try:
+        import win32gui
+
+        h = win32gui.GetForegroundWindow()
+        t = win32gui.GetWindowText(h) or ""
+        c = win32gui.GetClassName(h) or ""
+        return "fg=%s(%s) title=%r cls=%s" % (h, "游戏" if "星穹铁道" in t else "非游戏", t[:40], c)
+    except Exception as exc:                      # noqa: BLE001
+        return "fg=读取失败(%s)" % exc
+
+
+def _choice_confirm_diag(stage: str, hit=None, frame=None, wait: float = 0.0, label: str = "") -> None:
+    """点「确认」诊断快照（before/after 各一次）：一帧 + 前台窗口 + 点击坐标 + 白框 OCR 结果。
+
+    ``stage`` 只用 ASCII（做文件名；cv2.imwrite 遇非 ASCII 会乱码写不出文件），按钮中文名放 ``label``。
+    """
+    try:
+        import cv2
+
+        from sr_od.app.div_uni.m7a_compat import frame_ops as _DU
+        from sr_od.app.div_uni.m7a_port import choice as _CH
+
+        if wait:
+            time.sleep(wait)
+        img = frame if frame is not None else _DU.screenshot()
+        try:
+            wf = _CH.white_frame_page(img)
+        except Exception:                          # noqa: BLE001
+            wf = None
+        try:
+            sel_card = _CH.selected_card_index(img)
+        except Exception:                          # noqa: BLE001
+            sel_card = None
+        try:
+            sel_idx = _CH.selected_index(img)
+        except Exception:                          # noqa: BLE001
+            sel_idx = None
+        d = _confirm_diag_dir()
+        os.makedirs(d, exist_ok=True)
+        fp = os.path.join(d, "%s_%s.jpg" % (time.strftime("%Y%m%d-%H%M%S"), stage))
+        cv2.imwrite(fp, img, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
+        log.info("[确认诊断] %s button=%s hit=%s 白框页=%s 白框选中=%s selected_index=%s %s 帧=%s",
+                 stage, label, hit, wf, sel_card, sel_idx, _fg_window_info(), fp)
+    except Exception as exc:                      # noqa: BLE001
+        log.debug("[确认诊断] %s 失败：%s", stage, exc)
+
+
 def _click_button_text(names: tuple[str, ...], min_y_ratio: float = 0.75) -> bool:
     """按**按钮文字**点底部按钮（确认/确定）。只在画面最下方找，绝不点正文。"""
     from sr_od.app.div_uni.m7a_compat import frame_ops as DU   # G6-1：原 div_uni_auto
@@ -505,7 +571,13 @@ def _click_button_text(names: tuple[str, ...], min_y_ratio: float = 0.75) -> boo
             hit = DU.ocr_find(name, tries=2, interval=0.5)
             if hit and hit[1] > 1080 * min_y_ratio * 2:
                 log.info("点按钮「%s」@物理(%d,%d)", name, int(hit[0]), int(hit[1]))
+                # ★ 2026-12-28（作者 A）：确认/确定 前后各存一帧 + 前台窗口/点击坐标/白框结果
+                _diag = name in ("确认", "确定")
+                if _diag:
+                    _choice_confirm_diag("before_click", hit=(int(hit[0]), int(hit[1])), label=name)
                 DU.click_phys(int(hit[0]), int(hit[1]), settle=1.8)
+                if _diag:
+                    _choice_confirm_diag("after_click", hit=(int(hit[0]), int(hit[1])), wait=1.0, label=name)
                 return True
             time.sleep(0.4)
     return False
@@ -811,7 +883,9 @@ def _act(action: tuple) -> bool:
             if not _click_button_text(("确认", "确定")):
                 qx, qy = CH.confirm_point(page_frame)
                 log.warning("[选择页] 文字定位「确认」失败 → 退回 confirm_point (%d,%d)", int(qx), int(qy))
+                _choice_confirm_diag("before_confirm_point", hit=(int(qx), int(qy)))
                 DU.click_phys(int(qx), int(qy), settle=1.5)
+                _choice_confirm_diag("after_confirm_point", hit=(int(qx), int(qy)), wait=1.0)
             st = _left_choice(4.0)
             if st in PICK_NEXT_ALLOW["pick_choice"]:
                 log.info("[选择页] 界面已变成 %s ⇒ 选中并确认生效（预期节点内）", st)
