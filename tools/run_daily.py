@@ -178,6 +178,23 @@ def main() -> int:
         ok = ctx.run_context.run_application(
             _app_id, inst.idx, application_const.DEFAULT_GROUP_ID)
         print(f"  === 一键长草结束：ok={ok} ===", flush=True)
+
+    # ★ 2026-12-29（作者 A）：「结束后」设置（config/one_dragon.yml 的 after_done）—— headless 也要执行。
+    #   以前只有 GUI 的 OneDragonRunInterface（on_context_state_changed）与 SrOneDragonApp.__debug() 会
+    #   执行；每日自动化走的这里（无头）没读它 ⇒ 选了「关闭游戏」也不关（12-29 早上游戏一直开到 07:30）。
+    #   与 GUI 对齐：关闭游戏 → ctx.controller.close_game()；关机 → cmd_utils.shutdown_sys(60)。
+    try:
+        from one_dragon.base.config.one_dragon_config import AfterDoneOpEnum
+
+        _after = ctx.one_dragon_config.after_done
+        if _after == AfterDoneOpEnum.SHUTDOWN.value.value:
+            from one_dragon.utils import cmd_utils
+
+            cmd_utils.shutdown_sys(60)
+        elif _after == AfterDoneOpEnum.CLOSE_GAME.value.value:
+            ctx.controller.close_game()
+    except Exception as _e:                                # noqa: BLE001
+        print(f'  [警告] 结束后动作执行失败：{type(_e).__name__}: {_e}', flush=True)
     return 0 if ok else 1
 
 
