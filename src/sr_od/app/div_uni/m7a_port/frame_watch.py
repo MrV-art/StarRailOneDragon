@@ -71,8 +71,8 @@ def observe(frame, flow_seq: int = 0, tag: str = "") -> dict:
                    streak=_STATE["streak"])
         if same and _STATE["streak"] >= SAME_STREAK_WARN and _STATE["streak"] % SAME_STREAK_WARN == 0:
             _STATE["warned"] += 1
-            log.warning("[监控] 画面连续 %d 步没变（frame_sim: mean_abs=%.2f ncc=%.3f）"
-                        "—— 可能是卡点（仅监控，不干预流程）",
+            log.warning("[监控] 画面连续 %d 次观测没变（frame_sim: mean_abs=%.2f ncc=%.3f）"
+                        "—— 可能是卡点（仅监控，不干预流程；含 step 内动作级的观测）",
                         _STATE["streak"], cmp["mean_abs"], cmp["ncc"])
     try:
         _WATCH_FILE.parent.mkdir(parents=True, exist_ok=True)

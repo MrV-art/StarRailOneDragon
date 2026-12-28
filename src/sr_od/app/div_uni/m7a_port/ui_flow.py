@@ -496,21 +496,11 @@ STATION_CARD_Y = 1270
 BLANK_XY: tuple[int, int] = (400, 1700)
 
 
-# ── ★ 2026-12-28（作者 A）：选择页「点确认无效」诊断（只写盘 + 日志，不改任何判定/动作）──
-#  背景：12-24 09:14 与 12-28 12:11 两次 `BLOCKED_NO_SELECTION` —— 选择祝福页卡已白框选中、
-#  「确认」点击坐标在按钮内（OCR 中心 (3380,1914) 落在白色胶囊按钮里），20 s 后仍是同一页
-#  （诊断帧整屏 OCR 文本 Jaccard = 1.0）。到底「点击没被游戏接受」还是「确认生效了但判据误判同页」，
-#  现有日志定不出 ⇒ 每次点「确认/确定」前后各存一帧 + 记前台窗口/点击坐标/白框 OCR 结果。
-#: 诊断目录（空 = `choice.SAMPLE_DIR/confirm_diag`；可用环境变量 DIV_UNI_CONFIRM_DIAG 覆盖）
-CHOICE_CONFIRM_DIAG_DIR = os.environ.get("DIV_UNI_CONFIRM_DIAG", "")
-
-
-def _confirm_diag_dir() -> str:
-    if CHOICE_CONFIRM_DIAG_DIR:
-        return CHOICE_CONFIRM_DIAG_DIR
-    from sr_od.app.div_uni.m7a_port import choice as _CH
-
-    return str(_CH.SAMPLE_DIR / "confirm_diag")
+# ── ★ 2026-12-28（作者）：把 step 内部的「小动作」也纳入**持续存证 + 画面监控** ──
+#  背景：`evidence.record` / `frame_watch.observe` 原来只在 `flow_step_once` 每步开头调一次
+#  （4K 环形 1 万帧 + index.jsonl + debug/sim_watch.jsonl）。可选择页的 点卡 / 确认 / 重试 都在
+#  **一个 step 内部** ⇒ 12-28 卡住那 100 秒只有步首 2 帧（0148/0149）、中间 6 次点击没有帧，
+#  事后定不了因。这里每次关键动作也写一帧进同一套 evidence（kind="action"）并喂 frame_watch。
 
 
 def _fg_window_info() -> str:
@@ -526,14 +516,38 @@ def _fg_window_info() -> str:
         return "fg=读取失败(%s)" % exc
 
 
-def _choice_confirm_diag(stage: str, hit=None, frame=None, wait: float = 0.0, label: str = "") -> None:
-    """点「确认」诊断快照（before/after 各一次）：一帧 + 前台窗口 + 点击坐标 + 白框 OCR 结果。
+def _evidence_action(action: str, frame=None, *, result: str = "",
+                     extra: dict | None = None) -> dict | None:
+    """把动作级的帧写进持续存证（evidence 4K 环形 + index.jsonl）并喂给 frame_watch。
 
-    ``stage`` 只用 ASCII（做文件名；cv2.imwrite 遇非 ASCII 会乱码写不出文件），按钮中文名放 ``label``。
+    只写盘/日志，不改任何判定/动作；写失败也不影响流程。
     """
     try:
-        import cv2
+        from sr_od.app.div_uni.m7a_compat import frame_ops as _DU
+        from sr_od.app.div_uni.m7a_port import evidence as _ev
 
+        img = frame if frame is not None else _DU.screenshot()
+        if img is None:
+            return None
+        _rec = _ev.record(img, kind="action", action=action, result=result, extra=extra or {})
+        try:
+            from sr_od.app.div_uni.m7a_port import frame_watch as _fw
+
+            _fw.observe(img, tag="action:" + action)
+        except Exception:                          # noqa: BLE001
+            pass
+        return _rec
+    except Exception as exc:                      # noqa: BLE001
+        log.debug("[动作存证] %s 失败：%s", action, exc)
+        return None
+
+
+def _choice_confirm_diag(stage: str, hit=None, frame=None, wait: float = 0.0, label: str = "") -> None:
+    """点「确认/确定」诊断快照（before/after 各一次）→ 写进持续存证 evidence（kind="action"）。
+
+    记：一帧 + 前台窗口 + 点击坐标 + 白框 OCR 结果（white_frame_page / selected_card_index / selected_index）。
+    """
+    try:
         from sr_od.app.div_uni.m7a_compat import frame_ops as _DU
         from sr_od.app.div_uni.m7a_port import choice as _CH
 
@@ -552,12 +566,12 @@ def _choice_confirm_diag(stage: str, hit=None, frame=None, wait: float = 0.0, la
             sel_idx = _CH.selected_index(img)
         except Exception:                          # noqa: BLE001
             sel_idx = None
-        d = _confirm_diag_dir()
-        os.makedirs(d, exist_ok=True)
-        fp = os.path.join(d, "%s_%s.jpg" % (time.strftime("%Y%m%d-%H%M%S"), stage))
-        cv2.imwrite(fp, img, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
-        log.info("[确认诊断] %s button=%s hit=%s 白框页=%s 白框选中=%s selected_index=%s %s 帧=%s",
-                 stage, label, hit, wf, sel_card, sel_idx, _fg_window_info(), fp)
+        fg = _fg_window_info()
+        extra = {"button": label, "hit": list(hit) if hit else None, "fg": fg,
+                 "白框页": wf, "白框选中": sel_card, "selected_index": sel_idx}
+        _evidence_action("confirm_" + stage, frame=img, extra=extra)
+        log.info("[确认诊断] %s button=%s hit=%s 白框页=%s 白框选中=%s selected_index=%s %s（已进 evidence kind=action）",
+                 stage, label, hit, wf, sel_card, sel_idx, fg)
     except Exception as exc:                      # noqa: BLE001
         log.debug("[确认诊断] %s 失败：%s", stage, exc)
 
@@ -780,11 +794,12 @@ def _act(action: tuple) -> bool:
                 _fp = DU.screenshot()
                 _pp = CH.sample_choice_frame(_fp, kind="diag_" + tag, force=True)
                 log.info("[选择页·诊断] %s：选中估计=%s 帧=%s", tag, CH.selected_index(_fp), _pp)
+                _evidence_action("choice:" + tag, frame=_fp)
             except Exception as exc:            # noqa: BLE001
                 log.debug("[选择页·诊断] %s 失败：%s", tag, exc)
 
         def _fail_snap(why: str) -> None:
-            """失败/异常才存一张诊断帧（正常流程不存）。"""
+            """失败/异常才存一张诊断帧（正常流程不存）→ 也进持续存证（kind=action，见 _snap）。"""
             _snap("fail_" + why)
 
 
@@ -809,12 +824,17 @@ def _act(action: tuple) -> bool:
             """
             try:
                 _f = DU.screenshot()
+                _last_sel_frame[0] = _f      # ★ 2026-12-28：给动作存证复用（不额外截图）
                 if not CH.white_frame_page(_f):
                     return None, False
                 return CH.selected_card_index(_f), True
             except Exception as exc:            # noqa: BLE001
                 log.debug("[选择页] 读选中边框失败：%s", exc)
                 return None, False
+
+        # ★ 2026-12-28（作者）：最近一次 `_read_selection()` 的帧 —— 动作存证复用它（不额外 DU.screenshot()，
+        #   否则会打乱「帧序列」型单测的消费顺序）
+        _last_sel_frame = [None]
 
         def _click_card_closed(frame, idx: int, max_clicks: int = 3):
             """点卡 → 重抓帧验「白色选中框」→ 没选中再点（闭环，最多 max_clicks 次）。
@@ -830,6 +850,8 @@ def _act(action: tuple) -> bool:
                          idx + 1, int(cx), int(cy))
                 DU.click_phys(int(cx), int(cy), settle=1.2)
                 time.sleep(0.4)
+                _evidence_action("choice:click_card", frame=frame,
+                                 extra={"idx": idx + 1, "click": 1, "readable": False})
                 return None, 1
             n = 0
             while sel != idx and n < max_clicks:
@@ -843,6 +865,8 @@ def _act(action: tuple) -> bool:
                 time.sleep(0.4)
                 n += 1
                 sel, readable = _read_selection()
+                _evidence_action("choice:click_card", frame=_last_sel_frame[0],
+                                 extra={"idx": idx + 1, "click": n, "sel": sel, "readable": readable})
                 if not readable:
                     break
             return sel, n
@@ -977,6 +1001,7 @@ def _act(action: tuple) -> bool:
         x = STATION_CARD_X[min(slot, len(STATION_CARD_X) - 1)]
         DU.click_phys(int(x), int(STATION_CARD_Y), settle=1.2)
         time.sleep(0.4)
+        _evidence_action("station:click_card", frame=frame, extra={"slot": slot + 1})
         if _click_button_text(("确定", "确认")):
             time.sleep(1.0)
             _st_ps2 = detect_state()

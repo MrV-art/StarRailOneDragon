@@ -1,17 +1,14 @@
 # -*- coding: utf-8 -*-
-r"""选择页「点确认无效」诊断（2026-12-28 作者 A：先只加诊断再跑一次）。
+r"""选择页「点确认无效」→ 动作级持续存证（2026-12-28 作者）。
 
-背景：12-24 09:14 与 12-28 12:11 两次 `BLOCKED_NO_SELECTION` —— 选择祝福页卡已白框选中、
-「确认」点击坐标在按钮内（OCR 中心 (3380,1914) 落在白色胶囊按钮里，画框核对过），但 20 s 后
-仍是同一页（诊断帧整屏 OCR 文本 Jaccard = 1.0）。到底「点击没被游戏接受」还是「确认生效了
-但判据误判同页」，现有日志定不出。
-本次（只写盘 + 日志，**不改任何判定/动作**）：
-  · `ui_flow._choice_confirm_diag(stage, hit, frame, wait)`：一帧 jpg（confirm_diag/<时间>_<stage>.jpg）
-    + 前台窗口（hwnd/标题/是否游戏窗口）+ 点击坐标 + 白框 OCR（white_frame_page /
-    selected_card_index / selected_index）；
-  · `_click_button_text` 里，只有「确认/确定」才在点击**前后**各调一次（after 等 1.0 s 再抓帧）；
-  · `pick_choice` 的 confirm_point 兜底路径同样前后各一次。
-实测样本目录：`D:\debug_shots\choice_samples\`（`choice.SAMPLE_DIR`），诊断子目录 `confirm_diag/`。
+背景（作者：「我们不是一直有截图持续记录的功能吗，这次为什么没抓到，你把它完善一下」）：
+  现有持续记录 `evidence.record` / `frame_watch.observe` 只在 `flow_step_once` 每步开头调一次
+  （4K 环形 1 万帧 + index.jsonl + debug/sim_watch.jsonl）。但选择页的 点卡 / 确认 / 重试 都在
+  **一个 step 内部** ⇒ 12-28 卡住那 100 秒只有步首 2 帧（0148/0149）、中间 6 次点击没有帧，
+  事后定不了因。本次把 ui_flow 的关键动作接进同一套持续存证：
+  · `_evidence_action(action, frame, extra)` → `evidence.record(kind="action")` + `frame_watch.observe`；
+  · `_choice_confirm_diag`：每次点「确认/确定」前后各一帧（带 前台窗口 / 点击坐标 / 白框 OCR）→ 走 evidence；
+  · 选择页点卡、站点页点卡、选择页 `_fail_snap` 也各记一条 kind="action"。
 """
 from __future__ import annotations
 
@@ -19,51 +16,75 @@ import sys
 from pathlib import Path
 
 import numpy as np
-import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
 
-def test_confirm_diag_writes_frame_and_logs(tmp_path, monkeypatch, caplog):
-    """诊断快照：写一帧 jpg + 日志里带上 前台窗口/坐标/白框 OCR 结果。"""
+def test_evidence_action_writes_evidence_and_watch(tmp_path, monkeypatch):
+    """_evidence_action：写 evidence（4K 环形 + index.jsonl，kind=action）并喂 frame_watch。"""
+    from sr_od.app.div_uni.m7a_port import evidence, frame_watch, ui_flow as UF
+
+    img = np.zeros((60, 80, 3), dtype=np.uint8)
+    seen = []
+    monkeypatch.setattr(evidence, "FRAMES", tmp_path / "frames")
+    monkeypatch.setattr(evidence, "KEEP", tmp_path / "frames" / "_keep")
+    monkeypatch.setattr(frame_watch, "observe", lambda frame, flow_seq=0, tag="": seen.append(tag))
+
+    UF._evidence_action("choice:click_card", frame=img, extra={"idx": 1})
+
+    assert seen == ["action:choice:click_card"], "动作帧必须也喂给 frame_watch（监控按动作计数）"
+    day_dirs = [d for d in (tmp_path / "frames").iterdir() if d.is_dir()]
+    assert len(day_dirs) == 1
+    assert len(list(day_dirs[0].glob("*.jpg"))) == 1, "evidence 应落一帧 4K jpg"
+    lines = (day_dirs[0] / "index.jsonl").read_text(encoding="utf-8").splitlines()
+    assert any('"kind": "action"' in ln and '"action": "choice:click_card"' in ln
+               and '"idx": 1' in ln for ln in lines), lines
+
+
+def test_confirm_diag_goes_into_evidence(monkeypatch, caplog):
+    """_choice_confirm_diag：把一帧 + 前台窗口 + 点击坐标 + 白框 OCR 结果写进 evidence（kind=action）。"""
     from sr_od.app.div_uni.m7a_compat import frame_ops as DU
     from sr_od.app.div_uni.m7a_port import choice as CH
     from sr_od.app.div_uni.m7a_port import ui_flow as UF
 
     img = np.zeros((60, 80, 3), dtype=np.uint8)
     monkeypatch.setattr(DU, "screenshot", lambda: img)
-    monkeypatch.setattr(UF, "CHOICE_CONFIRM_DIAG_DIR", str(tmp_path))
     monkeypatch.setattr(CH, "white_frame_page", lambda bgr: True)
     monkeypatch.setattr(CH, "selected_card_index", lambda bgr: 0)
     monkeypatch.setattr(CH, "selected_index", lambda bgr: 0)
+    calls = []
+    monkeypatch.setattr(UF, "_evidence_action",
+                        lambda action, frame=None, **k: calls.append((action, k.get("extra") or {})))
 
     with caplog.at_level("INFO"):
         UF._choice_confirm_diag("before_click", hit=(3380, 1914), label="确认")
 
-    files = list(tmp_path.glob("*_before_click.jpg"))
-    assert len(files) == 1, f"应写一帧诊断 jpg：{list(tmp_path.iterdir())}"
+    assert len(calls) == 1 and calls[0][0] == "confirm_before_click"
+    ex = calls[0][1]
+    assert ex["button"] == "确认" and ex["hit"] == [3380, 1914]
+    assert ex["白框页"] is True and ex["白框选中"] == 0
+    assert "fg=" in ex["fg"]
     msg = "\n".join(r.message for r in caplog.records)
     assert "[确认诊断] before_click button=确认" in msg and "(3380, 1914)" in msg and "fg=" in msg
-    assert "白框页=True" in msg and "白框选中=0" in msg
 
 
 def test_fg_window_info_shape():
     from sr_od.app.div_uni.m7a_port import ui_flow as UF
 
-    s = UF._fg_window_info()
-    assert s.startswith("fg="), s
+    assert UF._fg_window_info().startswith("fg=")
 
 
-def test_click_button_text_calls_diag_before_and_after_only_for_confirm():
-    """接线：_click_button_text 里只有 确认/确定 会前后各调一次诊断（其它按钮不抓帧）。"""
+def test_ui_flow_actions_wired_to_evidence():
+    """接线：确认/确定 前后各一次诊断（走 evidence）；点卡 / 站点点卡 / fail_snap 都有 action 存证。"""
     src = (ROOT / "src" / "sr_od" / "app" / "div_uni" / "m7a_port" / "ui_flow.py").read_text(encoding="utf-8")
     i_diag = src.index('_diag = name in ("确认", "确定")')
     i_before = src.index('_choice_confirm_diag("before_click"')
-    i_after = src.index('_choice_confirm_diag("after_click"')
     i_click = src.index("DU.click_phys(int(hit[0]), int(hit[1]), settle=1.8)")
+    i_after = src.index('_choice_confirm_diag("after_click"')
     assert i_diag < i_before < i_click < i_after
-    # confirm_point 兜底路径也应有诊断
+    assert '_evidence_action("choice:click_card"' in src
+    assert '_evidence_action("station:click_card"' in src
+    assert '_evidence_action("choice:" + tag, frame=_fp)' in src
     assert '_choice_confirm_diag("before_confirm_point"' in src
-    assert '_choice_confirm_diag("after_confirm_point"' in src
