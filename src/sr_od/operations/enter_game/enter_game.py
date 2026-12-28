@@ -11,6 +11,7 @@ from one_dragon.base.operation.operation_edge import node_from
 from one_dragon.base.operation.operation_node import operation_node
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
 from one_dragon.utils.i18_utils import gt
+from one_dragon.utils.log_utils import log
 from sr_od.application.sim_universe import sim_uni_screen_state
 from sr_od.application.sim_universe.operations.auto_run.sim_uni_wait_level_start import SimUniWaitLevelStart
 from sr_od.application.sim_universe.operations.sim_uni_enter_fight import SimUniEnterFight
@@ -215,6 +216,15 @@ class EnterGame(SrOperation):
             sim_uni=True,
         )
         if state is not None:
+            # ★ 2026-12-28（实机 09:32 一条龙 164 秒假失败）：进游戏时若人停在差分宇宙（如「选择祝福」页），
+            #   上面的 `get_sim_uni_screen_state` 会把它认成「模拟宇宙」⇒ 进旧 `SimUniEnterFight`
+            #   （模拟宇宙的祝福判据）⇒ 「未识别到祝福」×4 ⇒ 进入游戏失败 ⇒ 整条一条龙挂掉。
+            #   所以先用差分宇宙自己的状态判（`runner._screen_kind` + `ui_flow.is_in_area_state`，
+            #   闸门 ㉕ 定案的唯一来源）；是差分宇宙局内就按差分宇宙唯一退场实现 `ui_flow.leave_to_world()`
+            #   暂离回主世界（表驱动，绝不「结束并结算」）。
+            div_uni_result = self.leave_div_uni_if_in_run(screen)
+            if div_uni_result is not None:
+                return div_uni_result
             if state == sim_uni_screen_state.ScreenState.SIM_TYPE_NORMAL.value:
                 op = SimUniWaitLevelStart(self.ctx)
             else:
@@ -222,6 +232,29 @@ class EnterGame(SrOperation):
             return self.round_by_op_result(op.execute())
         else:
             return None
+
+    def leave_div_uni_if_in_run(self, screen: MatLike) -> Optional[OperationRoundResult]:
+        """画面是差分宇宙（周期演算）局内（含选择页/覆盖层）⇒ 表驱动暂离回主世界。
+
+        返回 None = 「不是差分宇宙局内」，调用方继续原来的模拟宇宙逻辑（旧 模拟宇宙 页面不受影响）。
+        状态判据 = `runner._screen_kind(bgr=screen)`（差分宇宙 OCR 语料）+ `ui_flow.is_in_area_state`。
+        """
+        try:
+            from sr_od.app.div_uni.m7a_port import runner as du_runner
+            from sr_od.app.div_uni.m7a_port import ui_flow as du_flow
+
+            kind = du_runner._screen_kind(bgr=screen)
+        except Exception:                                # noqa: BLE001
+            log.warning('差分宇宙状态判定异常（按非差分宇宙处理）', exc_info=True)
+            return None
+        if not du_flow.is_in_area_state(kind):
+            return None
+        ok, why = du_flow.leave_to_world()
+        if ok:
+            log.info('进游戏时人在差分宇宙局内（%s）⇒ 已暂离回主世界', kind)
+            return self.round_success(status='大世界', wait=1)
+        log.warning('差分宇宙局内（%s）暂离失败：%s ⇒ 重试', kind, why)
+        return self.round_retry(status='差分宇宙暂离失败:%s' % why, wait=2)
 
     @node_from(from_name='画面识别', status='大世界')
     @operation_node(name='等待画面加载')
