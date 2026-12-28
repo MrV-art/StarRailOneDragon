@@ -218,6 +218,12 @@ class DivUniApp(SrApplication):
                     bridge.uninstall_bridge()
             except Exception as _e:                 # noqa: BLE001
                 log.debug('差分宇宙收尾忽略异常：%s' % _e)
+            # ★ 2026-12-28：存证写盘在后台线程 → 收尾把队列写完再走（atexit 也会 flush，这里是双保险）
+            try:
+                from sr_od.app.div_uni.m7a_port import evidence as _ev
+                _ev.flush(10.0)
+            except Exception as _e:                 # noqa: BLE001
+                log.debug('存证 flush 忽略异常：%s' % _e)
 
     def _run_weekly(self, ctl, runner, du, target: int) -> bool:
         """「每周跑到 target 就行」（作者 2026-12-23；2026-12-24 v2）。

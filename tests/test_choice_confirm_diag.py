@@ -33,6 +33,7 @@ def test_evidence_action_writes_evidence_and_watch(tmp_path, monkeypatch):
     monkeypatch.setattr(frame_watch, "observe", lambda frame, flow_seq=0, tag="": seen.append(tag))
 
     UF._evidence_action("choice:click_card", frame=img, extra={"idx": 1})
+    evidence.flush()      # ★ 2026-12-28：写盘在后台线程 → 读文件前先 flush
 
     assert seen == ["action:choice:click_card"], "动作帧必须也喂给 frame_watch（监控按动作计数）"
     day_dirs = [d for d in (tmp_path / "frames").iterdir() if d.is_dir()]

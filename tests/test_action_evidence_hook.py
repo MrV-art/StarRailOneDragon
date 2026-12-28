@@ -31,6 +31,7 @@ def test_action_evidence_hook_records_evidence_and_watch(tmp_path, monkeypatch):
     monkeypatch.setattr(R, "_frame_grab_uncached", lambda: img)
 
     R._action_evidence_hook()
+    evidence.flush()      # ★ 2026-12-28：后台线程写盘 → 断言前先 flush
 
     assert seen == ["action:input"]
     days = [d for d in (tmp_path / "frames").iterdir() if d.is_dir()]

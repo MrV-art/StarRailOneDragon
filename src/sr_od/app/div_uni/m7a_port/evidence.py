@@ -21,9 +21,12 @@
 
 from __future__ import annotations
 
+import atexit
 import json
 import os
+import queue
 import shutil
+import threading
 import time
 from pathlib import Path
 
@@ -37,6 +40,88 @@ MAX_FRAMES = int(os.getenv("SR_OD_MAX_FRAMES", "10000"))
 JPEG_Q = 85
 
 _seq = 0
+
+# ── ★ 2026-12-28（作者）：「截图可以先放内存，后台线程存盘」 ──────────────────────────
+#   `record()` 只算好 rec（seq/文件名/时间，**立刻返回**）并把 (rec, frame, path) 放队列；
+#   worker 线程做最贵那段：cv2.imencode(4K q85) + 写 jpg + 追加 index.jsonl + prune。
+#   队列上限 Q_MAX（默认 48 张 4K ≈ 1.2GB）；满了这一帧**只记 jsonl、不存图**（frame=""），
+#   绝不堵主循环。worker 写盘时读 FRAMES 全局（单测 monkeypatch 也生效）。
+_Q_MAX = int(os.getenv("SR_OD_EVIDENCE_Q", "48"))
+_WRITE_Q: "queue.Queue | None" = None
+_WRITER: "threading.Thread | None" = None
+_WRITE_LOCK = threading.Lock()
+
+
+def _worker_loop() -> None:
+    while True:
+        item = _WRITE_Q.get()
+        try:
+            if item is None:
+                return
+            if item[0] == "rec":
+                _, rec, frame, path = item
+                _write_one(rec, frame, path)
+            elif item[0] == "line":
+                _, day_dir, line = item
+                try:
+                    day_dir.mkdir(parents=True, exist_ok=True)
+                    with open(day_dir / "index.jsonl", "a", encoding="utf-8") as fp:
+                        fp.write(line)
+                except OSError:
+                    pass
+        except Exception:                       # noqa: BLE001
+            pass
+        finally:
+            _WRITE_Q.task_done()
+
+
+def _ensure_worker() -> "queue.Queue":
+    global _WRITE_Q, _WRITER
+    with _WRITE_LOCK:
+        if _WRITE_Q is None:
+            _WRITE_Q = queue.Queue()
+            _WRITER = threading.Thread(target=_worker_loop, name="evidence-writer", daemon=True)
+            _WRITER.start()
+    return _WRITE_Q
+
+
+def _write_one(rec: dict, frame, path: Path) -> None:
+    """worker 里：encode → 写 jpg → 追加 jsonl → prune。"""
+    day_dir = FRAMES / rec["day"]
+    if frame is not None:
+        try:
+            import cv2
+
+            ok, buf = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), JPEG_Q])
+            if ok:
+                buf.tofile(str(path))
+            else:
+                rec["frame"] = ""
+        except Exception:                       # noqa: BLE001
+            rec["frame"] = ""
+    try:
+        day_dir.mkdir(parents=True, exist_ok=True)
+        with open(day_dir / "index.jsonl", "a", encoding="utf-8") as fp:
+            fp.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        prune()
+    except OSError:
+        pass
+
+
+def flush(timeout: float = 30.0) -> bool:
+    """等后台写盘队列清空（收尾 / 单测用）。返回是否在 timeout 内清空。"""
+    q = _WRITE_Q
+    if q is None:
+        return True
+    deadline = time.monotonic() + max(0.0, timeout)
+    while q.unfinished_tasks:
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.01)
+    return True
+
+
+atexit.register(lambda: flush(10.0))
 
 
 def _day_dir(t: float | None = None) -> Path:
@@ -105,6 +190,9 @@ def record(frame, *, kind: str = "", action: str = "", result: str = "",
            flags: list[str] | None = None, tag: str = "") -> dict:
     """存一帧 4K 原图 + 一条 JSONL 判据记录（每步都调，不挑异常）。
 
+    ★ 2026-12-28（作者）：「截图可以先放内存，后台线程存盘」—— 本函数**立刻返回**（只算 rec、
+      把帧放队列）；encode/写盘/prune 在后台 worker 线程。要等落盘用 `flush()`。
+
     :param frame: BGR 帧（None = 只写记录不存图）
     :param door: dict，如 {"state": "open", "w": 294, "cx": 1887, "err": -33}
     :param event: dict，如 {"boxes": 1, "cx": 960, "titles": 1}
@@ -121,22 +209,12 @@ def record(frame, *, kind: str = "", action: str = "", result: str = "",
     stamp = time.strftime("%H%M%S", time.localtime(t))
     name = f"{_seq:04d}_{stamp}{('_' + tag) if tag else ''}.jpg"
     path = day / name
-    saved = False
-    if frame is not None:
-        try:
-            import cv2
-            ok, buf = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), JPEG_Q])
-            if ok:
-                buf.tofile(str(path))
-                saved = True
-        except Exception:                  # noqa: BLE001
-            saved = False
     rec = {
         "ts": round(t, 3),
         "day": day.name,
         "seq": _seq,
         "rid": f"{day}-{_seq}",
-        "frame": name if saved else "",
+        "frame": name if frame is not None else "",   # 文件名立刻定（写盘在后台；失败时 worker 清空）
         "kind": kind,
         "action": action,
         "result": result,
@@ -146,15 +224,11 @@ def record(frame, *, kind: str = "", action: str = "", result: str = "",
         "flags": list(flags or []),
         "extra": extra or {},
     }
-    try:
-        with open(day / "index.jsonl", "a", encoding="utf-8") as fp:
-            fp.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    except OSError:
-        pass
-    try:
-        prune()
-    except Exception:                      # noqa: BLE001
-        pass
+    q = _ensure_worker()
+    if frame is not None and q.qsize() >= _Q_MAX:      # 后台跟不上 → 只记 jsonl、不存图（不堵主循环）
+        rec["frame"] = ""
+        frame = None
+    q.put(("rec", rec, frame, path))
     return rec
 
 
@@ -173,10 +247,9 @@ def annotate(rec: dict, *, result: str = "", action: str = "",
              "door": door or {}, "event": event or {}, "prompt": prompt or "",
              "flags": list(flags or [])}
     try:
-        with open(FRAMES / day / "index.jsonl", "a", encoding="utf-8") as fp:
-            fp.write(json.dumps(patch, ensure_ascii=False) + "\n")
+        _ensure_worker().put(("line", FRAMES / day, json.dumps(patch, ensure_ascii=False) + "\n"))
         return True
-    except OSError:
+    except Exception:                          # noqa: BLE001
         return False
 
 
