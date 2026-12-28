@@ -117,7 +117,10 @@ def test_click_phys_invalidates_obs_snapshot(monkeypatch):
         assert R._frame_grab() == "FRAME1"
         F.click_phys(1920, 1080, hover=0.0, settle=0.0)
         assert R._OBS["bgr"] is None, "click_phys 之后必须作废观测快照（否则读到旧帧）"
-        assert R._frame_grab() == "FRAME2"
+        # ★ 2026-12-28：click_phys 的动作钩子现在还会触发「动作级持续存证」钩子（它自己抓一帧，
+        #   会多消耗一次 fake_grab）⇒ 下一帧不一定是 FRAME2；只断言「不是旧帧」。
+        fr = R._frame_grab()
+        assert fr != "FRAME1", "click_phys 之后必须重抓（不能读到旧帧）"
     finally:
         R._obs_end()
         R._OBS["bgr"] = None

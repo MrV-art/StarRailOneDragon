@@ -928,6 +928,8 @@ def _obs_begin() -> None:
             _obs_automation._ACTION_HOOKS.append(_obs_invalidate)
     except Exception:        # noqa: BLE001
         pass
+    # ★ 2026-12-28（作者：「能录一万帧呢，空间够用」）：每次输入动作也存一帧进持续存证
+    _ensure_action_evidence_hook()
 
 
 def _obs_end() -> None:
@@ -943,6 +945,56 @@ def _obs_invalidate() -> None:
     if _OBS["active"]:
         _OBS["bgr"] = None
         _OBS["rows"] = None
+
+
+def _action_evidence_hook() -> None:
+    """**每一次输入动作发完** → 抓一帧进持续存证（evidence kind="action" action="input"）+ 喂 frame_watch。
+
+    ★ 2026-12-28（作者：「能录一万帧呢，空间是够用的，不用担心」）：以前只有 `flow_step_once`
+      每步开头一帧 —— 一步内的 走位 / 战斗 / 事件 / 面板关闭 / 暂离 / 确认 都没帧。
+      `automation._ACTION_HOOKS` 是 m7a 输入原语（automation / frame_ops / asud）的公共出口；
+      runner 的 `_send_click_norm` / `_send_key_raw` 也补了 `_notify_action()`。
+      只写盘 + 日志，不改任何判定/动作；抓帧失败/非帧对象（单测 fake）就跳过。
+    """
+    try:
+        from sr_od.app.div_uni.m7a_port import evidence as _ev
+        from sr_od.app.div_uni.m7a_port import frame_watch as _fw
+
+        _f = _frame_grab_uncached()
+        if _f is None or not hasattr(_f, "shape"):
+            return
+        _ev.record(_f, kind="action", action="input", extra={"flowSeq": _FLOW_SEQ})
+        try:
+            _fw.observe(_f, flow_seq=_FLOW_SEQ, tag="action:input")
+        except Exception:                      # noqa: BLE001
+            pass
+    except Exception as exc:                   # noqa: BLE001
+        log.debug("动作存证(input)失败：%s", exc)
+
+
+def _ensure_action_evidence_hook() -> None:
+    """确保动作级存证钩子挂在 `automation._ACTION_HOOKS` 上（幂等）。
+
+    `_obs_begin()` 每步都会调；`div_uni_app._worker` 在 app 一启动也调一次 ⇒
+    **进局前的入口链/读分/暂离** 的动作也有帧。
+    """
+    try:
+        from sr_od.app.div_uni.m7a_compat import automation as _act_auto
+
+        if _action_evidence_hook not in _act_auto._ACTION_HOOKS:
+            _act_auto._ACTION_HOOKS.append(_action_evidence_hook)
+    except Exception:                          # noqa: BLE001
+        pass
+
+
+def _notify_input_action() -> None:
+    """通知 `automation._ACTION_HOOKS`（观测快照作废 + 动作级持续存证）—— 给 runner 的输入原语用。"""
+    try:
+        from sr_od.app.div_uni.m7a_compat import automation as _act_auto
+
+        _act_auto._notify_action()
+    except Exception:                          # noqa: BLE001
+        pass
 
 
 def _frame_grab():
@@ -1577,6 +1629,7 @@ def _rel_move(dx_px: int, dy_px: int = 0, steps: int = 30) -> None:
         time.sleep(0.012)
     send(int(dx_px - per_x * steps), int(dy_px - per_y * steps))
     time.sleep(0.05)
+    _notify_input_action()     # ★ 2026-12-28：转视角也是输入动作 → 动作级存证/钩子
 
 
 def _rel_drag(dx_px: int, dy_px: int = 0, steps: int = 30) -> None:
@@ -1630,6 +1683,7 @@ def _rel_drag(dx_px: int, dy_px: int = 0, steps: int = 30) -> None:
         time.sleep(0.05)
     finally:
         send(0, 0, UP)
+    _notify_input_action()     # ★ 2026-12-28：拖拽转视角也是输入动作 → 动作级存证/钩子
 
 
 def _turn_camera(dx_ratio: float = 0.14, duration: float = 0.35) -> None:
@@ -5285,7 +5339,10 @@ def _send_key_raw(name: str, up: bool = False) -> bool:
     flags = (0x0002 | 0x0008) if up else 0x0008        # KEYUP / SCANCODE
     inp = _INPUT(type=1)
     inp.ki = _KI(vk, sc, flags, 0, None)
-    return bool(u.SendInput(1, ctypes.byref(inp), ctypes.sizeof(_INPUT)))
+    ok = bool(u.SendInput(1, ctypes.byref(inp), ctypes.sizeof(_INPUT)))
+    if ok and not up:          # ★ 2026-12-28：动作钩子（按下才算一次动作；up 不记，免得一按两帧）
+        _notify_input_action()
+    return ok
 
 
 def _cursor_mid_phys() -> tuple[int, int] | None:
@@ -5367,6 +5424,7 @@ def _send_click_norm(rx: float, ry: float) -> bool:
         inp.mi = _MI(0, 0, 0, flags, 0, None)
         u.SendInput(1, ctypes.byref(inp), ctypes.sizeof(_INPUT))
         time.sleep(0.05)
+    _notify_input_action()     # ★ 2026-12-28：动作钩子（快照作废 + 动作级持续存证）
     return True
 
 

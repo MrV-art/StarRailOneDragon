@@ -182,6 +182,8 @@ class DivUniApp(SrApplication):
             bridge.install_bridge(ctl)
             installed = True
             entry.install_entry_hook()
+            # ★ 2026-12-28：动作级存证钩子从 app 启动就挂上 ⇒ 进局前（入口链/读分/暂离）的动作也有帧
+            runner._ensure_action_evidence_hook()
             du = DivergentUniverse()
             du.process_re_enter = types.MethodType(runner._our_re_enter, du)
             du.process_battle_stage = types.MethodType(runner._our_battle_stage, du)
