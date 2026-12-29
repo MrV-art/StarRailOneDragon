@@ -540,6 +540,45 @@ def save_reference(bgr, tag: str = "mark") -> Path | None:
     return p
 
 
+# ── ★ 2026-12-29（作者「不同界面的确认键素材采集一下，适配进不同界面的状态机」）──────────────
+#   素材：tests/data/choice_confirm/（8 张确认键裁片）：
+#     · 白框族（选择祝福 / 选择奇物）  未选中 0.02 | 选中 0.75~0.94（亮白）
+#     · 黄绿族（愿力满盈·选择你的奇迹 / 选择惊世奇迹） 未选中 0.10 | 选中 0.93~0.98（黄绿）
+#   「亮像素(V>150) 占比」一档就分开两族两态 ⇒ 确认键可用(选中) ⇔ 占比 ≥ 0.50。
+#   用途：惊世奇迹/愿力满盈 页白框判据读不出 ⇒ 改用「确认键亮不亮」判有没有选中。
+CONFIRM_ON_V = 150
+CONFIRM_ON_FRAC = 0.50
+#: 确认键 ROI 半宽/半高（占帧宽/高的比例；4K 实测 620×115）
+CONFIRM_BOX_HW = 0.081
+CONFIRM_BOX_HH = 0.027
+
+
+def confirm_enabled_roi(roi) -> bool | None:
+    """确认键**裁片**是否可用：亮像素(V>150)占比 ≥ 0.5 ⇒ True（亮白/黄绿）；否则 False。"""
+    import cv2
+
+    if roi is None or getattr(roi, "size", 0) == 0:
+        return None
+    v = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)[:, :, 2]
+    return bool((v > CONFIRM_ON_V).mean() >= CONFIRM_ON_FRAC)
+
+
+def confirm_enabled_at(bgr, cx: float, cy: float) -> bool | None:
+    """按「确认」文字中心 (cx, cy)（像素）抠一个按钮大小的 ROI → `confirm_enabled_roi`。"""
+    if bgr is None:
+        return None
+    h, w = bgr.shape[:2]
+    hw = int(w * CONFIRM_BOX_HW)
+    hh = int(h * CONFIRM_BOX_HH)
+    x0 = max(0, int(cx) - hw)
+    x1 = min(w, int(cx) + hw)
+    y0 = max(0, int(cy) - hh)
+    y1 = min(h, int(cy) + hh)
+    if x1 <= x0 or y1 <= y0:
+        return None
+    return confirm_enabled_roi(bgr[y0:y1, x0:x1])
+
+
 def main() -> int:
     """命令行自测：拿一张选择页帧，打印三张卡的黄标占比/星级与最终选择。"""
     for s in (sys.stdout, sys.stderr):

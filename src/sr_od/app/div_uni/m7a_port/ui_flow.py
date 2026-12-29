@@ -576,6 +576,35 @@ def _choice_confirm_diag(stage: str, hit=None, frame=None, wait: float = 0.0, la
         log.debug("[确认诊断] %s 失败：%s", stage, exc)
 
 
+def _confirm_button_state(frame=None):
+    """「确认/确定」键当前状态：True=可用（亮白/黄绿）、False=禁用（灰/灰棕）、None=读不到。
+
+    ★ 2026-12-29（作者：「不同界面的确认键素材采集一下，适配进不同界面的状态机」）：
+      「确认键亮不亮」= 有没有选中（素材 tests/data/choice_confirm/，判据 choice.confirm_enabled_at）。
+      惊世奇迹 / 愿力满盈 页白框判据读不出 ⇒ 之前「只点一次卡」不验选中 ⇒ 点空了还会去点灰的确认。
+    """
+    try:
+        from sr_od.app.div_uni.m7a_compat import frame_ops as DU
+        from sr_od.app.div_uni.m7a_port import choice as CH
+        from sr_od.app.div_uni.m7a_port import runner as _R_cs
+
+        if frame is None:
+            frame = DU.screenshot()
+        rows = _R_cs._ocr_frame_norm(frame) or []
+        hit = None
+        for t, rx, ry in rows:
+            tt = (t or "").strip()
+            if tt in ("确认", "确定") and ry >= 0.75:
+                hit = (rx, ry)
+                break
+        if hit is None:
+            return None
+        h, w = frame.shape[:2]
+        return CH.confirm_enabled_at(frame, hit[0] * w, hit[1] * h)
+    except Exception:                          # noqa: BLE001
+        return None
+
+
 def _click_button_text(names: tuple[str, ...], min_y_ratio: float = 0.75) -> bool:
     """按**按钮文字**点底部按钮（确认/确定）。只在画面最下方找，绝不点正文。"""
     from sr_od.app.div_uni.m7a_compat import frame_ops as DU   # G6-1：原 div_uni_auto
@@ -845,14 +874,25 @@ def _act(action: tuple) -> bool:
             """
             sel, readable = _read_selection()
             if not readable:
-                cx, cy = CH.card_point(frame, idx)
-                log.info("[选择页] 点第 %d 张图案区 (%d,%d)（本页读不出白框选中 ⇒ 只点一次）",
-                         idx + 1, int(cx), int(cy))
-                DU.click_phys(int(cx), int(cy), settle=1.2)
-                time.sleep(0.4)
-                _evidence_action("choice:click_card", frame=frame,
-                                 extra={"idx": idx + 1, "click": 1, "readable": False})
-                return None, 1
+                # ★ 2026-12-29：白框判据读不出的页（惊世奇迹/愿力满盈）改用**确认键状态**验选中：
+                #   点卡 → 看确认键亮不亮（灰=未选中 → 再点，≤max_clicks）；读不到/亮了就停。
+                n = 0
+                while n < max_clicks:
+                    cx, cy = CH.card_point(frame, idx)
+                    log.info("[选择页] 点第 %d 张图案区 (%d,%d)（本页读不出白框选中 ⇒ 看确认键，第 %d 次）",
+                             idx + 1, int(cx), int(cy), n + 1)
+                    DU.click_phys(int(cx), int(cy), settle=1.2)
+                    time.sleep(0.4)
+                    n += 1
+                    st = _confirm_button_state()
+                    _evidence_action("choice:click_card", frame=frame,
+                                     extra={"idx": idx + 1, "click": n, "readable": False,
+                                            "confirm": st})
+                    log.info("[选择页] 点卡后确认键=%s（%s）", st,
+                             "已选中" if st is True else ("读不到" if st is None else "仍禁用 ⇒ 再点"))
+                    if st is not False:
+                        break
+                return None, n
             n = 0
             # ★ 2026-12-29（作者：「以后先点一下再点确认呗」）：**白框已在目标卡上了也先点一下卡** ——
             #   15:04–15:11 / 17:16–17:22 两次卡死在「白框已在卡1 + 确认亮」但确认点不动；实测点一下卡

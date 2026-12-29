@@ -183,6 +183,9 @@ def _setup_pick(monkeypatch, frames, target=1, state="in_run"):
     monkeypatch.setattr(ui_flow.time, "sleep", lambda *_: None)
     # ★ 2026-12-23：页面身份占位（恒定 = 同一页）—— 「换页」行为见 test_choice_page_identity.py
     monkeypatch.setattr(ui_flow, "_choice_page_sig", lambda *a, **k: frozenset({"<stub>"}))
+    # ★ 2026-12-29：读不出白框的页（惊世奇迹）改用「确认键状态」验选中 —— 这里占位成 None（=读不到，
+    #   按旧行为只点一次）；确认键闭环见 tests/test_choice_confirm_state.py
+    monkeypatch.setattr(ui_flow, "_confirm_button_state", lambda *a, **k: None)
     return ui_flow, clicks
 
 
