@@ -96,6 +96,9 @@ def test_click_phys_calls_sendinput_sender(monkeypatch):
     monkeypatch.setattr(F, "_ensure_foreground", lambda: True)
     monkeypatch.setattr(F, "_sendinput_move_abs", lambda x, y: 1)
     monkeypatch.setattr(F, "_send_mouse_input", lambda dx, dy, flags: 1)
+    # ★ 2026-12-29（作者 B）：拟人化移动（读光标位 → WindMouse 轨迹）—— 测试里挡掉
+    monkeypatch.setattr(F, "_cursor_pos", lambda: (100, 100))
+    monkeypatch.setattr(F, "_human_move_path", lambda *a, **k: [(1920, 1080, 0.0)])
     F.click_phys(1920, 1080, hover=0.0, settle=0.0)
     assert sent == [1], "click_phys 必须调用 SendInput 点击一次"
 
@@ -109,12 +112,16 @@ def test_click_phys_raw_input_channel_source():
     src = FRAME_OPS.read_text(encoding="utf-8")
     i = src.index("def click_phys(")
     seg = src[i:i + 4000]
-    tokens = ("_ensure_foreground()", "_sendinput_move_abs(",
-              "_send_mouse_input(0, 0, _MOUSEEVENTF_MOVE)", "_sendinput_left_click()")
+    tokens = ("_ensure_foreground()", "_human_move_path(",
+              "_sendinput_move_abs(", "_send_mouse_input(0, 0, _MOUSEEVENTF_MOVE)",
+              "_sendinput_left_click(")
     for tok in tokens:
         assert tok in seg, tok
     order = [seg.index(t) for t in tokens]
     assert order == sorted(order), order
+    assert "rng.uniform(0.75, 1.25)" in seg, "hover 等待要随机抖动"
+    assert "rng.uniform(0.8, 1.2)" in seg, "settle 等待要随机抖动"
+    assert "rng.uniform(0.04, 0.09)" in seg, "按住时长要随机"
     # _send_mouse_input 的绝对移动旗标（MOVE|ABSOLUTE|VIRTUALDESK）在 _sendinput_move_abs 里
     assert "_MOUSEEVENTF_MOVE | _MOUSEEVENTF_ABSOLUTE | _MOUSEEVENTF_VIRTUALDESK" in src
 

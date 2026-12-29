@@ -109,6 +109,9 @@ def test_click_phys_invalidates_obs_snapshot(monkeypatch):
     monkeypatch.setattr(F, "_ensure_foreground", lambda: True, raising=False)
     monkeypatch.setattr(F, "_sendinput_move_abs", lambda x, y: 1, raising=False)
     monkeypatch.setattr(F, "_send_mouse_input", lambda dx, dy, flags: 1, raising=False)
+    # ★ 2026-12-29（作者 B）：拟人化移动 —— 测试里挡掉（不然要走真实轨迹+真 sleep）
+    monkeypatch.setattr(F, "_cursor_pos", lambda: (100, 100), raising=False)
+    monkeypatch.setattr(F, "_human_move_path", lambda *a, **k: [(1920, 1080, 0.0)], raising=False)
     calls = {"n": 0}
 
     def fake_grab():
@@ -134,7 +137,7 @@ def test_click_phys_invalidates_obs_snapshot(monkeypatch):
 def test_click_phys_source_notifies_action_hook():
     src = (ROOT / "src/sr_od/app/div_uni/m7a_compat/frame_ops.py").read_text(encoding="utf-8")
     i = src.index("def click_phys(")
-    seg = src[i:i + 2600]
+    seg = src[i:]   # ★ 2026-12-29：函数变长（拟人化移动），固定 2600 字窗口不够 —— 取到文件尾
     assert "_notify_action()" in seg, "click_phys 里必须通知动作钩子（P1 快照作废）"
 
 

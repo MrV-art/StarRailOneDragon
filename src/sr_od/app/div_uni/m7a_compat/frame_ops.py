@@ -23,7 +23,9 @@
 """
 from __future__ import annotations
 
+import math
 import os
+import random
 import sys
 import threading
 import time
@@ -279,6 +281,73 @@ def _ensure_foreground() -> bool:
     return bool(ok)
 
 
+def _cursor_pos():
+    """当前光标屏幕坐标（读不到返回 None）。"""
+    import ctypes
+    from ctypes import wintypes
+
+    try:
+        pt = wintypes.POINT()
+        if ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)):
+            return int(pt.x), int(pt.y)
+    except Exception:                      # noqa: BLE001
+        pass
+    return None
+
+
+def _human_move_path(x0, y0, x1, y1, rng=None, tick=(0.005, 0.012)):
+    """WindMouse 式**拟人鼠标轨迹**（原创实现；思路参考 Ben Land 2021-04-25 公开描述）。
+
+    ★ 2026-12-29（作者 B）：合成点击「瞬移 + 固定间隔」在星铁选择页上间歇性被吞
+      （同点连点多次无效、过几分钟又生效）⇒ 改成拟人化：多步曲线 + 随机步长/间隔。
+      模型：光标受「指向目标的引力」+「平滑变化的随机风」；离目标远时风持续扰动（曲线），
+      接近目标后风与最大步长衰减（减速）。
+      参考：https://ben.land/post/2021/04/25/windmouse-human-mouse-movement/
+    返回 [(px, py, dt), ...]：每个点的目标像素坐标与到该点前的等待秒数；最后一点 = (x1, y1)。
+    """
+    if rng is None:
+        rng = random.Random()
+    px, py = float(x0), float(y0)
+    dist0 = math.hypot(float(x1) - px, float(y1) - py)
+    if dist0 < 2.0:
+        return [(int(x1), int(y1), rng.uniform(*tick))]
+    scale = max(1.0, dist0 / 400.0)
+    g = 9.0
+    w_mag = 3.0 * min(scale, 4.0)
+    m_max = 10.0 + 6.0 * min(scale, 6.0)     # 每步最大像素（随距离放大）
+    d_zero = 12.0 * min(scale, 3.0)          # 进入减速区的距离
+    vx = vy = wx = wy = 0.0
+    pts = []
+    guard = 0
+    while guard < 4000:
+        guard += 1
+        dist = math.hypot(float(x1) - px, float(y1) - py)
+        if dist < 1.0:
+            break
+        if dist >= d_zero:
+            wx = wx / math.sqrt(3.0) + rng.uniform(-w_mag, w_mag) / math.sqrt(5.0)
+            wy = wy / math.sqrt(3.0) + rng.uniform(-w_mag, w_mag) / math.sqrt(5.0)
+        else:
+            wx /= math.sqrt(3.0)
+            wy /= math.sqrt(3.0)
+            m_max = max(3.0, m_max / math.sqrt(5.0))
+        vx += wx + g * (float(x1) - px) / dist
+        vy += wy + g * (float(y1) - py) / dist
+        v = math.hypot(vx, vy)
+        if v > m_max:
+            clip = m_max * rng.uniform(0.5, 1.0)
+            vx = vx / v * clip
+            vy = vy / v * clip
+        px += vx
+        py += vy
+        ix, iy = int(round(px)), int(round(py))
+        if pts and pts[-1][0] == ix and pts[-1][1] == iy:
+            continue
+        pts.append((ix, iy, rng.uniform(*tick)))
+    pts.append((int(x1), int(y1), rng.uniform(*tick)))
+    return pts
+
+
 def click_phys(x, y, hover=0.5, settle=0.5, guard_world=False):
     """平滑移动到物理坐标再点 ✓（一次性 SetCursorPos 会被吞 ✗）。
 
@@ -306,22 +375,37 @@ def click_phys(x, y, hover=0.5, settle=0.5, guard_world=False):
     y = max(1, min(int(y), sh - 2))
     # ★ 2026-12-29（作者 A）：点击前确认游戏在前台（与 runner._send_click_norm 一致）
     fg_ok = _ensure_foreground()
-    # ★ 2026-12-29（作者 A）：移动也走 SendInput 绝对移动 —— Unity 用 Raw Input 追踪指针，
-    #   pyautogui.moveTo 只是 SetCursorPos，游戏"看不见光标动过"（联网查到的共性坑）。
-    mv_ok = _sendinput_move_abs(x, y)
-    time.sleep(max(0.0, float(hover)))
+    # ★ 2026-12-29（作者 B）：**拟人化**移动 —— 先读当前光标位，再沿 WindMouse 式曲线多步走
+    #   （步长/间隔随机）；最后一步精确收束到 (x, y)（再 SetCursorPos 兜底 + 零位移相对移动）。
+    rng = random.Random()
+    mv_ok = True
+    path_n = 0
+    cur = _cursor_pos()
+    if cur is not None:
+        for px, py, dt in _human_move_path(cur[0], cur[1], x, y, rng=rng):
+            px = max(1, min(int(px), sw - 2))     # 轨迹可能略微过冲，夹回屏幕内
+            py = max(1, min(int(py), sh - 2))
+            if not _sendinput_move_abs(int(px), int(py)):
+                mv_ok = False
+            path_n += 1
+            time.sleep(dt)
+    if path_n == 0:
+        mv_ok = bool(_sendinput_move_abs(x, y)) and mv_ok
+    time.sleep(max(0.0, float(hover) * rng.uniform(0.75, 1.25)))
     try:
         pyautogui.moveTo(x, y)            # SetCursorPos 兜底（OS 光标位置）
     except Exception:                     # noqa: BLE001
         pass
     # 零位移相对移动：让 Raw Input 的"末次位置"对齐（dsh-computer-use-rawinput 的顺序）
     _send_mouse_input(0, 0, _MOUSEEVENTF_MOVE)
-    time.sleep(settle)
-    click_ok = bool(_sendinput_left_click())
+    time.sleep(max(0.0, settle * rng.uniform(0.8, 1.2)))
+    hold = rng.uniform(0.04, 0.09)
+    click_ok = bool(_sendinput_left_click(hold=hold))
     _LAST_ACTION_DETAIL.clear()
     _LAST_ACTION_DETAIL.update({
         "x": int(x), "y": int(y), "fg": bool(fg_ok),
         "mv": bool(mv_ok), "click_ok": bool(click_ok),
+        "path": int(path_n), "hold": round(float(hold), 3),
     })
     # ★ 2026-12-16（作者「A」）：P1 观测快照的作废钩子 —— 这里走 pyautogui（不是 runner 的动作原语），
     #   原来**没通知** ⇒ 一步内点完卡/确认后 `detect_state()` 读到的还是**点之前**的缓存帧
