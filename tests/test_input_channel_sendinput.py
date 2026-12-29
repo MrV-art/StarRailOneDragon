@@ -111,7 +111,7 @@ def test_click_phys_raw_input_channel_source():
     """
     src = FRAME_OPS.read_text(encoding="utf-8")
     i = src.index("def click_phys(")
-    seg = src[i:i + 4000]
+    seg = src[i:]   # ★ 2026-12-29：函数变长（拟人/校验/后置 settle），固定 4000 字窗口不够
     tokens = ("_ensure_foreground()", "_human_move_path(",
               "_sendinput_move_abs(", "_send_mouse_input(0, 0, _MOUSEEVENTF_MOVE)",
               "_sendinput_left_click(")

@@ -5303,6 +5303,20 @@ _RAW_VK = {
 }
 
 
+def _input_locked(fn):
+    """★ 2026-12-29（优化 3，作者）：整函数持有全局输入锁（automation._INPUT_LOCK，RLock）。"""
+    from functools import wraps
+
+    @wraps(fn)
+    def _w(*a, **k):
+        from sr_od.app.div_uni.m7a_compat import automation as _ai
+        with _ai._INPUT_LOCK:
+            return fn(*a, **k)
+
+    return _w
+
+
+@_input_locked
 def _send_key_raw(name: str, up: bool = False) -> bool:
     """**唯一可靠的按键通道**：直接 SendInput（40 字节 INPUT + 扫描码）。
 
@@ -5392,6 +5406,7 @@ def _park_cursor_mid() -> bool:
         return False
 
 
+@_input_locked
 def _send_click_norm(rx: float, ry: float) -> bool:
     """按**画面比例**点击（0~1）。用 SetCursorPos + SendInput 左键，与点击通道一致。"""
     _obs_invalidate()          # ★ P1：发过输入 ⇒ 观测快照作废（动作后必须重抓）
@@ -5429,6 +5444,23 @@ def _send_click_norm(rx: float, ry: float) -> bool:
 
     u.SetCursorPos(x, y)
     time.sleep(0.12)
+    # ★ 2026-12-29（优化 2，作者）：**点击前光标校验 + 补移**（与 click_phys 的 re_pin 同款）——
+    #   任何东西（一条龙截图钩子 / 别的线程）把光标挪走 ⇒ SetCursorPos 白设 ⇒ 点空。
+    try:
+        from sr_od.app.div_uni.m7a_compat import frame_ops as _fo_cn
+
+        _cur = _fo_cn._cursor_pos()
+        _re = 0
+        while _cur is not None and _re < 3 and (abs(_cur[0] - x) > 1 or abs(_cur[1] - y) > 1):
+            _re += 1
+            log.warning("_send_click_norm：光标被挪到 %s（不是目标 %d,%d）⇒ 补移（第 %d 次）",
+                        _cur, int(x), int(y), _re)
+            _fo_cn._sendinput_move_abs(int(x), int(y))
+            u.SetCursorPos(x, y)
+            time.sleep(0.02)
+            _cur = _fo_cn._cursor_pos()
+    except Exception:                     # noqa: BLE001
+        pass
     for flags in (0x0002, 0x0004):
         inp = _INPUT(type=0)
         inp.mi = _MI(0, 0, 0, flags, 0, None)

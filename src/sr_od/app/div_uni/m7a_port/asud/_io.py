@@ -63,6 +63,20 @@ def _send(*inputs: _INPUT) -> None:
     ctypes.windll.user32.SendInput(n, arr, ctypes.sizeof(_INPUT))
 
 
+def _input_locked(fn):
+    """★ 2026-12-29（优化 3）：整函数持有全局输入锁 automation._INPUT_LOCK（RLock）。"""
+    from functools import wraps
+
+    @wraps(fn)
+    def _w(*a, **k):
+        from sr_od.app.div_uni.m7a_compat import automation as _ai
+        with _ai._INPUT_LOCK:
+            return fn(*a, **k)
+
+    return _w
+
+
+@_input_locked
 def rel_move(dx: int, dy: int) -> None:
     """**相对**移动鼠标（= ASU 里 ``win32api.mouse_event(MOUSEEVENTF_MOVE, dx, dy)`` 的替代）。
 
@@ -92,6 +106,7 @@ VK = {"w": 0x57, "a": 0x41, "s": 0x53, "d": 0x44, "f": 0x46, "e": 0x45,
 _down: set[str] = set()
 
 
+@_input_locked
 def key_down(key: str) -> None:
     """按下（= ASU ``keyops.keyDown`` 的替代）。"""
     vk = VK.get(key)
@@ -104,6 +119,7 @@ def key_down(key: str) -> None:
     _notify_action()
 
 
+@_input_locked
 def key_up(key: str) -> None:
     vk = VK.get(key)
     if vk is None:
@@ -123,6 +139,7 @@ def release_all() -> list[str]:
     return left
 
 
+@_input_locked
 def click() -> None:
     """在当前光标处左键单击（= ASU ``pyautogui.click()`` 的替代）。
 

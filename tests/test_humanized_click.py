@@ -88,7 +88,7 @@ def test_click_phys_uses_human_path_and_jittered_timing_source():
     """源码守卫：click_phys 必须走 `_human_move_path` 且等待/按住时长带随机抖动。"""
     src = (ROOT / "src/sr_od/app/div_uni/m7a_compat/frame_ops.py").read_text(encoding="utf-8")
     i = src.index("def click_phys(")
-    seg = src[i:i + 4500]
+    seg = src[i:]   # ★ 2026-12-29：函数变长，固定窗口不够
     assert "_human_move_path(" in seg
     assert "random.Random()" in seg
     assert "rng.uniform(0.75, 1.25)" in seg and "rng.uniform(0.8, 1.2)" in seg

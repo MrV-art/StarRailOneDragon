@@ -363,90 +363,98 @@ def click_phys(x, y, hover=0.5, settle=0.5, guard_world=False):
     ⇒ 这里统一守卫：当前是 `in_area`（世界画面）时**拒绝点击**；
        确实需要点世界时调用方显式传 `guard_world=True`。
     """
-    global _LAST_CLICK_TS
-    # 只有**盲点兜底**那几处才传 guard_world=True（世界画面里点固定坐标会把角色打跑）
-    if guard_world and state_probe is not None:
+    from sr_od.app.div_uni.m7a_compat import automation as _auto_in
+    with _auto_in._INPUT_LOCK:      # ★ 2026-12-29（优化 3）：全局输入锁 —— 同一时刻只有一条输入路径
+        global _LAST_CLICK_TS
+        # 只有**盲点兜底**那几处才传 guard_world=True（世界画面里点固定坐标会把角色打跑）
+        if guard_world and state_probe is not None:
+            try:
+                _st = state_probe(verbose=False)[0]
+            except Exception:                         # noqa: BLE001
+                _st = None
+            if _st == "in_area":
+                log.info("      · [点击守卫] 世界画面 + 盲点坐标 ⇒ 拒绝点击 (%d,%d)", int(x), int(y))
+                return False
+        sw, sh = pyautogui.size()
+        x = max(1, min(int(x), sw - 2))
+        y = max(1, min(int(y), sh - 2))
+        # ★ 2026-12-29（作者 A）：点击前确认游戏在前台（与 runner._send_click_norm 一致）
+        fg_ok = _ensure_foreground()
+        # ★ 2026-12-29（作者 B）：**拟人化**移动 —— 先读当前光标位，再沿 WindMouse 式曲线多步走
+        #   （步长/间隔随机）；最后一步精确收束到 (x, y)（再 SetCursorPos 兜底 + 零位移相对移动）。
+        rng = random.Random()
+        mv_ok = True
+        path_n = 0
+        cur = _cursor_pos()
+        if cur is not None:
+            for px, py, dt in _human_move_path(cur[0], cur[1], x, y, rng=rng):
+                px = max(1, min(int(px), sw - 2))     # 轨迹可能略微过冲，夹回屏幕内
+                py = max(1, min(int(py), sh - 2))
+                if not _sendinput_move_abs(int(px), int(py)):
+                    mv_ok = False
+                path_n += 1
+                time.sleep(dt)
+        if path_n == 0:
+            mv_ok = bool(_sendinput_move_abs(x, y)) and mv_ok
+        # ★ 2026-12-29（优化 1，作者）：**点击前等待大幅缩短** —— 原来 hover 默认 0.5 + 调用方普遍
+        #   settle=1.2~1.8 ⇒ 点前停 1.7~2.3s（足够别人把光标挪走：21:22 before_screenshot 事故）。
+        #   现在点击前只留 ≤0.15s 的悬停（hover 上限 0.15，仍带抖动）；settle 的等待挪到**点击之后**（函数尾）。
+        time.sleep(min(max(0.0, float(hover)), 0.15) * rng.uniform(0.75, 1.25))
         try:
-            _st = state_probe(verbose=False)[0]
-        except Exception:                         # noqa: BLE001
-            _st = None
-        if _st == "in_area":
-            log.info("      · [点击守卫] 世界画面 + 盲点坐标 ⇒ 拒绝点击 (%d,%d)", int(x), int(y))
-            return False
-    sw, sh = pyautogui.size()
-    x = max(1, min(int(x), sw - 2))
-    y = max(1, min(int(y), sh - 2))
-    # ★ 2026-12-29（作者 A）：点击前确认游戏在前台（与 runner._send_click_norm 一致）
-    fg_ok = _ensure_foreground()
-    # ★ 2026-12-29（作者 B）：**拟人化**移动 —— 先读当前光标位，再沿 WindMouse 式曲线多步走
-    #   （步长/间隔随机）；最后一步精确收束到 (x, y)（再 SetCursorPos 兜底 + 零位移相对移动）。
-    rng = random.Random()
-    mv_ok = True
-    path_n = 0
-    cur = _cursor_pos()
-    if cur is not None:
-        for px, py, dt in _human_move_path(cur[0], cur[1], x, y, rng=rng):
-            px = max(1, min(int(px), sw - 2))     # 轨迹可能略微过冲，夹回屏幕内
-            py = max(1, min(int(py), sh - 2))
-            if not _sendinput_move_abs(int(px), int(py)):
-                mv_ok = False
-            path_n += 1
-            time.sleep(dt)
-    if path_n == 0:
-        mv_ok = bool(_sendinput_move_abs(x, y)) and mv_ok
-    time.sleep(max(0.0, float(hover) * rng.uniform(0.75, 1.25)))
-    try:
-        pyautogui.moveTo(x, y)            # SetCursorPos 兜底（OS 光标位置）
-    except Exception:                     # noqa: BLE001
-        pass
-    # 零位移相对移动：让 Raw Input 的"末次位置"对齐（dsh-computer-use-rawinput 的顺序）
-    _send_mouse_input(0, 0, _MOUSEEVENTF_MOVE)
-    time.sleep(max(0.0, settle * rng.uniform(0.8, 1.2)))
-    hold = rng.uniform(0.04, 0.09)
-    # ★ 2026-12-29（作者 C = A+B）：**点击前光标校验 + 立刻补移** ——
-    #   一条龙自己的截图钩子（sr_pc_controller.before_screenshot → mouse_move(30,1030) = 物理 (60,2060)）
-    #   会在我们的 hover/settle 等待窗口里把光标挪走 ⇒ 点击落在 (60,2060) 空点（21:22 栈追踪实锤）。
-    #   这里读真光标：不在目标 ⇒ 立刻 SendInput 绝对移动到目标再点（不睡，避免又被挪）。
-    cur2 = _cursor_pos()
-    _re_pin = 0
-    while cur2 is not None and _re_pin < 3 and (abs(cur2[0] - x) > 1 or abs(cur2[1] - y) > 1):
-        _re_pin += 1
-        log.warning("click_phys：光标被挪到 %s（不是目标 %d,%d）⇒ 立刻补移（第 %d 次）",
-                    cur2, int(x), int(y), _re_pin)
-        _sendinput_move_abs(int(x), int(y))
-        try:
-            pyautogui.moveTo(x, y)
+            pyautogui.moveTo(x, y)            # SetCursorPos 兜底（OS 光标位置）
         except Exception:                     # noqa: BLE001
             pass
+        # 零位移相对移动：让 Raw Input 的"末次位置"对齐（dsh-computer-use-rawinput 的顺序）
         _send_mouse_input(0, 0, _MOUSEEVENTF_MOVE)
-        time.sleep(0.02)
+        hold = rng.uniform(0.04, 0.09)
+        # ★ 2026-12-29（作者 C = A+B）：**点击前光标校验 + 立刻补移** ——
+        #   一条龙自己的截图钩子（sr_pc_controller.before_screenshot → mouse_move(30,1030) = 物理 (60,2060)）
+        #   会在我们的 hover/settle 等待窗口里把光标挪走 ⇒ 点击落在 (60,2060) 空点（21:22 栈追踪实锤）。
+        #   这里读真光标：不在目标 ⇒ 立刻 SendInput 绝对移动到目标再点（不睡，避免又被挪）。
         cur2 = _cursor_pos()
-    # ★ 2026-12-29（作者 B）：点击瞬间取证 —— 光标实际位置 / 前台是不是游戏 / 距上次点击的间隔
-    try:
-        import ctypes as _ct
-        _fg2 = bool(_ct.windll.user32.GetForegroundWindow() == _game_window_hwnd())
-    except Exception:                     # noqa: BLE001
-        _fg2 = False
-    _gap = round(time.time() - _LAST_CLICK_TS, 2) if _LAST_CLICK_TS else None
-    click_ok = bool(_sendinput_left_click(hold=hold))
-    _LAST_CLICK_TS = time.time()
-    _LAST_ACTION_DETAIL.clear()
-    _LAST_ACTION_DETAIL.update({
-        "x": int(x), "y": int(y), "fg": bool(fg_ok),
-        "mv": bool(mv_ok), "click_ok": bool(click_ok),
-        "path": int(path_n), "hold": round(float(hold), 3),
-        "cur": [int(cur2[0]), int(cur2[1])] if cur2 else None,
-        "fg2": bool(_fg2), "gap": _gap, "re_pin": int(_re_pin),
-    })
-    log.info("[点击] (%d,%d) cur=%s fg2=%s gap=%s path=%d hold=%.3f re_pin=%d",
-             int(x), int(y), cur2, _fg2, _gap, int(path_n), float(hold), int(_re_pin))
-    # ★ 2026-12-16（作者「A」）：P1 观测快照的作废钩子 —— 这里走 pyautogui（不是 runner 的动作原语），
-    #   原来**没通知** ⇒ 一步内点完卡/确认后 `detect_state()` 读到的还是**点之前**的缓存帧
-    #   ⇒ `_left_choice` 永远看到 choice ⇒ 三条路径全"无效" ⇒ BLOCKED_NO_SELECTION
-    #   （实机 14:53 / 14:59 / 15:03 三次都这样；下一步 `_obs_begin()` 清缓存后才看到已是选站）。
-    try:
-        from sr_od.app.div_uni.m7a_compat import automation as _automation
-        _automation._notify_action()
-    except Exception:                     # noqa: BLE001
-        pass
-    return None
+        _re_pin = 0
+        while cur2 is not None and _re_pin < 3 and (abs(cur2[0] - x) > 1 or abs(cur2[1] - y) > 1):
+            _re_pin += 1
+            log.warning("click_phys：光标被挪到 %s（不是目标 %d,%d）⇒ 立刻补移（第 %d 次）",
+                        cur2, int(x), int(y), _re_pin)
+            _sendinput_move_abs(int(x), int(y))
+            try:
+                pyautogui.moveTo(x, y)
+            except Exception:                     # noqa: BLE001
+                pass
+            _send_mouse_input(0, 0, _MOUSEEVENTF_MOVE)
+            time.sleep(0.02)
+            cur2 = _cursor_pos()
+        # ★ 2026-12-29（作者 B）：点击瞬间取证 —— 光标实际位置 / 前台是不是游戏 / 距上次点击的间隔
+        try:
+            import ctypes as _ct
+            _fg2 = bool(_ct.windll.user32.GetForegroundWindow() == _game_window_hwnd())
+        except Exception:                     # noqa: BLE001
+            _fg2 = False
+        _gap = round(time.time() - _LAST_CLICK_TS, 2) if _LAST_CLICK_TS else None
+        click_ok = bool(_sendinput_left_click(hold=hold))
+        _LAST_CLICK_TS = time.time()
+        _LAST_ACTION_DETAIL.clear()
+        _LAST_ACTION_DETAIL.update({
+            "x": int(x), "y": int(y), "fg": bool(fg_ok),
+            "mv": bool(mv_ok), "click_ok": bool(click_ok),
+            "path": int(path_n), "hold": round(float(hold), 3),
+            "cur": [int(cur2[0]), int(cur2[1])] if cur2 else None,
+            "fg2": bool(_fg2), "gap": _gap, "re_pin": int(_re_pin),
+        })
+        log.info("[点击] (%d,%d) cur=%s fg2=%s gap=%s path=%d hold=%.3f re_pin=%d",
+                 int(x), int(y), cur2, _fg2, _gap, int(path_n), float(hold), int(_re_pin))
+        # ★ 2026-12-16（作者「A」）：P1 观测快照的作废钩子 —— 这里走 pyautogui（不是 runner 的动作原语），
+        #   原来**没通知** ⇒ 一步内点完卡/确认后 `detect_state()` 读到的还是**点之前**的缓存帧
+        #   ⇒ `_left_choice` 永远看到 choice ⇒ 三条路径全"无效" ⇒ BLOCKED_NO_SELECTION
+        #   （实机 14:53 / 14:59 / 15:03 三次都这样；下一步 `_obs_begin()` 清缓存后才看到已是选站）。
+        try:
+            from sr_od.app.div_uni.m7a_compat import automation as _automation
+            _automation._notify_action()
+        except Exception:                     # noqa: BLE001
+            pass
+        # ★ 2026-12-29（优化 1，作者）：settle 的等待挪到**点击之后**（原来在点击前睡；语义不变：
+        #   调用方拿到返回时已经等过 settle）。
+        if settle and settle > 0:
+            time.sleep(max(0.0, float(settle) * rng.uniform(0.8, 1.2)))
+        return None

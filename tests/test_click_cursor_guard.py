@@ -101,3 +101,90 @@ def test_click_phys_source_has_cursor_check():
     assert "_re_pin" in seg, "click_phys 要有补移计数"
     assert "abs(cur2[0] - x) > 1 or abs(cur2[1] - y) > 1" in seg, "点击前要校验光标是否在目标"
     assert '"re_pin"' in seg, "detail 要记 re_pin"
+
+def test_click_phys_pre_click_wait_short_and_settle_after_click(monkeypatch):
+    """优化 1：点击前等待大幅缩短（hover 上限 0.15s），settle 的等待挪到点击之后。"""
+    import time as _t
+    from sr_od.app.div_uni.m7a_compat import automation as _auto
+    from sr_od.app.div_uni.m7a_compat import frame_ops as F
+
+    class FakePY:
+        @staticmethod
+        def size():
+            return (3840, 2160)
+
+        @staticmethod
+        def moveTo(*a, **k):
+            pass
+
+    marks = {}
+    monkeypatch.setattr(F, "pyautogui", FakePY, raising=False)
+    monkeypatch.setattr(F, "_ensure_foreground", lambda: True, raising=False)
+    monkeypatch.setattr(F, "_cursor_pos", lambda: (1942, 839), raising=False)
+    monkeypatch.setattr(F, "_human_move_path", lambda *a, **k: [(1942, 839, 0.0)], raising=False)
+    monkeypatch.setattr(F, "_sendinput_move_abs", lambda x, y: 1, raising=False)
+    monkeypatch.setattr(F, "_send_mouse_input", lambda *a, **k: 1, raising=False)
+    monkeypatch.setattr(F, "_sendinput_left_click",
+                        lambda *a, **k: marks.setdefault("click", _t.time()) or True, raising=False)
+    monkeypatch.setattr(_auto, "_notify_action", lambda *a, **k: None)
+
+    t0 = _t.time()
+    F.click_phys(1942, 839, hover=0.5, settle=0.5)
+    t1 = _t.time()
+    pre = marks["click"] - t0
+    post = t1 - marks["click"]
+    assert pre < 0.35, f"点击前等待应缩短到 ~0.15s 档（实际 {pre:.2f}s）"
+    assert post >= 0.33, f"settle=0.5 的等待应发生在点击之后（实际 {post:.2f}s）"
+
+
+def test_send_click_norm_checks_cursor_before_click():
+    """优化 2：_send_click_norm 点击前也要读光标、不在目标就补移（与 click_phys 同款）。"""
+    src = (_ROOT / "src/sr_od/app/div_uni/m7a_port/runner.py").read_text(encoding="utf-8")
+    i = src.index("def _send_click_norm(")
+    j = src.index("\ndef ", i + 5)
+    seg = src[i:j]
+    assert "_cursor_pos()" in seg, "_send_click_norm 要读真光标"
+    assert "_sendinput_move_abs" in seg, "_send_click_norm 光标不对时要补移"
+    assert "abs(_cur[0] - x) > 1 or abs(_cur[1] - y) > 1" in seg, "补移条件要与 click_phys 同款"
+
+def test_input_lock_covers_input_paths():
+    """优化 3：全局输入锁覆盖所有输入原语（click_phys / _send_click_norm / _send_key_raw /
+    asud _io / entry 的 controller 点击），同一时刻只有一条输入路径动光标/按键。"""
+    root = _ROOT
+    auto = (root / "src/sr_od/app/div_uni/m7a_compat/automation.py").read_text(encoding="utf-8")
+    assert "_INPUT_LOCK = threading.RLock()" in auto and "def input_locked(fn)" in auto
+    fo = (root / "src/sr_od/app/div_uni/m7a_compat/frame_ops.py").read_text(encoding="utf-8")
+    i = fo.index("def click_phys(")
+    assert "_INPUT_LOCK" in fo[i:], "click_phys 要持锁"
+    ru = (root / "src/sr_od/app/div_uni/m7a_port/runner.py").read_text(encoding="utf-8")
+    assert "@_input_locked\ndef _send_click_norm(" in ru
+    assert "@_input_locked\ndef _send_key_raw(" in ru
+    io_src = (root / "src/sr_od/app/div_uni/m7a_port/asud/_io.py").read_text(encoding="utf-8")
+    assert io_src.count("@_input_locked") >= 4, "asud _io 的 4 个原语要持锁"
+    en = (root / "src/sr_od/app/div_uni/m7a_port/entry.py").read_text(encoding="utf-8")
+    assert en.count("_INPUT_LOCK") >= 2, "entry 的 controller 点击要持锁"
+
+
+def test_input_lock_serializes_threads():
+    """行为：input_locked 装饰的函数在两个线程里不会交错。"""
+    import threading
+    import time
+
+    from sr_od.app.div_uni.m7a_compat import automation as A
+
+    events = []
+
+    @A.input_locked
+    def critical(tag):
+        events.append(("enter", tag))
+        time.sleep(0.05)
+        events.append(("exit", tag))
+
+    ts = [threading.Thread(target=critical, args=(i,)) for i in range(2)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert len(events) == 4
+    for k in range(0, 4, 2):
+        assert events[k][0] == "enter" and events[k + 1][0] == "exit" and events[k][1] == events[k + 1][1], events

@@ -37,6 +37,7 @@ import atexit
 import ctypes
 import math
 import os
+import threading
 import time
 from ctypes import wintypes as wt
 
@@ -79,6 +80,24 @@ _MAPVK_VK_TO_VSC = 0
 # 给 runner 的观测快照（P1）用：auto 的**输入类**方法一被调用，就通知"画面变了"
 # （清掉缓存的帧/OCR）。只读方法（ocr / screenshot / find_element）不触发。
 _ACTION_HOOKS: list = []
+
+# ★ 2026-12-29（优化 3，作者）：**全局输入锁（RLock）** —— 同一时刻只允许一条输入路径动光标/按键。
+#   并发来源：ensure_ready 的 _entry_worker 后台线程（entry._click_text/_click_std → OneDragon controller）、
+#   主线程 _click_reset_button → _send_click_norm、asud 的 3 个线程（rel_move/click/key_down/key_up）。
+#   用 RLock（同线程可重入）—— 输入原语之间互调不会死锁。
+_INPUT_LOCK = threading.RLock()
+
+
+def input_locked(fn):
+    """装饰器：整函数持有全局输入锁 `_INPUT_LOCK`（RLock，同线程可重入）。"""
+    from functools import wraps
+
+    @wraps(fn)
+    def _w(*a, **k):
+        with _INPUT_LOCK:
+            return fn(*a, **k)
+
+    return _w
 
 
 def _notify_action() -> None:

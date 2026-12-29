@@ -161,10 +161,12 @@ def _click_text(key: str, timeout: float = 8.0, interval: float = 0.8,
             return False
         clicks += 1
         log.info("点击「%s」@(%d,%d)（第 %d 次）", text, cx, cy, clicks)
-        if auto._input is not None and hasattr(auto._input, "click_standard"):
-            auto._input.click_standard(cx, cy)
-        else:
-            auto.click_element_with_pos(((cx, cy), (cx, cy)))
+        from sr_od.app.div_uni.m7a_compat import automation as _ai_lock
+        with _ai_lock._INPUT_LOCK:       # ★ 2026-12-29（优化 3）：与主线程输入原语互斥
+            if auto._input is not None and hasattr(auto._input, "click_standard"):
+                auto._input.click_standard(cx, cy)
+            else:
+                auto.click_element_with_pos(((cx, cy), (cx, cy)))
         # ---- 点后复查 ----
         time.sleep(max(0.0, verify_wait))
         # ★ 2026-12-16（作者 A）：**预期下一个节点**优先 —— 「点了它之后该出现的东西」出现 = 成功，
@@ -200,10 +202,12 @@ def _click_text(key: str, timeout: float = 8.0, interval: float = 0.8,
 def _click_std(x: int, y: int, settle: float = 1.6) -> None:
     """在标准坐标上点一下（用于图标类目标）。"""
     log.info("点击固定位置 (%d,%d)", x, y)
-    if auto._input is not None and hasattr(auto._input, "click_standard"):
-        auto._input.click_standard(x, y)
-    else:
-        auto.click_element_with_pos(((x, y), (x, y)))
+    from sr_od.app.div_uni.m7a_compat import automation as _ai_lock
+    with _ai_lock._INPUT_LOCK:       # ★ 2026-12-29（优化 3）：与主线程输入原语互斥
+        if auto._input is not None and hasattr(auto._input, "click_standard"):
+            auto._input.click_standard(x, y)
+        else:
+            auto.click_element_with_pos(((x, y), (x, y)))
     time.sleep(settle)
 
 
