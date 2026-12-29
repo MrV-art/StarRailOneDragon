@@ -963,7 +963,17 @@ def _action_evidence_hook() -> None:
         _f = _frame_grab_uncached()
         if _f is None or not hasattr(_f, "shape"):
             return
-        _ev.record(_f, kind="action", action="input", extra={"flowSeq": _FLOW_SEQ})
+        _extra = {"flowSeq": _FLOW_SEQ}
+        try:                       # ★ 2026-12-29（作者 A）：click_phys 的点击明细（x/y/前台/SendInput 返回值）
+            from sr_od.app.div_uni.m7a_compat import frame_ops as _fo_detail
+
+            _d = getattr(_fo_detail, "_LAST_ACTION_DETAIL", None)
+            if isinstance(_d, dict) and _d:
+                _extra.update(_d)
+                _d.clear()
+        except Exception:          # noqa: BLE001
+            pass
+        _ev.record(_f, kind="action", action="input", extra=_extra)
         try:
             _fw.observe(_f, flow_seq=_FLOW_SEQ, tag="action:input")
         except Exception:                      # noqa: BLE001

@@ -169,6 +169,116 @@ def _sendinput_left_click(hold: float = 0.06) -> bool:
     return True
 
 
+# ── ★ 2026-12-29（作者 A）：输入通道补 Raw Input 感知 ──────────────────────────────────
+#   由来（12-29 15:04–15:11 选择祝福页：白边 0.84 + 确认键亮 V=173，点 17 次画面毫无变化，
+#   15:11:37 同一次点击突然生效；12-28 手动也同型）。联网查到（Simulated_Scepter PR #450 /
+#   dsh-computer-use-rawinput）：**Unity 用 Raw Input 追踪指针，`SetCursorPos`（pyautogui.moveTo）
+#   不算"光标动过"** —— 只 SetCursorPos 再 SendInput 点，游戏可能仍以为指针在旧位置。
+#   修法（同一批外部实践）：移动也用 SendInput 绝对移动（MOVE|ABSOLUTE|VIRTUALDESK，归一化到
+#   虚拟桌面 0..65535）；顺序 = 绝对移动 → SetCursorPos 兜底 → 零位移相对移动（末次位置对齐）
+#   → down 0.06s → up。另外 click_phys 原来**没做 _ensure_foreground**（runner._send_click_norm 有），
+#   这里补上；每次点击把 (x/y/前台/SendInput 返回值) 写进 `_LAST_ACTION_DETAIL`，evidence 的
+#   `input` 记录会带上 → 下次能区分"没送到"还是"送到了游戏不认"。
+_LAST_ACTION_DETAIL: dict = {}
+_MOUSEEVENTF_MOVE = 0x0001
+_MOUSEEVENTF_ABSOLUTE = 0x8000
+_MOUSEEVENTF_VIRTUALDESK = 0x4000
+
+
+def _send_mouse_input(dx: int, dy: int, flags: int) -> int:
+    """发一个 SendInput 鼠标事件（返回 SendInput 返回值：1=成功，0=被拒）。"""
+    import ctypes
+    from ctypes import wintypes
+
+    class _MI(ctypes.Structure):
+        _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG),
+                    ("mouseData", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
+                    ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.POINTER(wintypes.ULONG))]
+
+    class _KI(ctypes.Structure):
+        _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                    ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.POINTER(wintypes.ULONG))]
+
+    class _INPUT(ctypes.Structure):
+        class _U(ctypes.Union):
+            _fields_ = [("mi", _MI), ("ki", _KI)]
+
+        _anonymous_ = ("u",)
+        _fields_ = [("type", wintypes.DWORD), ("u", _U)]
+
+    try:
+        u = ctypes.WinDLL("user32", use_last_error=True)
+    except Exception as exc:                    # noqa: BLE001
+        log.debug("SendInput 不可用：%s", exc)
+        return 0
+    inp = _INPUT(type=0)
+    inp.mi = _MI(int(dx), int(dy), 0, int(flags), 0, None)
+    return int(u.SendInput(1, ctypes.byref(inp), ctypes.sizeof(_INPUT)))
+
+
+def _norm_abs(x: int, y: int, vx: int, vy: int, vw: int, vh: int) -> tuple:
+    """屏幕坐标 → SendInput 绝对坐标（虚拟桌面归一化 0..65535）。纯函数（可单测）。"""
+    nx = int(round((x - vx) * 65535.0 / max(1, vw - 1)))
+    ny = int(round((y - vy) * 65535.0 / max(1, vh - 1)))
+    return max(0, min(65535, nx)), max(0, min(65535, ny))
+
+
+def _sendinput_move_abs(x: int, y: int) -> int:
+    """SendInput 绝对移动（Raw Input 能收到）—— 归一化到虚拟桌面 0..65535。"""
+    import ctypes
+
+    u = ctypes.windll.user32
+    vx = int(u.GetSystemMetrics(76))      # SM_XVIRTUALSCREEN
+    vy = int(u.GetSystemMetrics(77))      # SM_YVIRTUALSCREEN
+    vw = max(1, int(u.GetSystemMetrics(78)))   # SM_CXVIRTUALSCREEN
+    vh = max(1, int(u.GetSystemMetrics(79)))   # SM_CYVIRTUALSCREEN
+    nx, ny = _norm_abs(int(x), int(y), vx, vy, vw, vh)
+    return _send_mouse_input(nx, ny, _MOUSEEVENTF_MOVE | _MOUSEEVENTF_ABSOLUTE | _MOUSEEVENTF_VIRTUALDESK)
+
+
+def _game_window_hwnd() -> int:
+    """游戏窗口 hwnd（复用 frame_source.game_hwnd：同标题挑客户区最大那个）。"""
+    try:
+        from sr_od.app.div_uni.m7a_port import frame_source as _fs
+
+        return int(_fs.game_hwnd() or 0)
+    except Exception:                      # noqa: BLE001
+        return 0
+
+
+def _ensure_foreground() -> bool:
+    """确保游戏窗口在前台（发输入前必须过这一关；与 runner._ensure_foreground 同款）。
+
+    ★ 2026-11-29 根因：游戏不在前台时 SendInput 全发给了别的窗口（截图不受影响 ⇒ 很难发现）。
+      `click_phys` 原来没做这一步，与 runner._send_click_norm 不一致 —— 这里补上。
+    """
+    import ctypes
+
+    u = ctypes.windll.user32
+    hwnd = _game_window_hwnd()
+    if not hwnd:
+        return False
+    if u.GetForegroundWindow() == hwnd:
+        return True
+    try:
+        u.ShowWindow(hwnd, 9)          # SW_RESTORE
+        u.keybd_event(0x12, 0, 0, 0)   # 合成 ALT，绕过前台锁
+        u.SetForegroundWindow(hwnd)
+        u.keybd_event(0x12, 0, 2, 0)
+        for _ in range(10):
+            if u.GetForegroundWindow() == hwnd:
+                log.info("click_phys：已把游戏窗口切回前台")
+                return True
+            u.SetForegroundWindow(hwnd)
+            time.sleep(0.05)
+    except Exception as exc:               # noqa: BLE001
+        log.debug("click_phys 前台切换异常：%s", exc)
+    ok = u.GetForegroundWindow() == hwnd
+    if not ok:
+        log.warning("click_phys：前台切换失败（游戏窗口不是前台，输入可能无效）")
+    return bool(ok)
+
+
 def click_phys(x, y, hover=0.5, settle=0.5, guard_world=False):
     """平滑移动到物理坐标再点 ✓（一次性 SetCursorPos 会被吞 ✗）。
 
@@ -194,10 +304,25 @@ def click_phys(x, y, hover=0.5, settle=0.5, guard_world=False):
     sw, sh = pyautogui.size()
     x = max(1, min(int(x), sw - 2))
     y = max(1, min(int(y), sh - 2))
-    pyautogui.moveTo(max(1, x - 120), max(1, y - 100), duration=0.3)
-    pyautogui.moveTo(x, y, duration=hover)
+    # ★ 2026-12-29（作者 A）：点击前确认游戏在前台（与 runner._send_click_norm 一致）
+    fg_ok = _ensure_foreground()
+    # ★ 2026-12-29（作者 A）：移动也走 SendInput 绝对移动 —— Unity 用 Raw Input 追踪指针，
+    #   pyautogui.moveTo 只是 SetCursorPos，游戏"看不见光标动过"（联网查到的共性坑）。
+    mv_ok = _sendinput_move_abs(x, y)
+    time.sleep(max(0.0, float(hover)))
+    try:
+        pyautogui.moveTo(x, y)            # SetCursorPos 兜底（OS 光标位置）
+    except Exception:                     # noqa: BLE001
+        pass
+    # 零位移相对移动：让 Raw Input 的"末次位置"对齐（dsh-computer-use-rawinput 的顺序）
+    _send_mouse_input(0, 0, _MOUSEEVENTF_MOVE)
     time.sleep(settle)
-    _sendinput_left_click()
+    click_ok = bool(_sendinput_left_click())
+    _LAST_ACTION_DETAIL.clear()
+    _LAST_ACTION_DETAIL.update({
+        "x": int(x), "y": int(y), "fg": bool(fg_ok),
+        "mv": bool(mv_ok), "click_ok": bool(click_ok),
+    })
     # ★ 2026-12-16（作者「A」）：P1 观测快照的作废钩子 —— 这里走 pyautogui（不是 runner 的动作原语），
     #   原来**没通知** ⇒ 一步内点完卡/确认后 `detect_state()` 读到的还是**点之前**的缓存帧
     #   ⇒ `_left_choice` 永远看到 choice ⇒ 三条路径全"无效" ⇒ BLOCKED_NO_SELECTION

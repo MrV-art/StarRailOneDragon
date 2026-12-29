@@ -92,8 +92,42 @@ def test_click_phys_calls_sendinput_sender(monkeypatch):
     sent = []
     monkeypatch.setattr(F, "pyautogui", FakePY, raising=False)
     monkeypatch.setattr(F, "_sendinput_left_click", lambda *a, **k: sent.append(1) or True)
+    # ★ 2026-12-29（作者 A）：click_phys 加了前台确认 + SendInput 绝对移动 —— 测试里挡掉（不然会真发输入）
+    monkeypatch.setattr(F, "_ensure_foreground", lambda: True)
+    monkeypatch.setattr(F, "_sendinput_move_abs", lambda x, y: 1)
+    monkeypatch.setattr(F, "_send_mouse_input", lambda dx, dy, flags: 1)
     F.click_phys(1920, 1080, hover=0.0, settle=0.0)
     assert sent == [1], "click_phys 必须调用 SendInput 点击一次"
+
+
+def test_click_phys_raw_input_channel_source():
+    """★ 2026-12-29（作者 A）：click_phys 必须按顺序：确认前台 → SendInput 绝对移动 → 零位移相对移动 → SendInput 点击。
+
+    （16:xx 联网结论：Unity 用 Raw Input 追踪指针，SetCursorPos 不算"光标动过" ——
+      只 SetCursorPos + SendInput 点，游戏可能以为指针还在旧位置 ⇒ 点击无声无息。）
+    """
+    src = FRAME_OPS.read_text(encoding="utf-8")
+    i = src.index("def click_phys(")
+    seg = src[i:i + 4000]
+    tokens = ("_ensure_foreground()", "_sendinput_move_abs(",
+              "_send_mouse_input(0, 0, _MOUSEEVENTF_MOVE)", "_sendinput_left_click()")
+    for tok in tokens:
+        assert tok in seg, tok
+    order = [seg.index(t) for t in tokens]
+    assert order == sorted(order), order
+    # _send_mouse_input 的绝对移动旗标（MOVE|ABSOLUTE|VIRTUALDESK）在 _sendinput_move_abs 里
+    assert "_MOUSEEVENTF_MOVE | _MOUSEEVENTF_ABSOLUTE | _MOUSEEVENTF_VIRTUALDESK" in src
+
+
+def test_click_phys_norm_abs_math():
+    """_norm_abs：屏幕坐标 → SendInput 绝对坐标（虚拟桌面归一化 0..65535）。"""
+    from sr_od.app.div_uni.m7a_compat import frame_ops as F
+
+    assert F._norm_abs(0, 0, 0, 0, 3840, 2160) == (0, 0)
+    assert F._norm_abs(3839, 2159, 0, 0, 3840, 2160) == (65535, 65535)
+    nx, ny = F._norm_abs(1920, 1080, 0, 0, 3840, 2160)
+    assert abs(nx - 32767) <= 100 and abs(ny - 32767) <= 100
+    assert F._norm_abs(1920, 0, 1920, 0, 1920, 1080) == (0, 0)   # 虚拟桌面原点偏移（多屏）
 
 
 # ────────────────────────── 2) asud._io.click（平A） ──────────────────────────

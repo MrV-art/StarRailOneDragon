@@ -92,3 +92,28 @@ def test_div_uni_app_registers_hook_at_start():
     """app 一启动就挂钩子 ⇒ 进局前（入口链 / 读分 / 暂离）的动作也有帧。"""
     src = (ROOT / "src/sr_od/application/div_uni/div_uni_app.py").read_text(encoding="utf-8")
     assert "_ensure_action_evidence_hook" in src
+
+
+def test_action_evidence_hook_merges_click_detail(tmp_path, monkeypatch):
+    """★ 2026-12-29（作者 A）：click_phys 的点击明细（x/y/前台/SendInput 返回值）要进 evidence input 记录，
+    用完清掉（免得粘到别的 input 记录上）。"""
+    from sr_od.app.div_uni.m7a_compat import frame_ops as F
+    from sr_od.app.div_uni.m7a_port import evidence, frame_watch, runner as R
+
+    img = np.zeros((60, 80, 3), dtype=np.uint8)
+    monkeypatch.setattr(evidence, "FRAMES", tmp_path / "frames")
+    monkeypatch.setattr(evidence, "KEEP", tmp_path / "frames" / "_keep")
+    monkeypatch.setattr(frame_watch, "observe", lambda *a, **k: None)
+    monkeypatch.setattr(R, "_frame_grab_uncached", lambda: img)
+    monkeypatch.setattr(F, "_LAST_ACTION_DETAIL",
+                        {"x": 3380, "y": 1912, "fg": True, "mv": True, "click_ok": True})
+    R._action_evidence_hook()
+    evidence.flush()
+    days = [d for d in (tmp_path / "frames").iterdir() if d.is_dir()]
+    lines = (days[0] / "index.jsonl").read_text(encoding="utf-8").splitlines()
+    import json as _json
+    rec = [ _json.loads(x) for x in lines if _json.loads(x).get("kind") == "action" ][0]
+    assert rec["extra"].get("x") == 3380 and rec["extra"].get("y") == 1912
+    assert rec["extra"].get("fg") is True and rec["extra"].get("click_ok") is True
+    assert "flowSeq" in rec["extra"]
+    assert F._LAST_ACTION_DETAIL == {}, "明细用完要清（免得粘到别的 input 记录上）"
