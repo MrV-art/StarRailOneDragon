@@ -67,3 +67,11 @@ def test_loop_step_sleep_shortened():
     body = s[i:j]
     assert "time.sleep(0.4)" in body and "time.sleep(0.15)" not in body, (
         "#4 撤：sleep≤0.3 会让 _our_loop 被判热循环（latency_lint 标 _dismiss_panel_verified）")
+
+def test_stage_text_fallback_only_when_plausible():
+    """★ 2026-12-30（优化 6）：`_stage_text()` 回退只在「没读到」或「像阶段行的残串」时触发；
+    选择页/站点卡这类裁区读到标题文字的界面不许再每轮回退（~2.9s 白花）。"""
+    s = _src()
+    i = s.index("def _our_loop")
+    seg = s[i:s.index("def run_divergent_universe", i)]
+    assert 'if _parse_stage(text) is None and (not text or "位面" in text or "/" in text):' in seg

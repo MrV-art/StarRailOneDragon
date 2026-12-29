@@ -10700,7 +10700,10 @@ def _our_loop(self, max_minutes: float = 120.0,
         _obs_begin()
         _frm_l = _frame_grab()
         text = _norm_stage_text(_stage_text_from_frame(_frm_l) or "")
-        if _parse_stage(text) is None:
+        # ★ 2026-12-30（优化 6，作者「做」）：**只在「裁 OCR 没读到」或「读到像阶段行的残串」时才回退旧通道**
+        #   （`_stage_text()` 是 auto 通道 + 全屏 OCR 兜底，慢）。原条件 `_parse_stage(text) is None`
+        #   ⇒ 选择页/站点卡/事件/未知界面（裁区读到的是标题文字、不是阶段行）也每轮白跑一次 `_stage_text()`。
+        if _parse_stage(text) is None and (not text or "位面" in text or "/" in text):
             text = _stage_text()
         key = _parse_stage(text)
         if _pf is not None:
