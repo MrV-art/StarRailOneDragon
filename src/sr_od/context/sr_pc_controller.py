@@ -64,7 +64,12 @@ class SrPcController(PcControllerBase):
         return screen
 
     def before_screenshot(self) -> None:
-        self.mouse_move(Point(30, 1030))
+        # ★ 2026-12-29（作者 C = A+B）：**不再挪鼠标**（原来 mouse_move(Point(30, 1030))，物理 (60,2060)）——
+        #   目的只是让光标落进 fill_uid_black 涂的 UID 遮罩里；但 Windows 抓图（BitBlt/MSS/PIL/PrintWindow）
+        #   本身不含鼠标光标（ZZZ 一条龙 / BGI 也都不挪），这步只会把别人点击前的光标挪走 ⇒
+        #   2026-12-29 21:22 栈追踪实锤：operation.screenshot → before_screenshot → mouse_move(30,1030)
+        #   正好落在 click_phys 的 hover/settle 等待窗口里 ⇒ 点击落在 (60,2060) 空点。
+        return
 
     def esc(self) -> bool:
         self.btn_tap(self.game_config.key_esc)

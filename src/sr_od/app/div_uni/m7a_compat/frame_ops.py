@@ -403,8 +403,25 @@ def click_phys(x, y, hover=0.5, settle=0.5, guard_world=False):
     _send_mouse_input(0, 0, _MOUSEEVENTF_MOVE)
     time.sleep(max(0.0, settle * rng.uniform(0.8, 1.2)))
     hold = rng.uniform(0.04, 0.09)
-    # ★ 2026-12-29（作者 B）：点击瞬间取证 —— 光标实际位置 / 前台是不是游戏 / 距上次点击的间隔
+    # ★ 2026-12-29（作者 C = A+B）：**点击前光标校验 + 立刻补移** ——
+    #   一条龙自己的截图钩子（sr_pc_controller.before_screenshot → mouse_move(30,1030) = 物理 (60,2060)）
+    #   会在我们的 hover/settle 等待窗口里把光标挪走 ⇒ 点击落在 (60,2060) 空点（21:22 栈追踪实锤）。
+    #   这里读真光标：不在目标 ⇒ 立刻 SendInput 绝对移动到目标再点（不睡，避免又被挪）。
     cur2 = _cursor_pos()
+    _re_pin = 0
+    while cur2 is not None and _re_pin < 3 and (abs(cur2[0] - x) > 1 or abs(cur2[1] - y) > 1):
+        _re_pin += 1
+        log.warning("click_phys：光标被挪到 %s（不是目标 %d,%d）⇒ 立刻补移（第 %d 次）",
+                    cur2, int(x), int(y), _re_pin)
+        _sendinput_move_abs(int(x), int(y))
+        try:
+            pyautogui.moveTo(x, y)
+        except Exception:                     # noqa: BLE001
+            pass
+        _send_mouse_input(0, 0, _MOUSEEVENTF_MOVE)
+        time.sleep(0.02)
+        cur2 = _cursor_pos()
+    # ★ 2026-12-29（作者 B）：点击瞬间取证 —— 光标实际位置 / 前台是不是游戏 / 距上次点击的间隔
     try:
         import ctypes as _ct
         _fg2 = bool(_ct.windll.user32.GetForegroundWindow() == _game_window_hwnd())
@@ -419,10 +436,10 @@ def click_phys(x, y, hover=0.5, settle=0.5, guard_world=False):
         "mv": bool(mv_ok), "click_ok": bool(click_ok),
         "path": int(path_n), "hold": round(float(hold), 3),
         "cur": [int(cur2[0]), int(cur2[1])] if cur2 else None,
-        "fg2": bool(_fg2), "gap": _gap,
+        "fg2": bool(_fg2), "gap": _gap, "re_pin": int(_re_pin),
     })
-    log.info("[点击] (%d,%d) cur=%s fg2=%s gap=%s path=%d hold=%.3f",
-             int(x), int(y), cur2, _fg2, _gap, int(path_n), float(hold))
+    log.info("[点击] (%d,%d) cur=%s fg2=%s gap=%s path=%d hold=%.3f re_pin=%d",
+             int(x), int(y), cur2, _fg2, _gap, int(path_n), float(hold), int(_re_pin))
     # ★ 2026-12-16（作者「A」）：P1 观测快照的作废钩子 —— 这里走 pyautogui（不是 runner 的动作原语），
     #   原来**没通知** ⇒ 一步内点完卡/确认后 `detect_state()` 读到的还是**点之前**的缓存帧
     #   ⇒ `_left_choice` 永远看到 choice ⇒ 三条路径全"无效" ⇒ BLOCKED_NO_SELECTION
