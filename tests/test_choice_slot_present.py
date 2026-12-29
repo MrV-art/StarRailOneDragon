@@ -40,11 +40,16 @@ def _imread(p: Path):
 
 
 def test_single_card_page_only_middle_slot_present():
-    """「选择惊世奇迹」单卡页：只有正中槽（idx=1）有卡。"""
+    """「选择惊世奇迹」单卡页：只有那一张卡。
+
+    ★ 2026-12-30（动态找卡框 B）：下标=**动态框下标**（框就是卡）⇒ 单卡页 present=[0]
+      （旧口径是固定三槽的槽位号 [1]）。
+    """
     CH = _CH()
     img = _imread(SINGLE)
-    assert CH.present_slots(img) == [1]
-    assert CH.slot_has_card(img, 0) is False
+    assert CH.present_slots(img) == [0]
+    assert CH.slot_has_card(img, 0) is True
+    assert CH.slot_has_card(img, 1) is False
     assert CH.slot_has_card(img, 2) is False
 
 
@@ -60,9 +65,9 @@ def test_pick_card_never_returns_empty_slot():
     CH = _CH()
     img = _imread(SINGLE)
     idx, info = CH.pick_card(img)
-    assert idx == 1, f"单卡页必须选中中间那张，实测 idx={idx} info={info}"
+    assert idx == 0, f"单卡页必须选中那张卡（动态下标 0），实测 idx={idx} info={info}"
     assert info.get("rule") == "no_mark_leftmost"
-    assert any(d.get("idx") == 0 and d.get("present") is False for d in info["detail"])
+    assert len(info["detail"]) == 1 and info["detail"][0]["present"] is True
 
 
 def test_card_point_single_page_lands_on_middle_card():

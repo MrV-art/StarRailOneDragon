@@ -87,8 +87,131 @@ def px_ref(xy):
     return int(round(xy[0] * REF_W)), int(round(xy[1] * REF_H))
 
 
+#: ★ 2026-12-30（作者裁决 B：动态找卡框）—— 「选择你的奇迹」（愿力满盈）页是 **2 张卡**
+#:   实测 4K：x 0.269..0.477 / 0.522..0.731，y 0.222..0.768（中心 cx≈0.373 / 0.627）；
+#:   旧的固定三槽几何（0.251 / 0.506 / 0.759）在该页全错位 ⇒ card_point 落空（2026-12-30 01:13 实机：
+#:   点 (964,839) 在左卡左缘外 68px ⇒ 没选中 ⇒ 确认禁用 ⇒ BLOCKED_NO_SELECTION）。
+#:   现在按「Canny 轮廓 → 等大等间距的矩形块」动态找卡框；不成套就退回固定三槽（旧行为不变）。
+_CARD_DET_W = (0.15, 0.30)      # 卡宽（占帧宽）
+_CARD_DET_H = (0.35, 0.72)      # 卡高（占帧高）
+_CARD_DET_GAP = (0.20, 0.30)    # 相邻卡中心间距（占帧宽）
+_CARD_DET_CACHE: dict = {"obj": None, "rects": ()}
+
+
+def detect_card_rects(bgr):
+    """**动态找卡框**：返回按 x 排序的绝对像素框 ``[(x1,y1,x2,y2), ...]``；不成套返回 []。
+
+    判定（防空检）：每张 ≈0.15~0.30W 宽、0.35~0.72H 高；彼此**等大**（宽差 ≤0.06W、高差 ≤0.10H）；
+    相邻中心距 0.20~0.30W 且间距一致（差 ≤0.04W）；整体**对称居中**（首尾中心中点距 0.5 ≤0.06）；
+    y 范围合理（顶 0.15~0.35H、底 0.70~0.88H）。1/2/3 张都接受（1 张=单卡页、2 张=奇迹页）。
+    结果按 (id(bgr), shape) 缓存一次（同一帧多个调用不重复跑 Canny）。
+    """
+    import cv2
+    import numpy as np
+
+    if bgr is None or getattr(bgr, "size", 0) == 0:
+        return []
+    h, w = bgr.shape[:2]
+    if _CARD_DET_CACHE["obj"] is bgr:
+        return list(_CARD_DET_CACHE["rects"])
+    rects = []
+    if w >= 100 and h >= 100:
+        try:
+            g = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+            best: list = []
+            for lo, hi in ((50, 130), (80, 160), (35, 100)):
+                e = cv2.Canny(g, lo, hi)
+                e = cv2.dilate(e, np.ones((5, 5), np.uint8), iterations=1)
+                cnts, _ = cv2.findContours(e, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                boxes = []
+                for c in cnts:
+                    x, y, bw, bh = cv2.boundingRect(c)
+                    if not (_CARD_DET_W[0] * w <= bw <= _CARD_DET_W[1] * w):
+                        continue
+                    if not (_CARD_DET_H[0] * h <= bh <= _CARD_DET_H[1] * h):
+                        continue
+                    boxes.append((int(x), int(y), int(x + bw), int(y + bh)))
+                if not (1 <= len(boxes) <= 3):
+                    continue
+                boxes.sort()
+                # 去重（同框只留一个）
+                uniq = []
+                for b in boxes:
+                    if not any(abs(b[0] - u[0]) < 0.02 * w and abs(b[2] - u[2]) < 0.02 * w for u in uniq):
+                        uniq.append(b)
+                if not (1 <= len(uniq) <= 3):
+                    continue
+                ws = [b[2] - b[0] for b in uniq]
+                hs = [b[3] - b[1] for b in uniq]
+                if max(ws) - min(ws) > 0.06 * w or max(hs) - min(hs) > 0.10 * h:
+                    continue
+                cxs = [(b[0] + b[2]) / 2.0 / w for b in uniq]
+                # ★ 2026-12-30（作者：「其它 3 槽页也可能出现 2 槽甚至 1 槽」）：**不要求对称居中**，
+                #   只要求相邻中心距 ≈ 0.25 的整数倍（边距=槽距 0.25W；标准三槽 0.251/0.506/0.759
+                #   相邻 0.25、跨一张 0.50；奇迹 2 卡 0.373/0.627 间距 0.253）⇒ 1/2/3 张任意摆位都认。
+                if len(cxs) >= 2:
+                    gaps = [cxs[i + 1] - cxs[i] for i in range(len(cxs) - 1)]
+                    if any(not any(abs(gp - 0.25 * k) <= 0.045 for k in (1, 2)) for gp in gaps):
+                        continue
+                elif abs(cxs[0] - 0.5) > 0.08:
+                    continue        # 单卡：须在画面中部（标准槽 1 = 0.506 / 居中 0.5）
+                yt = min(b[1] for b in uniq) / h
+                yb = max(b[3] for b in uniq) / h
+                if not (0.15 <= yt <= 0.35 and 0.70 <= yb <= 0.88):
+                    continue
+                # ★ 2026-12-30：同一帧多组 Canny 参数取**卡最多**的那组（较弱的阈值会漏掉一张卡，
+                #   如 3 卡页在 (50,130) 只检出 2 张）⇒ 取 max，而不是第一个通过的。
+                if len(uniq) > len(best):
+                    best = [tuple(int(v) for v in b) for b in uniq]
+            rects = best
+        except Exception:                      # noqa: BLE001
+            rects = []
+    _CARD_DET_CACHE["obj"] = bgr      # 持引用：id 不会复用 ⇒ 缓存不会把新帧当旧帧
+    _CARD_DET_CACHE["rects"] = tuple(rects)
+    return list(rects)
+
+
+def _snap_to_slots(dyn, w, h):
+    """动态框 → 若**中心≈某个标准槽**就用该槽的**固定几何**（已标定，防阈值漂移），
+    否则用动态框本身（非标准摆位，如「选择你的奇迹」2 卡的中心 0.373/0.627）。
+
+    返回按 x 排序的矩形列表（每张=一张实际存在的卡；下标即"第几张"）。
+    """
+    out = []
+    for b in sorted(dyn):
+        cx = (b[0] + b[2]) / 2.0 / w
+        hit = None
+        for i, scx in enumerate(CARD_CX):
+            if abs(cx - scx) <= 0.02:
+                hit = i
+                break
+        if hit is not None:
+            out.append((int((CARD_CX[hit] - CARD_BOX[0]) * w), int(CARD_Y[0] * h),
+                        int((CARD_CX[hit] + CARD_BOX[0]) * w), int(CARD_Y[1] * h)))
+        else:
+            out.append(tuple(int(v) for v in b))
+    return out
+
+
+def _dynamic_rects(bgr):
+    """动态找框 + 槽位对齐 —— 找到「这一页实际有几张卡、在哪」就返回这些卡框；
+
+    找不到（不成套 / 检测失败）返回 [] ⇒ 调用方退回固定三槽 + 槽位内容判据（旧行为）。
+    ★ 2026-12-30（作者：「其它 3 槽页也可能出现 2 槽甚至 1 槽」）：不按页型/对称性限定 ——
+      只要本次检出 1/2/3 张等大等间距的卡就用它（标准槽位处吸附到固定几何）。
+    """
+    dyn = detect_card_rects(bgr)
+    if not dyn:
+        return []
+    h, w = bgr.shape[:2]
+    return _snap_to_slots(dyn, w, h)
+
+
 def card_rects(bgr):
-    """三张卡的矩形（相对画面的比例）→ 绝对像素 ``[(x1,y1,x2,y2), ...]``。"""
+    """卡片矩形（绝对像素，按 x 排序）：**动态找卡框**优先（1~3 张都行）；找不到退回固定三槽。"""
+    dyn = _dynamic_rects(bgr)
+    if dyn:
+        return dyn
     h, w = bgr.shape[:2]
     out = []
     for cx in CARD_CX:
@@ -400,9 +523,16 @@ CARD_PRESENT_SAT_MIN = 25.0
 
 
 def slot_has_card(bgr, idx) -> bool:
-    """第 idx 个槽位里**真的有卡**吗（只读帧；空槽=背景）。"""
+    """第 idx 个卡位里**真的有卡**吗（只读帧；空槽=背景）。
+
+    ★ 2026-12-30（动态找卡框）：动态检出的框**就是卡**（idx 在范围内即 True）；
+      只有动态找框不成套（退回固定三槽）时才做旧的「槽位内容」判据。
+    """
     import cv2
 
+    dyn = _dynamic_rects(bgr)
+    if dyn:
+        return 0 <= idx < len(dyn)
     rects = card_rects(bgr)
     if not (0 <= idx < len(rects)):
         return False
@@ -420,7 +550,14 @@ def slot_has_card(bgr, idx) -> bool:
 
 
 def present_slots(bgr) -> list:
-    """哪些槽位里真的有卡（如 单卡页 ⇒ [1]；三卡页 ⇒ [0,1,2]）。"""
+    """哪些卡位里真的有卡（动态：0..n-1；退回固定三槽：按槽位内容判）。
+
+    ★ 2026-12-30（动态找卡框）：单卡页 ⇒ [0]（框就是那张卡）、奇迹 2 卡页 ⇒ [0,1]、三卡页 ⇒ [0,1,2]。
+      （旧口径是「槽位号」：单卡页 [1]；现在下标=动态框下标，调用方一律用 card_point(bgr, idx) 取点。）
+    """
+    dyn = _dynamic_rects(bgr)
+    if dyn:
+        return list(range(len(dyn)))
     return [i for i in range(len(CARD_CX)) if slot_has_card(bgr, i)]
 
 def pick_card(bgr):

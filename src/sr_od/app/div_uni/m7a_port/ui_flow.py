@@ -918,11 +918,18 @@ def _act(action: tuple) -> bool:
                 time.sleep(0.4)
                 n += 1
                 sel, readable = _read_selection()
-                _evidence_action("choice:click_card", frame=_last_sel_frame[0],
-                                 extra={"idx": idx + 1, "click": n, "sel": sel, "readable": readable})
+                _ex = {"idx": idx + 1, "click": n, "sel": sel, "readable": readable}
+                if readable and sel is None:
+                    # ★ 2026-12-30（作者裁决 B 后的实机页）：「选择你的奇迹」2 卡页（黄绿族）白框判据
+                    #   读不出选中（selected_border 恒 0）⇒ 用**确认键状态**兜底：亮=True=已选中（停），
+                    #   灰=False=没选中（继续点，≤max_clicks）。
+                    _ex["confirm"] = _confirm_button_state()
+                _evidence_action("choice:click_card", frame=_last_sel_frame[0], extra=_ex)
                 if not readable:
                     break
                 if sel == idx:
+                    break
+                if sel is None and _ex.get("confirm") is True:
                     break
             return sel, n
 
