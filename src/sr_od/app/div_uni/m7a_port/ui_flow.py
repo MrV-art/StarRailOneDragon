@@ -854,10 +854,15 @@ def _act(action: tuple) -> bool:
                                  extra={"idx": idx + 1, "click": 1, "readable": False})
                 return None, 1
             n = 0
-            while sel != idx and n < max_clicks:
+            # ★ 2026-12-29（作者：「以后先点一下再点确认呗」）：**白框已在目标卡上了也先点一下卡** ——
+            #   15:04–15:11 / 17:16–17:22 两次卡死在「白框已在卡1 + 确认亮」但确认点不动；实测点一下卡
+            #   （换到卡2）后确认就过。原 `while sel != idx` 在 sel==idx 时点卡 0 次 ⇒ 踩坑。
+            #   循环仍读选中态：点一下若把选中点没了（sel != idx）会继续补点到 sel==idx 为止（≤max_clicks）。
+            while n < max_clicks:
                 cx, cy = CH.card_point(frame, idx)
                 if n == 0:
-                    log.info("[选择页] 点第 %d 张图案区 (%d,%d)", idx + 1, int(cx), int(cy))
+                    log.info("[选择页] 先点一下第 %d 张图案区 (%d,%d)（原白框=%s；先点一下再点确认）",
+                             idx + 1, int(cx), int(cy), "无" if sel is None else sel + 1)
                 else:
                     log.warning("[选择页] 点卡后白框=%s（不是要的第 %d 张）⇒ 再点一次(%d,%d)",
                                 ("无" if sel is None else sel + 1), idx + 1, int(cx), int(cy))
@@ -868,6 +873,8 @@ def _act(action: tuple) -> bool:
                 _evidence_action("choice:click_card", frame=_last_sel_frame[0],
                                  extra={"idx": idx + 1, "click": n, "sel": sel, "readable": readable})
                 if not readable:
+                    break
+                if sel == idx:
                     break
             return sel, n
 

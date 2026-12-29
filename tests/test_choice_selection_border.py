@@ -200,11 +200,14 @@ def test_closed_loop_single_click_ok(monkeypatch):
     assert len(clicks) == 1, f"一次点中就停手（实际点卡 {len(clicks)} 次）"
 
 
-def test_closed_loop_already_selected_needs_no_click(monkeypatch):
-    """进 pick_choice 时白框已在目标卡上（上轮残留）⇒ 不再点卡，直接确认。"""
+def test_closed_loop_already_selected_still_clicks_once(monkeypatch):
+    """★ 2026-12-29（作者：「以后先点一下再点确认呗」）：白框已在目标卡上也**先点一下卡**再确认。
+
+    旧行为（已选中就不点卡 ⇒ 点卡 0 次）在 15:04–15:11 / 17:16–17:22 两次卡死（白框在卡1 + 确认亮、
+    确认点不动）；实测点一下卡后确认就过。"""
     ui_flow, clicks = _setup_pick(monkeypatch, [AFTER, AFTER], target=1)
     assert ui_flow._act(("pick_choice",)) is True
-    assert clicks == [], f"已选中就不该再点卡（实际 {clicks}）"
+    assert len(clicks) == 1, f"已选中也要先点一下卡（实际 {clicks}）"
 
 
 def test_closed_loop_unreadable_page_click_once(monkeypatch):
@@ -218,7 +221,8 @@ def test_never_leaving_choice_still_blocks(monkeypatch):
     """确认后一直还在 choice ⇒ 仍报 BLOCKED（不谎报成功）—— 闭环不许改变成功判据。"""
     ui_flow, clicks = _setup_pick(monkeypatch, [BEFORE, BEFORE, AFTER], target=1, state="choice")
     assert ui_flow._act(("pick_choice",)) is False
-    assert len(clicks) == 1
+    # 第 0 步点 1 次 + 「重卡」那次又点 1 次（★ 2026-12-29：已选中也先点一下）
+    assert len(clicks) == 2
 
 
 def test_source_verification_still_semantic():

@@ -52,3 +52,28 @@ def _isolate_runtime_state(monkeypatch, tmp_path):
             R._OVERSHOOT_LOADED = False
     except Exception:            # noqa: BLE001
         pass
+
+
+@pytest.fixture(autouse=True)
+def _isolate_evidence_and_input(monkeypatch, tmp_path):
+    """★ 2026-12-29 事故：pytest（含每次 git commit 的 pre-commit 钩子）跑测试会把**测试帧写进真实
+    `debug/frames`**（17:04 & 17:23 两次「同一秒 7 条 `choice:click_card`」就是测试写的——seq 冲突、
+    混进当天真存证、帧号重复）；个别用例还会走真 `click_phys` 对真游戏发 SendInput
+    （17:26 一条 `input x=1920,y=1080`）。⇒ 每个测试：evidence 目录指到 tmp；输入原语换空操作。
+    （按帧/按选中判据的测试自己 monkeypatch `click_phys`/`_sendinput_left_click` 的照旧覆盖。）
+    """
+    try:
+        from sr_od.app.div_uni.m7a_port import evidence as E
+        monkeypatch.setattr(E, "FRAMES", tmp_path / "frames")
+        monkeypatch.setattr(E, "KEEP", tmp_path / "frames" / "_keep")
+    except Exception:            # noqa: BLE001
+        pass
+    try:
+        from sr_od.app.div_uni.m7a_compat import frame_ops as F
+        monkeypatch.setattr(F, "_sendinput_left_click", lambda *a, **k: True, raising=False)
+        monkeypatch.setattr(F, "_sendinput_move_abs", lambda *a, **k: 1, raising=False)
+        monkeypatch.setattr(F, "_send_mouse_input", lambda *a, **k: 1, raising=False)
+        monkeypatch.setattr(F, "_ensure_foreground", lambda *a, **k: True, raising=False)
+    except Exception:            # noqa: BLE001
+        pass
+    yield
