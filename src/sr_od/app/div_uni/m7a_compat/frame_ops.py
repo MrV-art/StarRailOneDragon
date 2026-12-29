@@ -182,6 +182,8 @@ def _sendinput_left_click(hold: float = 0.06) -> bool:
 #   这里补上；每次点击把 (x/y/前台/SendInput 返回值) 写进 `_LAST_ACTION_DETAIL`，evidence 的
 #   `input` 记录会带上 → 下次能区分"没送到"还是"送到了游戏不认"。
 _LAST_ACTION_DETAIL: dict = {}
+#: 上一次点击的时间戳（用于记录两次点击的间隔 gap —— 2026-12-29 取证：流程内 vs 手动）
+_LAST_CLICK_TS: float = 0.0
 _MOUSEEVENTF_MOVE = 0x0001
 _MOUSEEVENTF_ABSOLUTE = 0x8000
 _MOUSEEVENTF_VIRTUALDESK = 0x4000
@@ -361,6 +363,7 @@ def click_phys(x, y, hover=0.5, settle=0.5, guard_world=False):
     ⇒ 这里统一守卫：当前是 `in_area`（世界画面）时**拒绝点击**；
        确实需要点世界时调用方显式传 `guard_world=True`。
     """
+    global _LAST_CLICK_TS
     # 只有**盲点兜底**那几处才传 guard_world=True（世界画面里点固定坐标会把角色打跑）
     if guard_world and state_probe is not None:
         try:
@@ -400,13 +403,26 @@ def click_phys(x, y, hover=0.5, settle=0.5, guard_world=False):
     _send_mouse_input(0, 0, _MOUSEEVENTF_MOVE)
     time.sleep(max(0.0, settle * rng.uniform(0.8, 1.2)))
     hold = rng.uniform(0.04, 0.09)
+    # ★ 2026-12-29（作者 B）：点击瞬间取证 —— 光标实际位置 / 前台是不是游戏 / 距上次点击的间隔
+    cur2 = _cursor_pos()
+    try:
+        import ctypes as _ct
+        _fg2 = bool(_ct.windll.user32.GetForegroundWindow() == _game_window_hwnd())
+    except Exception:                     # noqa: BLE001
+        _fg2 = False
+    _gap = round(time.time() - _LAST_CLICK_TS, 2) if _LAST_CLICK_TS else None
     click_ok = bool(_sendinput_left_click(hold=hold))
+    _LAST_CLICK_TS = time.time()
     _LAST_ACTION_DETAIL.clear()
     _LAST_ACTION_DETAIL.update({
         "x": int(x), "y": int(y), "fg": bool(fg_ok),
         "mv": bool(mv_ok), "click_ok": bool(click_ok),
         "path": int(path_n), "hold": round(float(hold), 3),
+        "cur": [int(cur2[0]), int(cur2[1])] if cur2 else None,
+        "fg2": bool(_fg2), "gap": _gap,
     })
+    log.info("[点击] (%d,%d) cur=%s fg2=%s gap=%s path=%d hold=%.3f",
+             int(x), int(y), cur2, _fg2, _gap, int(path_n), float(hold))
     # ★ 2026-12-16（作者「A」）：P1 观测快照的作废钩子 —— 这里走 pyautogui（不是 runner 的动作原语），
     #   原来**没通知** ⇒ 一步内点完卡/确认后 `detect_state()` 读到的还是**点之前**的缓存帧
     #   ⇒ `_left_choice` 永远看到 choice ⇒ 三条路径全"无效" ⇒ BLOCKED_NO_SELECTION

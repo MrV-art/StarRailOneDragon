@@ -5462,6 +5462,7 @@ def _handle_panels_until_stage(max_rounds: int = 8) -> bool:
       · 其它未知界面                ⇒ 点空白兜底，并记录 decision
     每轮结束重新 OCR 阶段行，出现即成功。
     """
+    _ensure_action_evidence_hook()     # ★ 2026-12-29：入口链/面板链同样要挂动作存证钩子（与 flow 单步同步）
     for i in range(max_rounds):
         st = _stage_text()
         if st:
@@ -7526,6 +7527,11 @@ def _handle_choice_page() -> bool:
     """
     from sr_od.app.div_uni.m7a_port import choice as CH
     from sr_od.app.div_uni.m7a_port import ui_flow as _UF
+
+    # ★ 2026-12-29（作者「连续和单步应该同步」）：入口链（process_wish/process_blessing → 这里）不走
+    #   flow_step_once ⇒ 没有 `_obs_begin()` ⇒ 动作级存证钩子没挂 ⇒ 20:36–20:38 那段点击没有 input 记录
+    #   （cur/fg2/gap 也没了）。这里幂等补挂，与 flow 单步一致。
+    _ensure_action_evidence_hook()
 
     # ★★ 2026-12-13（作者裁决 A）：**标题读不到就不许点**。
     #   实测 18:38 事件「猜拳游戏」：事件页被当成选卡页 ⇒ 点画框中间 (964,839)、

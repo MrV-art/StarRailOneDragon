@@ -728,6 +728,14 @@ def _next_state_fail(kind: str, st: str) -> bool:
 
 def _act(action: tuple) -> bool:
     """执行一个动作。返回 True = 已发出（不代表一定生效，生效由下一轮观测判定）。"""
+    # ★ 2026-12-29（作者「连续和单步应该同步」）：入口链（不走 flow_step_once）也走 _act 点卡/确认 ——
+    #   这里幂等补挂动作级存证钩子（否则那段时间的点击没有 input 记录 / cur·fg2·gap 明细）。
+    try:
+        from sr_od.app.div_uni.m7a_port import runner as _R_act_hook
+
+        _R_act_hook._ensure_action_evidence_hook()
+    except Exception:                      # noqa: BLE001
+        pass
     kind = action[0]
     if kind == "esc":
         auto.press_key("esc")

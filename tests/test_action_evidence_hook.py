@@ -117,3 +117,18 @@ def test_action_evidence_hook_merges_click_detail(tmp_path, monkeypatch):
     assert rec["extra"].get("fg") is True and rec["extra"].get("click_ok") is True
     assert "flowSeq" in rec["extra"]
     assert F._LAST_ACTION_DETAIL == {}, "明细用完要清（免得粘到别的 input 记录上）"
+
+def test_entry_paths_ensure_action_evidence_hook():
+    """★ 2026-12-29（作者「连续和单步应该同步」）：入口链（不走 flow_step_once）也要挂
+    动作存证钩子 —— 20:36–20:38 那 2 分钟点击没 input 记录（cur/fg2/gap 也没了）就是缺这一步。"""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    rs = (root / "src/sr_od/app/div_uni/m7a_port/runner.py").read_text(encoding="utf-8")
+    i = rs.index("def _handle_choice_page() -> bool:")
+    assert "_ensure_action_evidence_hook()" in rs[i:i + 2500], "_handle_choice_page 要补挂钩子"
+    i2 = rs.index("def _handle_panels_until_stage(")
+    assert "_ensure_action_evidence_hook()" in rs[i2:i2 + 1400], "_handle_panels_until_stage 要补挂钩子"
+    uf = (root / "src/sr_od/app/div_uni/m7a_port/ui_flow.py").read_text(encoding="utf-8")
+    j = uf.index("def _act(action: tuple) -> bool:")
+    assert "_ensure_action_evidence_hook()" in uf[j:j + 1000], "ui_flow._act 要补挂钩子"
