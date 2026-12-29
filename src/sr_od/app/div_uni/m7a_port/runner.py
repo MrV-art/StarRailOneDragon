@@ -942,6 +942,12 @@ def _obs_end() -> None:
 def _obs_invalidate() -> None:
     """发过输入 ⇒ 画面变了：丢掉帧与 OCR 缓存，下一次 `_frame_grab()` 重新抓。"""
     _STAGE_FRAME_CACHE[0] = None; _STAGE_FRAME_CACHE[1] = ""   # 2026-12-16：阶段行帧缓存也作废
+    try:
+        from sr_od.app.div_uni.m7a_port import frame_source as _FS_inv
+
+        _FS_inv.invalidate()       # ★ 2026-12-29（优化 5）：抓帧短缓存也要作废（点完看到的一定是新帧）
+    except Exception:              # noqa: BLE001
+        pass
     if _OBS["active"]:
         _OBS["bgr"] = None
         _OBS["rows"] = None
@@ -10524,6 +10530,23 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
     return False, detail
 
 
+_LOOP_PROF = bool(os.environ.get("OD_LOOP_PROFILE"))
+
+
+def _loop_prof_write(rec: dict) -> None:
+    """★ 2026-12-29（优化 1 的度量）：主循环每轮分段耗时 → debug/loop_profile.jsonl（OD_LOOP_PROFILE=1 时）。"""
+    try:
+        import json as _json
+        from pathlib import Path as _Path
+
+        _p = _Path(__file__).resolve().parents[5] / "debug" / "loop_profile.jsonl"
+        _p.parent.mkdir(parents=True, exist_ok=True)
+        with open(_p, "a", encoding="utf-8") as _f:
+            _f.write(_json.dumps(rec, ensure_ascii=False) + "\n")
+    except Exception:                      # noqa: BLE001
+        pass
+
+
 def _our_loop(self, max_minutes: float = 120.0,
               max_runs: int = 0) -> bool:
     """自研主循环：OCR 阶段行分发 + **显式状态机**（M2）。
@@ -10612,7 +10635,14 @@ def _our_loop(self, max_minutes: float = 120.0,
         }.get(cur, _fsm.WORLD_UNKNOWN)
 
     log.info("进入自研主循环（M2：OCR 分发 + 状态机诊断；上限 %.0f 分钟）", max_minutes)
+    _pf = None
+    _sig_ev_cache = {"t": 0.0, "v": -1}     # ★ 2026-12-29（优化 4）：事件框 YOLO 节流缓存
     while time.monotonic() - started < max_minutes * 60:
+        _pf_tick = time.perf_counter()
+        if _LOOP_PROF and _pf is not None:
+            _pf["total"] = round(_pf_tick - _pf.get("t0", _pf_tick), 3)
+            _loop_prof_write(_pf)
+        _pf = {"t0": _pf_tick} if _LOOP_PROF else None
         if self.end_loop:
             machine.update(_fsm.Obs(world=_fsm.WORLD_SETTLING, action="end_loop 已置位"))
             log.info("主循环结束标志已置位，result=%r", self.result)
@@ -10660,6 +10690,8 @@ def _our_loop(self, max_minutes: float = 120.0,
         #   原来这里 `if not _stage_text() and _is_event_page(): _handle_event_ui(); continue`
         #   抢在 flow 前面；现在阶段行缺失也交给 ⑤ 的 `flow_step_once()`（event_panel 分支）。
 
+        if _pf is not None:
+            _pf["panels"] = round(time.perf_counter() - _pf["t0"], 3)
         # ---- ② 观测 ----
         # ★ 2026-12-21（性能，作者「先做优化」#1）：步前观测先开快照，阶段行用**我们自己的帧**
         #   的裁剪 OCR（`_stage_text_from_frame`，~0.3s，同 `_screen_kind` 用的那条）而不是 auto 通道
@@ -10671,8 +10703,12 @@ def _our_loop(self, max_minutes: float = 120.0,
         if _parse_stage(text) is None:
             text = _stage_text()
         key = _parse_stage(text)
+        if _pf is not None:
+            _pf["obs"] = round(time.perf_counter() - _pf["t0"], 3)
         try:
-            in_run_now = screen.is_in_run()
+            # ★ 2026-12-29（优化 4，作者）：**阶段行解析成功 ⇒ 必在局内** ⇒ 跳过 is_in_run()
+            #   （它要模板匹配 IN_RUN_TEMPLATE + 2 次 OCR，~0.2~0.4s/轮）；没阶段行时才问它。
+            in_run_now = True if key is not None else screen.is_in_run()
         except Exception:                    # noqa: BLE001
             in_run_now = key is not None
         if panel_name:
@@ -10692,9 +10728,19 @@ def _our_loop(self, max_minutes: float = 120.0,
         # 进展指纹里要用"事件框数"（作者裁定 A）：放在构造 Obs 之前算
         try:
             from sr_od.app.div_uni.m7a_port import event_templates as _et_sig
-            _sig_ev = len(_et_sig.find_event_boxes(_frame_grab()) or [])
+            # ★ 2026-12-29（优化 4，作者）：事件框 YOLO 只给「进展指纹」用 ⇒ 节流 1.5s（与 refresh 同档），
+            #   否则每轮一次 YOLO（~0.2~0.4s）。
+            _ev_now = time.monotonic()
+            if _sig_ev_cache["t"] and _ev_now - _sig_ev_cache["t"] < 1.5:
+                _sig_ev = _sig_ev_cache["v"]
+            else:
+                _sig_ev = len(_et_sig.find_event_boxes(_frame_grab()) or [])
+                _sig_ev_cache["t"] = _ev_now
+                _sig_ev_cache["v"] = _sig_ev
         except Exception:                          # noqa: BLE001
             _sig_ev = -1
+        if _pf is not None:
+            _pf["misc"] = round(time.perf_counter() - _pf["t0"], 3)
         # 进展指纹先算出来并存进 cache：C（连续同结论）要用它判断"是否真的没进展"
         cache["progress_sig"] = (
             f"{int((cache['size'][0] if cache.get('size') else 0) // 20)}"
@@ -10781,6 +10827,8 @@ def _our_loop(self, max_minutes: float = 120.0,
                     _settle_seen = True        # 本局结算页（settle_report）出现 ⇒ 本局结束
             except Exception as exc:             # noqa: BLE001
                 log.warning("单步决策异常（无阶段行）：%s: %s", type(exc).__name__, exc)
+            if _pf is not None:
+                _pf["flow"] = round(time.perf_counter() - _pf["t0"], 3)
             time.sleep(2.0)
             continue
 
@@ -10808,6 +10856,8 @@ def _our_loop(self, max_minutes: float = 120.0,
         except Exception as exc:             # noqa: BLE001
             log.warning("单步决策异常（回退旧处理器）：%s: %s", type(exc).__name__, exc)
             _step_ok = False
+        if _pf is not None:
+            _pf["flow"] = round(time.perf_counter() - _pf["t0"], 3)
         if _step_ok:
             _decide("dispatch", station=station, handler="step_once", cur=cur, total=total)
             if getattr(self, "process_stage", False):

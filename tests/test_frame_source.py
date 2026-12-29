@@ -72,3 +72,32 @@ def test_frame_source_has_contract_calls():
     seg = src[i:j]
     assert "frame_contract" in seg and "assert_frame" in seg
     assert ".resize(" not in seg, "grab4k 里不许 resize（放大掩盖尺寸错）"
+
+def test_grab4k_short_cache_and_invalidate(monkeypatch):
+    """★ 2026-12-29（优化 5）：grab4k 短缓存（0.2s）——同一瞬间连抓共用一帧；invalidate() 后必须重抓。"""
+    from sr_od.app.div_uni.m7a_port import frame_contract as FC
+    from sr_od.app.div_uni.m7a_port import frame_source as FS
+
+    fake = np.zeros((2160, 3840, 3), dtype=np.uint8)
+    calls = []
+    monkeypatch.setattr(FS, "game_hwnd", lambda: 123)
+    monkeypatch.setattr(FC, "frame_rect", lambda h: (0, 0, 3840, 2160))
+    monkeypatch.setattr(FC, "grab_bgr", lambda rect: calls.append(1) or fake)
+    monkeypatch.setattr(FC, "assert_frame", lambda *a, **k: None)
+    monkeypatch.setattr(FS, "_COLOR_CHECKED", True)
+    FS.invalidate()
+    a = FS.grab4k()
+    b = FS.grab4k()
+    assert a is b and len(calls) == 1, "短缓存内应共用同一帧"
+    FS.invalidate()
+    FS.grab4k()
+    assert len(calls) == 2, "invalidate 后必须重抓"
+
+
+def test_obs_invalidate_clears_frame_cache():
+    from sr_od.app.div_uni.m7a_port import runner as R
+
+    src = (ROOT / "src/sr_od/app/div_uni/m7a_port/runner.py").read_text(encoding="utf-8")
+    i = src.index("def _obs_invalidate")
+    j = src.index("\n\ndef ", i + 10)
+    assert "invalidate()" in src[i:j], "动作后要作废抓帧短缓存"

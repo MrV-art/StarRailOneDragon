@@ -79,6 +79,20 @@ def game_hwnd() -> int:
     return found[0][1]
 
 
+# ★ 2026-12-29（优化 5，作者「做」）：**抓帧短缓存（TTL 0.2s）+ 动作后作废** ——
+#   m7a auto 的类判据（每轮 4~5 次 find_element/click_element → 帧提供者 grab4k → to_std）
+#   在同一画面上一连抓 4~5 次 4K（每轮 panels 段 ~0.63s，实测）。缓存后同一瞬间的连击共用一帧；
+#   任何输入动作（_obs_invalidate）会 invalidate() 清掉（⇒ 点完看到的一定是新帧）。
+_CACHE = {"t": 0.0, "hwnd": 0, "frame": None}
+_CACHE_TTL = 0.2
+
+
+def invalidate() -> None:
+    """动作后作废抓帧缓存（runner._obs_invalidate 会调）。"""
+    _CACHE["frame"] = None
+    _CACHE["t"] = 0.0
+
+
 def grab4k(hwnd: int | None = None):
     """抓一帧**原生窗口分辨率** BGR（4K 屏 = 3840×2160）。
 
@@ -88,10 +102,15 @@ def grab4k(hwnd: int | None = None):
     from sr_od.app.div_uni.m7a_port import frame_contract as FC
 
     try:
+        import time as _time
+
         if hwnd is None:
             hwnd = game_hwnd()
         if not hwnd:
             return None
+        if (_CACHE["frame"] is not None and _CACHE["hwnd"] == hwnd
+                and (_time.monotonic() - _CACHE["t"]) < _CACHE_TTL):
+            return _CACHE["frame"]
         rect = FC.frame_rect(hwnd)
         frame = FC.grab_bgr(rect)
         if frame is None:
@@ -110,6 +129,9 @@ def grab4k(hwnd: int | None = None):
                           d, FC.COLOR_DIFF_MAX)
             else:
                 log.info("帧契约通过：%dx%d，双通道颜色差 %.1f", frame.shape[1], frame.shape[0], d)
+        _CACHE["frame"] = frame
+        _CACHE["hwnd"] = hwnd
+        _CACHE["t"] = _time.monotonic()
         return frame
     except Exception as exc:                 # noqa: BLE001
         log.warning("抓帧异常：%s: %s", type(exc).__name__, exc)
@@ -128,4 +150,4 @@ def to_std(bgr, size: tuple[int, int] = (1920, 1080)):
     return cv2.resize(bgr, tuple(size), interpolation=cv2.INTER_AREA)
 
 
-__all__ = ["game_hwnd", "grab4k", "to_std"]
+__all__ = ["game_hwnd", "grab4k", "to_std", "invalidate"]
