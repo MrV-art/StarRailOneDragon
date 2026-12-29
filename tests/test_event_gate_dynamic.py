@@ -91,5 +91,8 @@ def test_event_gate_removed_source_guard():
         "①.7 事件页 gate 还在（应已删，交给 flow 的 event_panel 分支）"
     i0 = next(k for k, l in enumerate(lines) if l.startswith("def _our_loop("))
     i = next(k for k in range(i0, len(lines)) if lines[k].strip() == "if key is None:")
-    tail = "\n".join(lines[i:i + 30])
-    assert "flow_step_once()" in tail, "⑤ 的 key None 分支必须调 flow_step_once()"
+    # ★ 2026-12-29：原来按「30 行窗口」找 —— 分支里多两行代码（如计时探针）就把靠后的注释挤出窗口 ⇒
+    #   误报"没调 flow_step_once"。改成「从 if key is None: 到本分支的 continue」整段（同时去掉注释行）。
+    end = next(k for k in range(i, len(lines)) if lines[k].strip() == "continue")
+    tail = "\n".join(l for l in lines[i:end + 1] if not l.lstrip().startswith("#"))
+    assert "flow_step_once(" in tail, "⑤ 的 key None 分支必须调 flow_step_once(...)"
