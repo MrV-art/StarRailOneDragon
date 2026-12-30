@@ -285,6 +285,21 @@ def test_battle_step_blind_walk_resumes_after_hold_budget(monkeypatch):
     assert ("未进战" in out) or ("开怪成功" in out), out
 
 
+def test_battle_step_door_state_injected(monkeypatch):
+    """★ 2026-12-31（优化②）：door_now 传入就直接用（不再做第二遍门检测）。"""
+    R = _battle_step_env(monkeypatch, door="open")
+    calls = []
+
+    def _fake_lock(*a, **k):
+        calls.append(1)
+        return "open", None
+
+    monkeypatch.setattr(R, "_door_lock_state", _fake_lock, raising=False)
+    out = R._battle_step(door_now="open")
+    assert "门已睁眼" in out, out
+    assert calls == [], "传了 door_now 不该再调 _door_lock_state"
+
+
 def test_battle_step_stops_when_screen_changed_after_click(monkeypatch):
     """★ 2026-12-30（优化 15/A2）：点后阶段行读不到（k=None）且没进战 ⇒ 看界面：变了就停止开怪交回主循环。"""
     R = _battle_step_env(monkeypatch, door="closed", see=True, attack=True)

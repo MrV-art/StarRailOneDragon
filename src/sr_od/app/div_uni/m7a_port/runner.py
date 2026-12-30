@@ -6353,7 +6353,7 @@ def _battle_now_from_texts(bottom_text: str) -> bool:
 _ATTACK_TRIES = 8
 
 
-def _battle_step(max_walk: float = 3.0) -> str:
+def _battle_step(max_walk: float = 3.0, door_now=None) -> str:
     """**一轮**开怪（`_battle_engage_by_z` 的单步版，作者 2026-12-01 裁定 B）。
 
     与长动作版的区别：只走一轮（≤3 秒）就返回，让作者能逐步核对。
@@ -6400,7 +6400,12 @@ def _battle_step(max_walk: float = 3.0) -> str:
     #   （2846 附近），这里原来只看**内存**集 ⇒ 新进程启动后内存是空集，同一个已尝试过
     #   开怪的区又被当「首次进区」⇒ 直接盲走 3 秒（人正对锁着的门，怪在背后）⇒ 判「本区无敌人」
     #   并**落盘** no_target（实机 2026-12-15 20:18:40 run8 flow#1）。
-    _door_now, _ = _door_lock_state(bgr=_frame_grab())
+    if door_now is None:
+        _door_now, _ = _door_lock_state(bgr=_frame_grab())
+    else:
+        # ★ 2026-12-31（优化②，作者）：flow 本步开头已在 `_door_state_stable()` 算过门态 ⇒ 复用，
+        #   不再做第二遍门检测（实测 flow#19 01:17:07 这里又跑一次：~4.4 s/战斗步）。
+        _door_now = door_now
     if _door_now == "open":
         return "门已睁眼（本区已清完）⇒ 不走位找怪，交给走门分支"
     # ★ 2026-12-22（作者裁 A+C 的 C）：**刚见过睁眼门**（上一步门态=open，漏检兜底）⇒ 不盲走。
@@ -10993,6 +10998,7 @@ def _our_loop(self, max_minutes: float = 120.0,
             #   永远到不了 `_flow_step_once_raw` 的 kind 分支，被 ① 面板链抢先处理
             #   ⇒ 单步与连续跑不是同一套（G2 的委托在连续跑里白做）。
             #   flow 自己会 fail-closed（unknown ⇒ 不动作）；异常照旧记日志、sleep 2 秒再继续。
+            _out_none = ""
             try:
                 _out_none = flow_step_once(stage_text=text)
                 log.info("连续跑·单步（无阶段行）：%s", _out_none)
@@ -11002,7 +11008,9 @@ def _our_loop(self, max_minutes: float = 120.0,
                 log.warning("单步决策异常（无阶段行）：%s: %s", type(exc).__name__, exc)
             if _pf is not None:
                 _pf["flow"] = round(time.perf_counter() - _pf["t0"], 3)
-            time.sleep(2.0)
+            # ★ 2026-12-31（优化③，作者）：unknown（切屏过渡帧、fail-closed 的一步）⇒ 只等 0.5 s 就重看
+            #   （原来固定 2.0 s；过渡 1~2 s 就过去了）；其它无阶段行步骤照旧 2.0 s。
+            time.sleep(0.5 if "界面=unknown" in (_out_none or "") else 2.0)
             continue
 
         # ---- ⑥ 阶段推进 ----
@@ -11836,7 +11844,7 @@ def _flow_step_once_raw(dry: bool = False, stage_text: str | None = None) -> str
         if _engage_area and _area_key_bt in _ENGAGE_NO_TARGET_AREAS:
             _engage_area = False
         if _engage_area and not _ev_boxes_ok and _door_state != "open":
-            _b = _battle_step()
+            _b = _battle_step(door_now=_door_state)   # ★ 2026-12-31（优化②）：复用本步已算的门态
             # ★ 2026-12-11（连续跑 09:54 实录）：`_battle_step` 可能在内部重新判门，
             #   发现门已睁眼就返回「交给走门分支」—— 那是**交接说明，不是动作**。
             #   原来把它直接当结论返回，连续跑会 8 步同一句 ⇒ 判卡住 ⇒ 强制重置。
