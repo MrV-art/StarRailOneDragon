@@ -6171,8 +6171,21 @@ def _in_battle_now_uncached() -> bool:
         return "|".join(t for (t, x, y) in rows
                          if x1 <= (x or 0.0) <= x2 and y1 <= (y or 0.0) <= y2)
 
-    # ★ 2026-12-11（A）：**界面否决优先** —— 选卡/暂停/弹窗/选站点在场时，
-    #   屏幕上会残留战斗字样（结算未完成），此时做「战斗中动作」是错的。
+    # ① 右下角锚点（最可靠：实测两帧 ±1px）
+    txt_anchor = _texts_in(BATTLE_HUD_ANCHOR)
+    _anchor_hit = ("我方行动中" in txt_anchor) or ("敌方行动中" in txt_anchor)
+    res = None
+    if not _anchor_hit:
+        # ② 右下技能栏区：战技点（不再用整条底带，排除卡面描述）
+        txt_skill = _texts_in(BATTLE_HUD_SKILL)
+        res = _BATTLE_JUDGE.decide(txt_skill)
+        if not res.value:
+            # ★ 2026-12-30（优化 12）：**没有战斗 HUD 词 ⇒ 直接 False** —— 不必再做界面否决
+            #   （detect_state 还要整帧 OCR + is_in_run ~1s+；开怪循环里绝大多数询问是"还没进战"）。
+            return False
+
+    # ★ 2026-12-11（A）：**界面否决** —— 选卡/暂停/弹窗/选站点在场时，屏幕上会残留战斗字样
+    #   （结算未完成），此时做「战斗中动作」是错的。只有出现战斗词时才需要问它。
     try:
         from sr_od.app.div_uni.m7a_port import ui_flow as _F
         _ui = _F.detect_state() if _BATTLE_VETO_BY_UI else ""
@@ -6181,17 +6194,9 @@ def _in_battle_now_uncached() -> bool:
     if _ui in BATTLE_VETO_UI:
         log.debug("战斗中判定：界面=%s ∈ 否决集合 ⇒ False", _ui)
         return False
-
-    # ① 右下角锚点（最可靠：实测两帧 ±1px）
-    txt_anchor = _texts_in(BATTLE_HUD_ANCHOR)
-    if ("我方行动中" in txt_anchor) or ("敌方行动中" in txt_anchor):
-        return True
-    # ② 右下技能栏区：战技点（不再用整条底带，排除卡面描述）
-    txt_skill = _texts_in(BATTLE_HUD_SKILL)
-    res = _BATTLE_JUDGE.decide(txt_skill)
-    if res.changed:
+    if res is not None and res.changed:
         log.info("战斗中判定 → %s（判据=%s 否决=%s）", res.value, res.cue, res.veto)
-    return res.value
+    return True if _anchor_hit else res.value
 
 
 #: 战斗判据表（作者 2026-12-01 定「战技点」，2026-12-10 补「行动中」）。
@@ -6449,7 +6454,9 @@ def _battle_step(max_walk: float = 3.0) -> str:
             pass
         time.sleep(0.1)
         _left_click()
-        time.sleep(0.8)
+        # ★ 2026-12-30（优化 13，作者「做1和2」）：点后等待 0.8 → 0.5 s（进战 HUD 多数在 0.5 s 内出；
+        #   太快可能读到点之前的阶段行 ⇒ 0.5 留余量）
+        time.sleep(0.5)
         k = _stage_key_frame()
         _in_bt = _entered_battle(key0, k)
         if not _in_bt and k is not None and _in_battle_now():
@@ -6460,7 +6467,9 @@ def _battle_step(max_walk: float = 3.0) -> str:
             _log_battle_toggles("进战")
             return f"开怪成功：第 {_tries} 次「贴近+平A」（阶段行 {key0!r} → {_stage_text()!r}）"
         auto.press_key_down("w")
-        time.sleep(0.3)
+        # ★ 2026-12-30（优化 13，作者「做1和2」）：贴近步长 0.3 → 0.45 s（每次尝试走得更近，少点几次平A；
+        #   0.45 留余量防走过头）
+        time.sleep(0.45)
         auto.press_key_up("w")
         time.sleep(0.1)
     _log_battle_toggles("平A未进战")
