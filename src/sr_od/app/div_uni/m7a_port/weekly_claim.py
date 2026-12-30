@@ -39,6 +39,8 @@ CLAIM_BTN_XY = (0.861, 0.672)
 PANEL_CLOSE_XY = (0.945, 0.293)
 #: 「获得物品」弹窗：点空白处关闭
 BLANK_XY = (0.50, 0.90)
+#: ★ 2026-12-30（优化 15 / b）：「提示：背包内×持有数量已达上限。」弹窗的 **X**（实测 6264_135624.jpg → 0.762, 0.353）
+CAP_PROMPT_CLOSE_XY = (0.762, 0.353)
 
 #: 具名终态（失败必须能一眼看出卡在哪一步）
 BLOCKED_NO_PANEL = "BLOCKED_WEEKLY_NO_PANEL"
@@ -125,6 +127,17 @@ def is_claim_popup(rows=None) -> bool:
     return "获得物品" in j and "点击空白处关闭" in j
 
 
+def is_cap_prompt(rows=None) -> bool:
+    """「提示：背包内<物品>持有数量已达上限。」弹窗（满溢档领不了 ⇒ 点一键领取弹这个，而不是「获得物品」）。
+
+    ★ 2026-12-30（优化 15 / b）：实机 13:56:24 帧 `6264_135624.jpg` —— 只剩 9000 档（50 助燃券，背包已满）
+    未领，点「一键领取」弹的是这个「提示」（清理 / 前往使用），旧代码等「获得物品」8 s 超时 ⇒
+    又被提示框盖住读不到面板 ⇒ `BLOCKED_WEEKLY_POPUP`（其实必需档全领了）。
+    """
+    j = _join(_rows(rows))
+    return ("提示" in j) and ("数量已达上限" in j)
+
+
 def _click_norm(xy) -> None:
     from sr_od.app.div_uni.m7a_port import runner
 
@@ -202,6 +215,17 @@ def claim_weekly_rewards(dry: bool = False, badge_xy=None) -> tuple[bool, str]:
     log.info("领奖面板：点「一键领取」")
     _click_norm(CLAIM_BTN_XY)
     if not _wait_for(is_claim_popup, timeout=8.0):
+        # ★ 2026-12-30（优化 15 / b，作者「ab都做」）：先看是不是**「背包内×持有数量已达上限」提示框**
+        #   （满溢档领不了）—— 点它的 X 关掉，再按「必需档已领」判定（照旧关面板返回成功）。
+        if is_cap_prompt():
+            log.info("一键领取弹了「数量已达上限」提示（满溢档领不了）⇒ 点 X 关掉，再按必需档判")
+            _click_norm(CAP_PROMPT_CLOSE_XY)
+            _wait_for(is_reward_panel, timeout=4.0)
+            if is_reward_panel() and required_tiers_claimed():
+                _click_norm(PANEL_CLOSE_XY)
+                if not _wait_for(_at_score_screen, timeout=8.0):
+                    return False, BLOCKED_NOT_BACK_HOME
+                return True, "本周积分奖励：已领（满溢档弹「数量已达上限」已关；星琼+18000 已领）"
         # ★ 2026-12-17（沉浸器达上限）：只剩溢出的 1800 档时，点了「一键领取」**不弹窗**（无可领）。
         #   作者「星琼领了就行，其它溢出就溢出」⇒ 沉浸器已 12/12 时视为无可领，直接关面板。
         if is_reward_panel() and required_tiers_claimed():

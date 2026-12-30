@@ -285,6 +285,32 @@ def test_battle_step_blind_walk_resumes_after_hold_budget(monkeypatch):
     assert ("未进战" in out) or ("开怪成功" in out), out
 
 
+def test_battle_step_stops_when_screen_changed_after_click(monkeypatch):
+    """★ 2026-12-30（优化 15/A2）：点后阶段行读不到（k=None）且没进战 ⇒ 看界面：变了就停止开怪交回主循环。"""
+    R = _battle_step_env(monkeypatch, door="closed", see=True, attack=True)
+    monkeypatch.setattr(R, "_stage_key_frame", lambda: None, raising=False)
+    monkeypatch.setattr(R.time, "sleep", lambda *a, **k: None)
+    from sr_od.app.div_uni.m7a_port import ui_flow
+
+    monkeypatch.setattr(ui_flow, "detect_state", lambda: "popup_close", raising=False)
+    out = R._battle_step()
+    assert "停止开怪交回主循环处理" in out, out
+    assert "popup_close" in out, out
+
+
+def test_battle_step_keeps_going_when_detect_state_in_run(monkeypatch):
+    """k=None 但界面仍是 in_run ⇒ 不当成「界面已变」，继续开怪循环。"""
+    R = _battle_step_env(monkeypatch, door="closed", see=True, attack=True)
+    monkeypatch.setattr(R, "_stage_key_frame", lambda: None, raising=False)
+    monkeypatch.setattr(R.time, "sleep", lambda *a, **k: None)
+    from sr_od.app.div_uni.m7a_port import ui_flow
+
+    monkeypatch.setattr(ui_flow, "detect_state", lambda: "in_run", raising=False)
+    out = R._battle_step()
+    assert "停止开怪交回主循环处理" not in out, out
+    assert "未进战" in out, out
+
+
 # ────────────────────────── _flow_step_once_raw ──────────────────────────
 
 

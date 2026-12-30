@@ -24,7 +24,8 @@ RUNNER = _ROOT / "src" / "sr_od" / "app" / "div_uni" / "m7a_port" / "runner.py"
 
 def _door_block() -> str:
     src = RUNNER.read_text(encoding="utf-8")
-    start = src.index('if _door_state == "open" and _door_box:')
+    # ★ 2026-12-30：优化 14 把条件扩成 `... and _door_box and not _has_event_now:` —— 锚点去掉冒号
+    start = src.index('if _door_state == "open" and _door_box')
     # 2026-12-13：闭眼分支的条件已扩成 `in ("closed", "unknown")`，锚点同步
     end = src.index('if _door_state in ("closed", "unknown")', start)
     return src[start:end]
