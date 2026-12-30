@@ -1997,7 +1997,14 @@ def _entered_battle(key0, k) -> bool:
     if key0 is None:
         return False
     if k is not None:
-        return k != key0
+        # ★ 2026-12-30（实机 08:36:50）：**不看区域名** —— `_parse_stage` 在区域名 OCR 认不出时把
+        #   station 置 ''（12-10「不丢整行」），下一次读出来变成 '战斗' ⇒ 旧写法 `k != key0`
+        #   把「''→战斗」当进战（实际同一区 1/13、怪还睡着 ⇒ 误报「开怪成功」）。
+        if (k[0], k[1]) != (key0[0], key0[1]):
+            return True
+        _s0 = key0[3] if len(key0) > 3 else ""
+        _s1 = k[3] if len(k) > 3 else ""
+        return bool(_s0 and _s1 and _s0 != _s1)
     try:
         return bool(_in_battle_now())
     except Exception as exc:                 # noqa: BLE001
@@ -3882,6 +3889,11 @@ EYE_TEMPLATE_ENABLE = True
 #:   半分辨率预扫最高分若连它的 85% 都不到 ⇒ 4K 全分辨率也够不着 ⇒ 不跑锚点（省 ~4.2s/无门帧）。
 EYE_ANCHOR_MIN = 0.45
 EYE_ANCHOR_PRESCAN_MIN = EYE_ANCHOR_MIN * 0.85
+#: ★ 2026-12-30（B1）：锚点兜底的**配对分**下限 —— 原来只看单峰 0.45 ⇒ 0.490 的「粉圆地毯」也过；
+#:   真锚点命中 0.688~0.768（pi_result / turn_move_only），误报 0.490 ⇒ 下限 0.55。
+_EYE_ANCHOR_PAIR_MIN = 0.55
+#: ★ 2026-12-30（B3）：锚点命中分低于此值时，还要 `_door_has_eyes`（几何眼）二次确认。
+_EYE_ANCHOR_GEO_SCORE = 0.65
 
 
 def _pink_door_box(bgr=None):
@@ -4126,6 +4138,8 @@ def _find_door_by_eye_anchor(bgr=None):
                     e2 = (float(mx2), rx0 + loc2[0] + side2 / 2.0,
                           ry0 + loc2[1] + side2 / 2.0, side2)
                     pair_score = (s1 + mx2) / 2.0
+                    if pair_score < _EYE_ANCHOR_PAIR_MIN:
+                        continue
                     if pair_score <= best[0]:
                         continue
                     # 眼径合理性（与严格配对同一门槛）：ed=10px 这种必然是误报
@@ -4143,6 +4157,9 @@ def _find_door_by_eye_anchor(bgr=None):
                     x1b = int(max(0, mx_ - bw / 2.0)); x2b = int(min(fw - 1, mx_ + bw / 2.0))
                     y1b = int(max(0, my_ - EYE_Y_IN_DOOR * bh)); y2b = int(min(fh - 1, y1b + bh))
                     if x2b - x1b < 12 or y2b - y1b < 12:
+                        continue
+                    # ★ 2026-12-30（B2）：几何否决 —— 眼睛中点 / 框贴画面底部（脚下地毯/地面）⇒ 不是门
+                    if my_ > 0.80 * fh or y2b > 0.95 * fh:
                         continue
                     # ④ 结构验证：门缝必须够暗
                     dr = _dark_ratio(x1b, y1b, x2b, y2b, e1, e2)
@@ -4545,7 +4562,17 @@ def _door_lock_state(bgr=None, box=None, roi=None):
     except Exception:                        # noqa: BLE001
         _by_eyes = None
     if _by_eyes is not None:
-        return "open", _by_eyes
+        # ★ 2026-12-30（B2，实机 08:36:56）：**几何否决** —— 眼睛中点 y > 0.80H 或框底 y2 > 0.95H
+        #   ⇒ 框在画面底部（脚下粉色圆垫/地面），不是门；丢掉后落到下面的闭眼/粉体/提示带判据。
+        _h_b = bgr.shape[0] if bgr is not None else 0
+        if _h_b:
+            _cy_b = (_by_eyes[0][1] + _by_eyes[1][1]) / 2.0
+            if _cy_b > 0.80 * _h_b or _by_eyes[1][1] > 0.95 * _h_b:
+                log.info("门框几何否决：%r 中心 y=%.2f、底 y=%.2f（贴底）⇒ 不当门",
+                         _by_eyes, _cy_b / _h_b, _by_eyes[1][1] / _h_b)
+                _by_eyes = None
+        if _by_eyes is not None:
+            return "open", _by_eyes
     # ★ 2026-12-16（作者：做 A）：**删掉对 _find_door_by_eyes 的第二次调用**。
     #   上面 `_by_eyes` 已经是 None（非 None 早已 return open）—— 同一帧、同一函数、同一个结果，
     #   原来这一调在**无门帧**要白花 5.7s（实测 `_door_lock_state` 11~12s vs 有门 1.5s）。
@@ -4658,9 +4685,19 @@ def _find_door_by_eyes(bgr=None, min_d: int = 0, max_d: int = 0, roi=None):
                 # 2026-11-29 15:5x（作者选的 B 方案）：严格配对失败 ⇒ 锚点眼+相似变换+门缝验证再捞一次
                 _ab, _ad, _as = _find_door_by_eye_anchor(bgr=bgr)
                 if _ab is not None:
-                    log.info("门：严格配对未过 ⇒ 锚点眼+相似变换命中（分 %.3f, ed=%.1f）", _as, _ad)
-                    _decide("door_eye_anchor", score=round(_as, 3), ed=round(_ad, 1))
-                    return _ab
+                    _geo_ok = True
+                    if _as < _EYE_ANCHOR_GEO_SCORE:
+                        # ★ 2026-12-30（B3）：低分锚点命中要几何眼二次确认（防把地毯/地面当门）
+                        try:
+                            _geo_ok = bool(_door_has_eyes(_ab, bgr=bgr))
+                        except Exception:            # noqa: BLE001
+                            _geo_ok = False
+                    if not _geo_ok:
+                        log.info("门：锚点命中分 %.3f < %.2f 且几何眼不成立 ⇒ 不认", _as, _EYE_ANCHOR_GEO_SCORE)
+                    else:
+                        log.info("门：严格配对未过 ⇒ 锚点眼+相似变换命中（分 %.3f, ed=%.1f）", _as, _ad)
+                        _decide("door_eye_anchor", score=round(_as, 3), ed=round(_ad, 1))
+                        return _ab
         except Exception as exc:                    # noqa: BLE001
             log.debug('_find_door_by_eyes 忽略异常', exc)
 
