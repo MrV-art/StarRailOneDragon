@@ -10037,6 +10037,14 @@ def _screen_kind(bgr=None) -> str:
         _rec_kind("login", bgr, _rows)
         return "login"
 
+    # ★★ 2026-12-30（作者：已知界面补进状态机）：**差分宇宙「周期演算 / 常规演算」详情页**。
+    #   实测 19:08：上次把游戏停在这页 ⇒ ensure_ready `_screen_kind()`=unknown ⇒ 15s fail-closed。
+    #   特征：右下「启动「差分宇宙」」/「进入星阶模式」按钮 +「本周首领敌人」「通过可获得积分」。
+    if ("启动「差分宇宙」" in _JOIN) or ("进入星阶模式" in _JOIN) or (
+            "通过可获得积分" in _JOIN and "本周首领敌人" in _JOIN):
+        _rec_kind("du_detail", bgr, _rows)
+        return "du_detail"
+
     # ★ 2026-12-17（run25 19:51 实机，作者：确认是状态机问题就改状态机）：**判据归属**——
     #   模式选择页（标题「模式选择」+ 常规演算/周期演算）**也有「继续进度 / 结束并结算」**，
     #   旧顺序 du_home 的判据（_has_resume）在前 ⇒ 被抢走（真机帧 0435_195114 / now_1857 验证），
@@ -10582,6 +10590,19 @@ def _reset_position_closed(timeout: float = 60.0, want_stage: bool = True):
                     expect_until = _t.monotonic() + ESC_IN_TRANSITION_GRACE
                 else:
                     log.warning("重置：du_mode_select 里没点到「继续进度」")
+                last_action = _t.monotonic()
+
+        elif kind == "du_detail":
+            # ★ 2026-12-30（作者：已知界面补进状态机）：差分宇宙详情页 ⇒ 点「启动「差分宇宙」/ 进入星阶模式」
+            #   （复用 ui_flow 的同一动作；不另写点击）
+            if _act_allowed():
+                from sr_od.app.div_uni.m7a_port import ui_flow as _UF_rd
+
+                if bool(_UF_rd._act(("text", "challenge"))):
+                    acts["start"] += 1
+                    expect_until = _t.monotonic() + ESC_IN_TRANSITION_GRACE
+                else:
+                    log.warning("重置：du_detail 里没点到「启动 / 进入星阶模式」")
                 last_action = _t.monotonic()
 
         elif kind == "du_home":
@@ -11505,6 +11526,15 @@ def _flow_step_once_raw(dry: bool = False, stage_text: str | None = None) -> str
         except Exception as exc:                 # noqa: BLE001
             log.warning("模式选择入口链失败：%s: %s", type(exc).__name__, exc)
         return "模式选择（du_mode_select）⇒ 没点到「继续进度」且入口链失败（状态表：等待）"
+    if kind == "du_detail":
+        # ★ 2026-12-30（作者：已知界面补进状态机）：差分宇宙详情页（周期演算/常规演算）
+        #   ⇒ 点「启动「差分宇宙」」/「进入星阶模式」（复用 ui_flow 的 challenge 动作，不新写点击）
+        from sr_od.app.div_uni.m7a_port import ui_flow as _UF_dt
+
+        ok_dt = bool(_UF_dt._act(("text", "challenge")))
+        if ok_dt:
+            _note_action("du_detail")
+        return "界面=du_detail（差分宇宙详情页）⇒ 点「启动/进入星阶模式」（结果=%r）" % (ok_dt,)
     if kind == "du_home":
         if _click_reset_button("继续进度", RESET_CROP_START):
             _note_action("du_home")

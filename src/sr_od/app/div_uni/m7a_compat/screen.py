@@ -163,6 +163,8 @@ _IN_RUN_KINDS = (
 #: 其余需要名字对照的状态（`_screen_kind()` → OneDragon 名）
 _KIND_TO_SCREEN = {
     "du_home": "divergent_main",
+    # ★ 2026-12-30（作者：已知界面补进状态机）：差分宇宙「周期演算/常规演算」详情页
+    "du_detail": "divergent_detail",
     "main": "main",
     "world_entrance": "main",
 }

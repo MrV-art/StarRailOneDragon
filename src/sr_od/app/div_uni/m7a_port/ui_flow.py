@@ -136,6 +136,8 @@ EXIT: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
     #    正在用 tools/dbg/path_recorder.py 逐步录制真实路径；录完按实际改这一行。
     # ★ 2026-12-10：文档 du_mode_select / du_confirm 两行（此前漏实现）
     ("du_mode_select", ("模式选择",),                 ("text", "continue"),                    "du_confirm"),
+    # ★ 2026-12-30（作者：已知界面补进状态机）：差分宇宙「周期演算 / 常规演算」详情页
+    ("du_detail",  ("启动「差分宇宙」", "进入星阶模式"), ("text", "challenge"),                  "in_run"),
     ("du_confirm",     ("确定继续进度",),              ("text", "confirm"),                     "in_run"),
     ("choice",     (CHOICE_ROW_KEY,),                ("pick_choice",),                        "station"),
     # ★ 2026-12-13（作者要求）：三种措辞都认 —— 旧路径 2026-11-08 就踩过
@@ -332,6 +334,10 @@ def classify(texts: str) -> str:
     #      已选中的唯一稳定标志是右侧面板换成「前往模拟宇宙 / 乐园漫记 / 智械帝皇」。
     # ①.7 模式选择页（开始游戏之后的第二页；文档 du_mode_select）
     #   ★ 2026-12-10：文档早就定了「点继续进度」，旧代码点「周期演算」是 2026-11-09 的旧路。
+    # ★ 2026-12-30（作者：已知界面补进状态机）：差分宇宙「周期演算 / 常规演算」详情页
+    if ("启动「差分宇宙」" in txt) or ("进入星阶模式" in txt) or (
+            "通过可获得积分" in txt and "本周首领敌人" in txt):
+        return "du_detail"
     if "模式选择" in txt or ("常规演算" in txt and "周期演算" in txt):
         return "du_mode_select"
     # ①.8 跨周确认框（文档 du_confirm）：正文写「确定继续进度吗？」+ 取消/确认
@@ -749,6 +755,8 @@ MAIN_NEXT_ALLOW: dict[str, tuple[str, ...]] = {
     "du_home": ("du_confirm", "du_mode_select", "in_run"),
     # ★ 2026-12-21（run47 实机误报 ×2）：点「继续进度」直接进 in_run（原始 04-14 那批也是），允许集原来只有 du_confirm。
     "du_mode_select": ("du_confirm", "in_run"),
+    # ★ 2026-12-30：差分宇宙详情页 ⇒ 点启动后进 in_run（或确认弹窗 du_confirm）
+    "du_detail": ("in_run", "du_confirm", "du_home", "unknown"),
     "reward_popup": ("in_run", "du_home", "station_select", "choice_page", "event_panel"),
     "event_panel": ("in_run", "station_select", "choice_page", "reward_popup", "reward_panel"),
     "station_select": ("in_run", "choice_page", "event_panel", "reward_popup"),

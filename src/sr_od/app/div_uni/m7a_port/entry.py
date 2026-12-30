@@ -583,6 +583,20 @@ def navigate_to_mode_select(timeout: float = 180.0, *, enter_run: bool = True) -
         if _ok_ent:
             log.info("入口恢复链已回局内（enter_run=False）⇒ 继续原导航流程")
 
+    # ★ 2026-12-30（作者：已知界面补进状态机）：已在差分宇宙「详情页」（周期演算/常规演算）
+    #   ⇒ 直接点「启动「差分宇宙」/ 进入星阶模式」进局（旧代码 cur=unknown ⇒ 走 ESC→指南 绕圈/失败）
+    if _k_ent == "du_detail":
+        if not enter_run:
+            log.info("已在差分宇宙详情页（du_detail）（enter_run=False）⇒ 不代点启动")
+            return True
+        if _seen("challenge", timeout=2.0):
+            log.info("已在差分宇宙详情页（du_detail）⇒ 点「启动 / 进入星阶模式」")
+            from sr_od.app.div_uni.m7a_port import ui_flow as _UF_dt
+
+            _UF_dt._act(("text", "challenge"))   # 同一动作（闸门㉖：不在 entry 新增裸 OCR 点击）
+            ok = screen.wait_for_screen_change("divergent_main", timeout=60)
+            log.info("从详情页启动：%r（界面=%r）", ok, screen.current_screen())
+            return ok or screen.is_in_run()
 
     def left() -> float:
         return max(0.0, timeout - (time.monotonic() - started))
