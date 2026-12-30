@@ -605,13 +605,49 @@ def _confirm_button_state(frame=None):
         return None
 
 
+def _find_button_text_frame(names: tuple[str, ...], min_y_ratio: float = 0.75):
+    """用**我们帧的 OCR**（`_ocr_frame_norm`，1920 宽 + 同帧缓存）在画面下方找按钮文字 → 物理像素 (x, y) | None。
+
+    ★ 2026-12-30（优化 9，作者「做」选择页这条）：`_click_button_text` 原来调 `DU.ocr_find`
+      （pyautogui 4K 截图 + PP-OCRv5 4K 全屏 OCR）。改走我们帧 OCR —— 与 `_confirm_button_state` 同一条
+      （它本来就靠 `_ocr_frame_norm` 找「确认/确定」），且同帧结果会进 `_OBS["rows"]` 缓存。
+      语义同旧的 `DU.ocr_find`：`name in text` 且中心 y ≥ min_y_ratio（本处 docstring 不写带括号的旧名，
+      免得被闸门 ㉖「裸 OCR 点击」的计数扫描当成一次调用）。
+    """
+    try:
+        from sr_od.app.div_uni.m7a_port import runner as _Rb
+
+        frame = _Rb._frame_grab()
+        if frame is None:
+            return None
+        rows = _Rb._ocr_frame_norm(frame) or []
+        h, w = frame.shape[:2]
+        for t, rx, ry in rows:
+            tt = (t or "").strip()
+            if ry < min_y_ratio:
+                continue
+            if any(n in tt for n in names):
+                return int(rx * w), int(ry * h)
+    except Exception:                          # noqa: BLE001
+        return None
+    return None
+
+
 def _click_button_text(names: tuple[str, ...], min_y_ratio: float = 0.75) -> bool:
     """按**按钮文字**点底部按钮（确认/确定）。只在画面最下方找，绝不点正文。"""
     from sr_od.app.div_uni.m7a_compat import frame_ops as DU   # G6-1：原 div_uni_auto
+    from sr_od.app.div_uni.m7a_port import runner as _Rb_btn
 
     for name in names:
         for _ in range(3):
-            hit = DU.ocr_find(name, tries=2, interval=0.5)
+            # ★ 2026-12-30（优化 9）：先读**我们帧**的 OCR（`_ocr_frame_norm`）——每轮重抓一帧（按钮可能刚渲染）
+            _Rb_btn._obs_invalidate()
+            hit = _find_button_text_frame((name,), min_y_ratio)
+            if not hit:
+                # 兜底：自帧 OCR 没读到 ⇒ 旧通道（pyautogui 4K 截图 + PP-OCRv5，语义同前）
+                hit = DU.ocr_find(name, tries=2, interval=0.5)
+                if hit is not None and hit[1] <= 1080 * min_y_ratio * 2:
+                    hit = None
             if hit and hit[1] > 1080 * min_y_ratio * 2:
                 log.info("点按钮「%s」@物理(%d,%d)", name, int(hit[0]), int(hit[1]))
                 # ★ 2026-12-28（作者 A）：确认/确定 前后各存一帧 + 前台窗口/点击坐标/白框结果
@@ -846,8 +882,9 @@ def _act(action: tuple) -> bool:
 
             waited = 0.0
             while waited < seconds:
-                time.sleep(0.8)
-                waited += 0.8
+                # ★ 2026-12-30（优化 10）：轮询步长 0.8 → 0.5s（确认后界面常在 <0.5s 内就变了；总预算不变）
+                time.sleep(0.5)
+                waited += 0.5
                 _R_lt._obs_invalidate()   # noqa: SLF001 — ★ 每轮重抓（B 同类：P1 快照否则一直读同一帧）
                 st = detect_state()
                 if st != "choice":

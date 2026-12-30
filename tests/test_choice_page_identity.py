@@ -107,8 +107,9 @@ def _setup_multi(monkeypatch):
     st = {"n": 0}
 
     def _state():
+        # ★ 2026-12-30（优化 10）：`_left_choice` 轮询步长 0.8 → 0.5s ⇒ 4.0s 预算内 detect_state 从 5 次变 8 次
         st["n"] += 1
-        return "choice" if st["n"] <= 5 else "in_run"
+        return "choice" if st["n"] <= 8 else "in_run"
 
     monkeypatch.setattr(ui_flow, "detect_state", _state)
     monkeypatch.setattr(ui_flow, "_fail_snap", lambda *a, **k: None, raising=False)
@@ -125,9 +126,9 @@ def test_confirm_then_new_page_picks_new_page_and_succeeds(monkeypatch):
     ui_flow, clicks, st = _setup_multi(monkeypatch)
     assert ui_flow._act(("pick_choice",)) is True
     assert len(clicks) == 2, f"两页各点卡一次（实际 {len(clicks)}：{clicks}）"
-    # 第 1 页：确认后 detect_state 轮询 5 次都是 choice（连续取到同一状态）→ 判换页 → 第 2 页确认后
-    # 第 6 次 detect_state 已是 in_run ⇒ 成功。
-    assert st["n"] == 6, f"确认后仍在 choice 时先判换页、再对新页再确认（detect_state 调了 {st['n']} 次）"
+    # 第 1 页：确认后 detect_state 轮询 8 次（0.5s×8=4s 预算）都是 choice（连续取到同一状态）→ 判换页 →
+    # 第 2 页确认后第 9 次 detect_state 已是 in_run ⇒ 成功。
+    assert st["n"] == 9, f"确认后仍在 choice 时先判换页、再对新页再确认（detect_state 调了 {st['n']} 次）"
 
 
 def test_source_guard_uses_page_identity():

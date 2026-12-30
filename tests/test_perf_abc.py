@@ -65,9 +65,12 @@ def test_a_door_lock_state_calls_find_door_by_eyes_once():
 def test_b_in_battle_now_uses_hud_crop():
     """B：`_in_battle_now` 走 crop OCR（HUD 并集），且保留「_ocr_frame_norm 被替换时照旧」的分支。"""
     src = RUN.read_text(encoding="utf-8")
-    body = _func_body(src, "_in_battle_now")
+    # ★ 2026-12-30（优化 8）：crop OCR 主体搬到 `_in_battle_now_uncached`；`_in_battle_now` 是按帧缓存的外壳
+    body = _func_body(src, "_in_battle_now_uncached")
     assert "BATTLE_HUD_CROP" in body and "_ocr_crop_rows(" in body
-    assert "_ocr_frame_norm is _OCR_FRAME_NORM_ORIG" in body
+    wrap = _func_body(src, "_in_battle_now")
+    assert "_ocr_frame_norm is not _OCR_FRAME_NORM_ORIG" in wrap
+    assert "_in_battle_now_uncached()" in wrap
     assert "BATTLE_HUD_CROP = (0.55, 0.75, 0.45, 0.25)" in src
 
 

@@ -1981,6 +1981,27 @@ def _stage_key(txt: str | None = None):
     return _parse_stage(txt if txt is not None else _stage_text())
 
 
+def _stage_key_frame():
+    """阶段行 key：优先读**我们自己的帧**裁剪 OCR（~0.3s）；没读到/残串才回退 `_stage_key()`（auto 通道 ~2.9s）。
+
+    ★ 2026-12-30（优化 7，作者「做优化吧」）：`_battle_step` 的开怪循环每尝试一次 `k = _stage_key()`
+      （auto 通道 `_stage_text()`）—— 实测 7 次「贴近+平A」光阶段行 OCR 就 ~20s。
+      改走 `_stage_text_from_frame(_frame_grab())`（`_our_loop` 用那条；同帧有缓存）。规则同 opt6：
+        · parse 成功 → 返回 key；
+        · parse 成功 → 返回 key（快路径 ~0.3s）；
+        · 其余（裁 OCR 空 / 残串解析不出）→ 回退旧通道 `_stage_key()`（行为不降级）。
+    """
+    try:
+        _t = _norm_stage_text(_stage_text_from_frame(_frame_grab()) or "")
+    except Exception:                            # noqa: BLE001
+        return _stage_key()
+    _k = _parse_stage(_t)
+    if _k is not None:
+        return _k
+    # 裁 OCR 没读到 / 残串解析不出 ⇒ 回退旧通道（auto + 全屏拼碎片）——同 `_stage_text()` 的兜底
+    return _stage_key()
+
+
 def _entered_battle(key0, k) -> bool:
     """**进战判据（唯一实现）**：阶段行内容变了 ⇒ 进战；读不到 ⇒ 必须用战斗 UI 复核。
 
@@ -6094,7 +6115,34 @@ def _probe_enemy_by_z() -> bool:
 _BATTLE_VETO_BY_UI = True
 
 
+#: ★ 2026-12-30（优化 8）：`_in_battle_now` 的**按帧**结果缓存（同一帧重复问不再 crop OCR ~1.3s/次）
+_BATTLE_NOW_CACHE: dict = {"obj": None, "val": False}
+
+
 def _in_battle_now() -> bool:
+    """**是否正在战斗中** —— ★ 2026-12-30（优化 8）：按帧对象缓存结果。
+
+    同一帧（`_frame_grab()` 的快照）重复问不再重做 crop OCR（~1.3s/次）：`_flow_step_once_raw` /
+    `_battle_step` 开怪循环 / 别的判据一步里会问好几次。帧一换（动作后 `_obs_invalidate` ⇒
+    `_OBS["bgr"]=None` ⇒ 下次 `_frame_grab()` 是新对象）自然重算；`_ocr_frame_norm` 被测试替换时
+    **不缓存**（照旧现算，避免干扰注入 rows 的用例）。
+    """
+    if _ocr_frame_norm is not _OCR_FRAME_NORM_ORIG:
+        return _in_battle_now_uncached()
+    try:
+        _obj = _frame_grab()
+    except Exception:                              # noqa: BLE001
+        return _in_battle_now_uncached()
+    if _obj is not None and _BATTLE_NOW_CACHE["obj"] is _obj:
+        return bool(_BATTLE_NOW_CACHE["val"])
+    _val = _in_battle_now_uncached()
+    if _obj is not None:
+        _BATTLE_NOW_CACHE["obj"] = _obj
+        _BATTLE_NOW_CACHE["val"] = _val
+    return _val
+
+
+def _in_battle_now_uncached() -> bool:
     """**是否正在战斗中**（作者 2026-12-01 要求：单步调试要能一眼看出在不在打）。
 
     判据：战斗 HUD 关键词出现在画面文字里（自动战斗/终结技/战技点/回合）。
@@ -6321,7 +6369,7 @@ def _battle_step(max_walk: float = 3.0) -> str:
     _ENGAGE_TRIED_AREAS.update(_load_engage_tried())  # 不许用 |=（会变局部变量）
     _save_engage_tried(_ENGAGE_TRIED_AREAS)
 
-    key0 = _stage_key()
+    key0 = _stage_key_frame()
     saw = False
     # ★★ 2026-12-17（作者 20:0x 裁定 —— 改判据，不加补丁）：
     #   「本区还有没有怪」的判据 = **本区是战斗类 且 门没睁眼（没清完）**（上面已按门态早退），
@@ -6402,7 +6450,7 @@ def _battle_step(max_walk: float = 3.0) -> str:
         time.sleep(0.1)
         _left_click()
         time.sleep(0.8)
-        k = _stage_key()
+        k = _stage_key_frame()
         _in_bt = _entered_battle(key0, k)
         if not _in_bt and k is not None and _in_battle_now():
             # k==key0（阶段行还读得到、没变）也可能已经在打（自动战斗 HUD）：补一次 HUD 判据。
