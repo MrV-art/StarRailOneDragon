@@ -979,6 +979,11 @@ def _action_evidence_hook() -> None:
                 _d.clear()
         except Exception:          # noqa: BLE001
             pass
+        try:
+            # ★ 2026-12-31（作者：统一日志）：每个输入动作也写一行进 .log/div_uni.log
+            log.info("动作[input] flow#%d %s", _FLOW_SEQ, _extra)
+        except Exception:              # noqa: BLE001
+            pass
         _ev.record(_f, kind="action", action="input", extra=_extra)
         try:
             _fw.observe(_f, flow_seq=_FLOW_SEQ, tag="action:input")
@@ -5287,10 +5292,9 @@ def _turn_ctx(reason: str, scope: str, dx: float, duration: float = 0.35) -> boo
         return False
     if not MP.turn_allowed(reason, scope):
         log.info("转视角被策略拒绝：%s/%s（dx=%.2f）", reason, scope, dx)
-        # ★ 2026-12-01：**必须 print**（log.info 进不了 step_session.log ⇒
-        #   之前 4 轮 flow 都以为转了，其实全被拒）
-        print(f"    转视角被拒：reason={reason!r} scope={scope} dx={dx:+.4f}"
-              f"（不在 TURN_POLICY 或该级不允许）", flush=True)
+        # ★ 2026-12-31（作者：统一日志 .log/div_uni.log）：改走 log.info
+        log.info(f"转视角被拒：reason={reason!r} scope={scope} dx={dx:+.4f}"
+                 f"（不在 TURN_POLICY 或该级不允许）")
         _decide("turn_denied", reason=reason, scope=scope)
         return False
     _turn_camera(dx, duration)
@@ -11265,10 +11269,9 @@ def _wiggle_reacquire(getter, label: str = "event", key: str = ""):
         if box is not None:
             log.info("%s 抖动重捕：第 %d 下抓到（dx=%+.3f，本轮预算 %d/%d）",
                      label, step, dx, _WIGGLE_USED[key], WIGGLE_BUDGET)
-            print(f"    {label} 抖动重捕：第 {step} 下抓到 dx={dx:+.3f}", flush=True)
+            log.info(f"{label} 抖动重捕：第 {step} 下抓到 dx={dx:+.3f}")
             return box, f"抖动第 {step} 下抓到"
-    print(f"    {label} 抖动重捕：3 下都没抓到（本轮预算 {_WIGGLE_USED[key]}/{WIGGLE_BUDGET}）",
-          flush=True)
+    log.info(f"{label} 抖动重捕：3 下都没抓到（本轮预算 {_WIGGLE_USED[key]}/{WIGGLE_BUDGET}）")
     return None, f"抖动 3 下仍无框（预算 {_WIGGLE_USED[key]}/{WIGGLE_BUDGET}）"
 
 
@@ -11711,7 +11714,7 @@ def _flow_step_once_raw(dry: bool = False, stage_text: str | None = None) -> str
             frame, kind=kind, stage=_area_now,
             prompt_whitelist=bool(_lab and _should_press_f(_lab)),
             roi=_door_roi_hint(stage_text))
-        print(f"    flow 门态：state={_door_state} rule={_door_rule}", flush=True)
+        log.info(f"flow 门态：state={_door_state} rule={_door_rule}")
     except Exception as _e_dl:                        # noqa: BLE001
         log.debug("门锁状态判定失败：%s", _e_dl)
         _door_state, _door_box, _door_rule = None, None, "error"
@@ -12063,7 +12066,7 @@ def _flow_step_once_raw(dry: bool = False, stage_text: str | None = None) -> str
         dx_step = _dx_for_want(-err)
         _allowed = _mv.turn_allowed("event_area_enter", _mv.TURN_FINE)
         _turn_ok = _turn_ctx("event_area_enter", _mv.TURN_FINE, dx_step)
-        print(f"    flow 转向：policy允许={_allowed} turn_ok={_turn_ok} dx={dx_step:+.4f}", flush=True)
+        log.info(f"flow 转向：policy允许={_allowed} turn_ok={_turn_ok} dx={dx_step:+.4f}")
         _EV_TRK.predict(dx_step)
         return (f"事件 raw_cx={raw_cx} tracker={cx} {fp_txt} err={err:+d}px "
                 f"⇒ **自适应转向 dx={dx_step:+.4f}**"
@@ -12094,7 +12097,7 @@ def _flow_step_once_raw(dry: bool = False, stage_text: str | None = None) -> str
                 return (f"画框=0 但标题牌 x={_cx_t} 已居中（|err|={abs(_err_t)}≤{_dead_t}）"
                         f"⇒ 走一步 W 0.5s（src=title）")
             _dx_t2 = _dx_for_want(-_err_t)
-            print(f"    flow 转向(标题牌)：dx={_dx_t2:+.4f} err={_err_t:+d}", flush=True)
+            log.info(f"flow 转向(标题牌)：dx={_dx_t2:+.4f} err={_err_t:+d}")
             _turn_ctx("event_area_enter", _mv.TURN_FINE, _dx_t2)
             _EV_TRK.update(_cx_t, 0.0)
             return (f"画框=0 ⇒ **用标题牌 x={_cx_t} 当目标**（err={_err_t:+d}px）"
@@ -12137,7 +12140,7 @@ def _flow_step_once_raw(dry: bool = False, stage_text: str | None = None) -> str
             dx_p = _dx_for_want(-err)
             _allowed2 = _mv.turn_allowed("event_area_enter", _mv.TURN_FINE)
             _turn_ok2 = _turn_ctx("event_area_enter", _mv.TURN_FINE, dx_p)
-            print(f"    flow 转向(丢框)：policy允许={_allowed2} turn_ok={_turn_ok2} dx={dx_p:+.4f}", flush=True)
+            log.info(f"flow 转向(丢框)：policy允许={_allowed2} turn_ok={_turn_ok2} dx={dx_p:+.4f}")
             _EV_TRK.predict(dx_p)
             return (f"画框=0 ⇒ 跟踪预测 cx={cx_p} err={err:+d}px ⇒ "
                     f"**自适应转向 dx={dx_p:+.4f}**（标题牌={len(titles)} miss={_EV_TRK.misses}）")

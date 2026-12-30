@@ -108,6 +108,14 @@ def decide(gate: str, **fields) -> None:
     #   统一做法：把决策名放进 payload，再整体展开；分类事件的细分字段用 ``which``。
     payload["gate"] = gate
     event("decision", **payload)
+    try:
+        # ★ 2026-12-31（作者：统一日志）：决策也写进 .log/div_uni.log（原来只在 hud/status json）
+        from sr_od.app.div_uni.m7a_compat import log as _m7a_log
+        import json as _json
+
+        _m7a_log.info("决策[%s] %s", gate, _json.dumps(payload, ensure_ascii=False, default=str))
+    except Exception:                    # noqa: BLE001
+        pass
 
 
 def _round_if_float(x):
@@ -156,6 +164,15 @@ def receipt(observe, action, verify, result, **extra) -> None:
     payload = {k: _norm(v) for k, v in extra.items()}
     event("receipt", observe=_norm(observe), action=_norm(action),
           verify=_norm(verify), result=_norm(result), **payload)
+    try:
+        from sr_od.app.div_uni.m7a_compat import log as _m7a_log
+        import json as _json
+
+        _m7a_log.info("回执 %s", _json.dumps(
+            {"observe": observe, "action": action, "verify": verify, "result": result,
+             **payload}, ensure_ascii=False, default=str))
+    except Exception:                    # noqa: BLE001
+        pass
 
 # ---------------------------------------------------------------- 状态页数据文件
 #: DSH 插件 `dsh-divuni-status` 读它来渲染 /divuni/status（手机远程可看，与游戏画面零交集）

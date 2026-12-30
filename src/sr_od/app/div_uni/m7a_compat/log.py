@@ -18,8 +18,38 @@ import logging
 import os
 import sys
 import unicodedata
+from pathlib import Path
 
 _LOGGER_NAME = "sr_od.m7a_compat"
+
+#: ★ 2026-12-31（作者：日志别东一块西一块 ⇒ 统一一个地方记录、都记下来）：
+#:   差分宇宙的文本日志统一写 `<repo>/.log/div_uni.log`：
+#:   m7a_compat 的 flow 每步结论/入口/门态、dbg.decide 决策、receipt 回执、
+#:   动作存证摘要、OneDragon 应用日志（`attach_app_log()`）都进这一份。
+#:   `SR_OD_M7A_LOG_FILE` / log_file 参数仍可覆盖。
+_REPO_ROOT = Path(__file__).resolve().parents[5]
+
+
+def default_log_file() -> str:
+    """差分宇宙统一日志文件的默认路径（`.log/div_uni.log`）。"""
+    return str(_REPO_ROOT / ".log" / "div_uni.log")
+
+
+def attach_app_log() -> None:
+    """把 OneDragon 应用日志（log.txt 那套）也写进统一日志文件（幂等）。"""
+    try:
+        od = logging.getLogger("OneDragon")
+        if any(getattr(h, "_divuni_unified", False) for h in od.handlers):
+            return
+        h = logging.FileHandler(default_log_file(), encoding="utf-8")
+        h.setFormatter(logging.Formatter(
+            "%(asctime)s.%(msecs)03d [app %(filename)s %(lineno)d] [%(levelname)s] %(message)s",
+            "%H:%M:%S"))
+        h.setLevel(logging.INFO)
+        h._divuni_unified = True          # type: ignore[attr-defined]
+        od.addHandler(h)
+    except Exception:                      # noqa: BLE001 - 日志文件不可用不能拖垮流程
+        pass
 
 _LEVELS = {
     "DEBUG": logging.DEBUG,
@@ -42,7 +72,7 @@ class Logger:
         if not self._logger.handlers:
             self._logger.addHandler(self._make_stream_handler())
 
-        self.log_file = log_file or os.environ.get("SR_OD_M7A_LOG_FILE") or None
+        self.log_file = log_file or os.environ.get("SR_OD_M7A_LOG_FILE") or default_log_file()
         self._file_handler = None
         if self.log_file:
             self._attach_file_handler(self.log_file)

@@ -148,6 +148,13 @@ class DivUniApp(SrApplication):
 
     def _start_worker(self) -> None:
         import time as _time
+        try:
+            # ★ 2026-12-31（作者：统一日志）：应用日志也写进 .log/div_uni.log
+            from sr_od.app.div_uni.m7a_compat.log import attach_app_log
+
+            attach_app_log()
+        except Exception:                  # noqa: BLE001
+            pass
         self._started_at = _time.time()
         self._thread = threading.Thread(
             target=self._worker,
