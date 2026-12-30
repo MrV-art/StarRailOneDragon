@@ -6145,6 +6145,27 @@ def _in_battle_now() -> bool:
     return _val
 
 
+def _battle_toggles_visible() -> bool:
+    """战斗中才有的「自动战斗 / 二倍速」开关图标是否可见（on/off/slashed 都算；unknown 不算）。
+
+    ★ 2026-12-31（作者「改」）：`_in_battle_now` 的**第二判据** —— HUD 文字（战技点/我方行动中）
+      读不到时（阶段行残串/动画遮挡），只要开关图标还在 ⇒ 在战斗中。复用 battle_ui 的识别
+      （唯一实现，不新写模板）。实机 01:19~01:34 连续 4 次「连续 8 次未进战」时日志都是
+      自动战斗=on(1.00)（=开关图标在）却判没进战。
+    """
+    try:
+        from sr_od.app.div_uni.m7a_port import battle_ui as _bui
+
+        _st_a, _sc_a = _bui.auto_battle_state()
+        if _st_a in ("on", "off"):
+            return True
+        _st_s, _sc_s = _bui.speed_state()
+        return _st_s in ("on", "off", "slashed")
+    except Exception as exc:                   # noqa: BLE001
+        log.debug("战斗开关可见性判定失败：%s", exc)
+        return False
+
+
 def _in_battle_now_uncached() -> bool:
     """**是否正在战斗中**（作者 2026-12-01 要求：单步调试要能一眼看出在不在打）。
 
@@ -6185,6 +6206,21 @@ def _in_battle_now_uncached() -> bool:
         if not res.value:
             # ★ 2026-12-30（优化 12）：**没有战斗 HUD 词 ⇒ 直接 False** —— 不必再做界面否决
             #   （detect_state 还要整帧 OCR + is_in_run ~1s+；开怪循环里绝大多数询问是"还没进战"）。
+            # ★ 2026-12-31（作者「改」）：补**第二判据** —— 战斗中才有的「自动战斗/二倍速」开关图标可见
+            #   ⇒ 算在战斗中（HUD 词读不到时；阶段行 OCR 残串的那些次就是这种）。仍要过界面否决。
+            if _battle_toggles_visible():
+                _ui2 = ""
+                try:
+                    from sr_od.app.div_uni.m7a_port import ui_flow as _F_bt
+
+                    _ui2 = _F_bt.detect_state() if _BATTLE_VETO_BY_UI else ""
+                except Exception:              # noqa: BLE001
+                    _ui2 = ""
+                if _ui2 in BATTLE_VETO_UI:
+                    log.debug("战斗中判定（开关可见）被界面否决：界面=%s", _ui2)
+                    return False
+                log.info("战斗中判定 → True（HUD 词没读到，但战斗开关图标可见）")
+                return True
             return False
 
     # ★ 2026-12-11（A）：**界面否决** —— 选卡/暂停/弹窗/选站点在场时，屏幕上会残留战斗字样
