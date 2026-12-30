@@ -37,7 +37,7 @@ def test_branch_checks_f_prompt_before_walking():
     i = text.index('if _door_state in ("closed", "unknown") and not _has_event_now:')
     block = text[i:i + 3200]
     i_lab = block.index("_lab_bw = _lab")
-    i_press = block.index("_should_press_f(")
+    i_press = block.index("_is_random_door_label(")   # 2026-12-30 裁 B：只认随意门，不按宝箱
     i_walk = block.index("_door_walk_step(")
     assert i_lab < i_press < i_walk, "顺序必须是 读标签 → 判白名单 → 按 F/盲走"
 

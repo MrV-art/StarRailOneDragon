@@ -11907,19 +11907,20 @@ def _flow_step_once_raw(dry: bool = False, stage_text: str | None = None) -> str
             _lab_bw = _lab
         except Exception as exc:                 # noqa: BLE001
             log.debug("盲走分支读 F 标签失败：%s", exc)
-        if _lab_bw and _should_press_f(_lab_bw):
+        # ★ 2026-12-30（作者裁 B）：**不识别宝箱** —— 盲走分支只认「随意门」F 提示（战利品等不按）
+        if _lab_bw and _is_random_door_label(_lab_bw):
             if _press_f_series(None, label_hint=_lab_bw):
                 return f"**门态={_door_state} + 无事件** 但 F 提示={_lab_bw!r}（白名单内）⇒ 按 F 成功"
             log.warning("盲走分支按 F 未生效（标签=%r）⇒ 本步改走一步", _lab_bw)
         # ★★ 2026-12-13（作者口述）：**读到了 F 提示但不在白名单** ⇒ 不是我们要的东西
         #   （可能是售货机/造物台/装饰），保持视角**向右平移**一段绕开，然后去找门。
-        if _lab_bw and not _should_press_f(_lab_bw):
+        if _lab_bw and not _is_random_door_label(_lab_bw):
             _moved = False
             try:
                 _moved = _strafe_checked("d", 0.8)
             except Exception as exc:          # noqa: BLE001
                 log.debug("盲走分支右移失败：%s", exc)
-            return (f"**门态={_door_state} + 无事件**，F 提示={_lab_bw!r}（白名单外）"
+            return (f"**门态={_door_state} + 无事件**，F 提示={_lab_bw!r}（非门提示：宝箱等 ⇒ 不按）"
                     f" ⇒ 保持视角向右平移 0.8s（移动={_moved}）后交给找门")
         # ★ 2026-12-22（作者裁 A+C 的 C）：刚见过睁眼门（≤2 步）⇒ 本轮**不盲走**（原地重判门态）。
         #   防其它漏检场景下「门态 unknown ⇒ 盲走 0.5s 离门 ⇒ 8 步同结论 ⇒ 强制重置」。
@@ -11944,6 +11945,14 @@ def _flow_step_once_raw(dry: bool = False, stage_text: str | None = None) -> str
             # ★ 2026-12-20（作者提议）：盲走也按门宽分级（有框才分；没框 0.5s 旧默认）
             _w_bw = int(abs(_door_box[1][0] - _door_box[0][0])) if _door_box else 0
             _step_bw = _door_step_s(_w_bw) if _w_bw > 0 else 0.5
+            # ★ 2026-12-30（作者裁 B）：**不识别宝箱、直接绕路找门** —— 门被宝箱挡住时门检测判 no_body
+            #   （实测 20:02 财富区帧 8483_200237.jpg：_door_lock_state=(None,None), no_body），
+            #   旧「盲走」直行不转向 12 步到不了门 ⇒ BLOCKED 死循环。改成 直走 + 左右交替偏一点（绕路），
+            #   只认「随意门」F 提示（宝箱的 战利品/贵重战利品 不按，见上）。
+            try:
+                _strafe_checked("a" if (_n_bw % 2 == 0) else "d", 0.35)
+            except Exception as exc:             # noqa: BLE001
+                log.debug("绕路找门侧移失败：%s", exc)
             _door_walk_step(_step_bw, _w_bw)
             # ★★ 2026-12-13（作者口述设计）：走完之后**用同一帧顺手再查一次**：
             #   ① F 提示（宝箱就在跟前时省一轮）；② **门是否已进入视野且睁眼**。
@@ -11955,7 +11964,7 @@ def _flow_step_once_raw(dry: bool = False, stage_text: str | None = None) -> str
                 _lab2 = _prompt_label() or _prompt_label_ours() or ""
             except Exception as exc:             # noqa: BLE001
                 log.debug("盲走后读 F 标签失败：%s", exc)
-            if _lab2 and _should_press_f(_lab2):
+            if _lab2 and _is_random_door_label(_lab2):
                 if _press_f_series(None, label_hint=_lab2):
                     _BLIND_WALK_COUNT[_key_bw] = 0
                     _disk_bw[_key_bw] = 0

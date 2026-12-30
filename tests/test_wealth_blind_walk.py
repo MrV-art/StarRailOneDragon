@@ -53,7 +53,8 @@ def test_area_kind_from_single_source():
 
 def test_non_whitelist_f_strafes_right_then_door():
     b = _branch()
-    assert "_should_press_f(_lab_bw)" in b
+    assert "_is_random_door_label(_lab_bw)" in b   # 2026-12-30 裁 B：只认随意门（不按宝箱）
+    assert "_should_press_f(_lab_bw)" not in b
     assert "_strafe_checked(" in b, "非白名单 F 必须右移（不是按 F、不是直走）"
     assert '"d"' in b, "右移方向必须是 d"
     # 右移后要交回找门（下游分支在盲走预算用尽时才走，这里只要求文案里说明）

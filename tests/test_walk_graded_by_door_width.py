@@ -71,7 +71,7 @@ def test_blind_walk_uses_same_grading():
     """盲走分支也要按门宽分级（有框才分；没框 0.5 旧默认），并走同一 `_door_walk_step`。"""
     s = _src()
     i = s.index("_step_bw = _door_step_s(_w_bw) if _w_bw > 0 else 0.5")
-    seg = s[i:i + 400]
+    seg = s[i:i + 1400]   # 2026-12-30 裁 B：中间插入「左右交替侧移 0.35s」+ 注释
     assert "_door_walk_step(_step_bw, _w_bw)" in seg
     assert "time.sleep(0.5)" not in seg[:300], "盲走不许再硬编码 0.5s"
 
