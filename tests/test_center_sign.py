@@ -65,6 +65,11 @@ def fake(monkeypatch):
     monkeypatch.setattr(R, "_overshoot_state", lambda *a, **k: {}, raising=False)
     monkeypatch.setattr(R, "_overshoot_put", lambda *a, **k: None, raising=False)
     monkeypatch.setattr(R.time, "sleep", lambda *_: None, raising=False)
+    # ★ 2026-12-30：**帧也要隔离** —— 本用例假门是按 3840 宽标定的（WIDTH=3840）。
+    #   `_rotate_feature_to_center` 的 center = frame.shape[1]/2（frame 有就用它的宽度）。
+    #   游戏关着时 `_frame_grab()` 会抓到别的窗口/画面（实测宽 1318）⇒ center=659 ⇒ err=+1241 ⇒
+    #   首发 count 变正、不收敛 —— 失败与代码无关，是测试没隔离环境。这里固定给 None ⇒ 回退 REF_W=3840。
+    monkeypatch.setattr(R, "_frame_grab", lambda: None, raising=False)
     return R, door
 
 

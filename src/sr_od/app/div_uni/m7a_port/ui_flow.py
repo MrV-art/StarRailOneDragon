@@ -615,19 +615,34 @@ def _find_button_text_frame(names: tuple[str, ...], min_y_ratio: float = 0.75):
       免得被闸门 ㉖「裸 OCR 点击」的计数扫描当成一次调用）。
     """
     try:
+        import cv2
+
+        from sr_od.app.div_uni.m7a_compat import auto as _auto_btn
         from sr_od.app.div_uni.m7a_port import runner as _Rb
 
         frame = _Rb._frame_grab()
         if frame is None:
             return None
-        rows = _Rb._ocr_frame_norm(frame) or []
         h, w = frame.shape[:2]
-        for t, rx, ry in rows:
-            tt = (t or "").strip()
-            if ry < min_y_ratio:
+        # ★ 2026-12-30（优化 11）：只 OCR **底部带**（按钮所在；同 `_ocr_frame_norm` 口径缩到 1920 宽）
+        y0 = int(min_y_ratio * h)
+        sub = frame[y0:, :]
+        if sub.size == 0:
+            return None
+        scale = w / 1920.0
+        if w != 1920:
+            sub = cv2.resize(sub, (1920, max(1, int(round(sub.shape[0] / scale)))),
+                             interpolation=cv2.INTER_AREA)
+        res = _auto_btn._ocr.recognize(sub) or []
+        for box, (txt, _sc) in res:
+            tt = (txt or "").strip()
+            if not any(n in tt for n in names):
                 continue
-            if any(n in tt for n in names):
-                return int(rx * w), int(ry * h)
+            xs = [float(p[0]) for p in box]
+            ys = [float(p[1]) for p in box]
+            cx = (min(xs) + max(xs)) / 2.0 * scale
+            cy = y0 + (min(ys) + max(ys)) / 2.0 * scale
+            return int(cx), int(cy)
     except Exception:                          # noqa: BLE001
         return None
     return None
@@ -654,9 +669,10 @@ def _click_button_text(names: tuple[str, ...], min_y_ratio: float = 0.75) -> boo
                 _diag = name in ("确认", "确定")
                 if _diag:
                     _choice_confirm_diag("before_click", hit=(int(hit[0]), int(hit[1])), label=name)
-                DU.click_phys(int(hit[0]), int(hit[1]), settle=1.8)
+                # ★ 2026-12-30（优化 11）：确认后等待 1.8+1.0 → 1.0+0.5（_left_choice 还会轮询，界面早就变了）
+                DU.click_phys(int(hit[0]), int(hit[1]), settle=1.0)
                 if _diag:
-                    _choice_confirm_diag("after_click", hit=(int(hit[0]), int(hit[1])), wait=1.0, label=name)
+                    _choice_confirm_diag("after_click", hit=(int(hit[0]), int(hit[1])), wait=0.5, label=name)
                 return True
             time.sleep(0.4)
     return False
@@ -876,11 +892,19 @@ def _act(action: tuple) -> bool:
             _snap("fail_" + why)
 
 
-        def _left_choice(seconds: float = 4.0) -> str:
-            """点完确认后轮询：返回离开 choice 之后的界面（仍在 choice 则返回 "choice"）。"""
+        def _left_choice(seconds: float = 4.0, page_frame=None) -> str:
+            """点完确认后轮询：返回离开 choice 之后的界面（仍在 choice 则返回 "choice"）。
+
+            ★ 2026-12-30（优化 11）：**确认后换了新页**时提前返回 "choice_new_page" ——
+              原来要轮询满 4 s（detect_state 每次整屏 OCR ~2.5s × 8 次 ≈ 20s 空转）才发现还是 choice，
+              再去比页面身份。这里直接用 detect_state 这一帧的 OCR rows 算页面签名（同一帧、零额外 OCR），
+              与原页签名（`page_frame`，首次需要时才 OCR）一比：换了 ⇒ 立刻返回 "choice_new_page"。
+              rows 不可用（非 obs 快照 / 取不到）⇒ 照旧等满预算返回 "choice"，行为不降级。
+            """
             from sr_od.app.div_uni.m7a_port import runner as _R_lt
 
             waited = 0.0
+            _sig0 = None
             while waited < seconds:
                 # ★ 2026-12-30（优化 10）：轮询步长 0.8 → 0.5s（确认后界面常在 <0.5s 内就变了；总预算不变）
                 time.sleep(0.5)
@@ -889,6 +913,18 @@ def _act(action: tuple) -> bool:
                 st = detect_state()
                 if st != "choice":
                     return st
+                if page_frame is not None:
+                    try:
+                        _rows_now = _R_lt._OBS.get("rows") or []
+                        _sig_now = frozenset((t or "").strip() for (t, _x, _y) in _rows_now
+                                             if len((t or "").strip()) >= 2)
+                        if _sig_now:
+                            if _sig0 is None:
+                                _sig0 = _choice_page_sig(page_frame)
+                            if _sig0 and not _same_choice_page(_sig0, _sig_now):
+                                return "choice_new_page"
+                    except Exception:            # noqa: BLE001
+                        pass
             return "choice"
 
         def _read_selection():
@@ -1008,8 +1044,12 @@ def _act(action: tuple) -> bool:
                 log.warning("[选择页] 文字定位「确认」失败 → 退回 confirm_point (%d,%d)", int(qx), int(qy))
                 _choice_confirm_diag("before_confirm_point", hit=(int(qx), int(qy)))
                 DU.click_phys(int(qx), int(qy), settle=1.5)
-                _choice_confirm_diag("after_confirm_point", hit=(int(qx), int(qy)), wait=1.0)
-            st = _left_choice(4.0)
+                _choice_confirm_diag("after_confirm_point", hit=(int(qx), int(qy)), wait=0.5)
+            st = _left_choice(4.0, page_frame)
+            if st == "choice_new_page":
+                log.info("[选择页] 确认后仍是 choice，但**换了一张新选择页**（第 %d 页）"
+                         "⇒ 上一页确认生效，对新页重新选卡→确认", pages + 1)
+                continue
             if st in PICK_NEXT_ALLOW["pick_choice"]:
                 log.info("[选择页] 界面已变成 %s ⇒ 选中并确认生效（预期节点内）", st)
                 return True
@@ -1026,7 +1066,11 @@ def _act(action: tuple) -> bool:
             # 第 2 次：只**再点一次确认**（卡大概率还选中，重点卡会取消选中！）
             log.warning("[选择页] 确认后仍在 choice ⇒ 再点一次「确认」（不重卡，避免取消选中）")
             _click_button_text(("确认", "确定"))
-            st = _left_choice(4.0)
+            st = _left_choice(4.0, page_frame)
+            if st == "choice_new_page":
+                log.info("[选择页] 确认后仍是 choice，但**换了一张新选择页**（第 %d 页）"
+                         "⇒ 上一页确认生效，对新页重新选卡→确认", pages + 1)
+                continue
             if st in PICK_NEXT_ALLOW["pick_choice"]:
                 log.info("[选择页] 第二次确认生效 ⇒ 界面 %s（预期节点内）", st)
                 return True
@@ -1047,7 +1091,11 @@ def _act(action: tuple) -> bool:
             log.info("[选择页] 重点卡闭环：白色选中框=%s（点卡 %d 次）",
                      ("无" if sel is None else sel + 1), n_click)
             _click_button_text(("确认", "确定"))
-            st = _left_choice(4.0)
+            st = _left_choice(4.0, page_frame)
+            if st == "choice_new_page":
+                log.info("[选择页] 确认后仍是 choice，但**换了一张新选择页**（第 %d 页）"
+                         "⇒ 上一页确认生效，对新页重新选卡→确认", pages + 1)
+                continue
             if st in PICK_NEXT_ALLOW["pick_choice"]:
                 log.info("[选择页] 重点卡后生效 ⇒ 界面 %s（预期节点内）", st)
                 return True

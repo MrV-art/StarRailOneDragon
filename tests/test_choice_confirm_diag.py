@@ -82,7 +82,7 @@ def test_ui_flow_actions_wired_to_evidence():
     src = (ROOT / "src" / "sr_od" / "app" / "div_uni" / "m7a_port" / "ui_flow.py").read_text(encoding="utf-8")
     i_diag = src.index('_diag = name in ("确认", "确定")')
     i_before = src.index('_choice_confirm_diag("before_click"')
-    i_click = src.index("DU.click_phys(int(hit[0]), int(hit[1]), settle=1.8)")
+    i_click = src.index("DU.click_phys(int(hit[0]), int(hit[1]), settle=1.0)")
     i_after = src.index('_choice_confirm_diag("after_click"')
     assert i_diag < i_before < i_click < i_after
     assert '_evidence_action("choice:click_card"' in src
