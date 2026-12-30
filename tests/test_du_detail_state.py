@@ -60,16 +60,18 @@ def test_ui_flow_exit_edge_points_to_in_run():
 
 def test_entry_starts_from_detail_page(monkeypatch):
     from sr_od.app.div_uni.m7a_port import entry as E
+    from sr_od.app.div_uni.m7a_port import ui_flow as UF
     from sr_od.app.div_uni.m7a_compat import screen as S
 
-    clicks = []
+    acts = []
     monkeypatch.setattr(E, "clear_settlement_pages", lambda: None)
     monkeypatch.setattr(E, "_seen", lambda key, timeout=0: key == "challenge")
-    monkeypatch.setattr(E, "_click_text", lambda key, timeout=0: clicks.append(key) or True)
+    # ★ 2026-12-30：entry 改走 ui_flow._act（闸门㉖ 不许在 entry 新增裸 OCR 点击）⇒ 记录 _act 的动作
+    monkeypatch.setattr(UF, "_act", lambda action: acts.append(action) or True)
     monkeypatch.setattr(S, "wait_for_screen_change", lambda *a, **k: True)
     monkeypatch.setattr(S, "is_in_run", lambda: True)
     from sr_od.app.div_uni.m7a_port import runner as R
 
     monkeypatch.setattr(R, "_screen_kind", lambda *a, **k: "du_detail")
     assert E.navigate_to_mode_select(timeout=30) is True
-    assert clicks == ["challenge"], clicks
+    assert acts == [("text", "challenge")], acts

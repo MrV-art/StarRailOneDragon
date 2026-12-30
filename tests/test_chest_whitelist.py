@@ -26,16 +26,22 @@ def _R():
     return runner
 
 
-def test_whitelist_contains_chest_words():
+def test_chest_words_are_excluded():
+    """2026-12-30（作者）：不识别宝箱 —— 战利品/贵重战利品 不在 F 白名单里。"""
     wl = _R().F_PRESS_WHITELIST
-    for w in ("贵重战利品", "战利品", "混沌药箱"):
-        assert w in wl, f"白名单缺 {w}"
+    for w in ("战利品", "贵重战利品"):
+        assert w not in wl, f"白名单不该再有 {w}"
+    assert "混沌药箱" in wl
 
 
-def test_valuable_loot_is_pressable():
+def test_loot_is_not_pressable():
     R = _R()
-    assert R._should_press_f("贵重战利品") is True
-    assert R._should_press_f("战利品") is True
+    assert R._should_press_f("贵重战利品") is False
+    assert R._should_press_f("战利品") is False
+    # 其它白名单仍按
+    assert R._should_press_f("随意门") is True
+    assert R._should_press_f("事件") is True
+    assert R._should_press_f("结束") is True
     assert R._should_press_f("混沌药箱") is True
 
 
