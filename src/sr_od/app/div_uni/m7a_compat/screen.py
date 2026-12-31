@@ -157,6 +157,7 @@ def is_in_run() -> bool:
 #:   （与 ui_flow.IN_AREA_STATES / LEGACY_STATE_ALIAS 同源；`_screen_kind` 的名字更细）
 _IN_RUN_KINDS = (
     "in_run", "choice_page", "mask", "station_select", "event_panel", "reward_popup",
+    "event_story", "event_options",   # ★ 2026-12-31：事件页拆状态（作者 A）
     "talent_recruit",   # ★ 2026-12-31（作者）：人才管理阶段·招聘阶段
     "reward_panel", "enemy_info", "item_desc", "supply_popup", "settle_report",
     "adventure_exit", "pause",

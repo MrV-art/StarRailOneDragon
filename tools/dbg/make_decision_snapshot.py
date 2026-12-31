@@ -37,8 +37,8 @@ SNAP_DIR = ROOT / "tests" / "fixtures" / "decisions"
 def action_class(kind: str, door, titles: int, boxes: int) -> str:
     """把判定归纳成动作类别（规则与 flow 的优先顺序一致，只做粗粒度归类）。"""
     if kind in ("kicked", "supply_popup", "item_desc", "reward_panel", "reward_popup",
-                "event_panel", "choice_page", "station_select", "pause", "du_confirm"):
-        return {"reward_popup": "popup", "event_panel": "event_ui",
+                "event_panel", "event_story", "event_options", "choice_page", "station_select", "pause", "du_confirm"):
+        return {"reward_popup": "popup", "event_panel": "event_ui", "event_story": "event_ui", "event_options": "event_ui",
                 "choice_page": "choice", "station_select": "station"}.get(kind, "other")
     if kind == "in_run":
         if door == "open":

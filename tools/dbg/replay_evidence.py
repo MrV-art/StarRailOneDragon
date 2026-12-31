@@ -176,9 +176,10 @@ def main() -> int:
         # 现在的动作类别：只用检测结果推（不动作），规则与 flow 的优先顺序一致
         now_cls = "other"
         if now.get("kind") in ("kicked", "supply_popup", "item_desc", "reward_panel",
-                               "reward_popup", "event_panel", "choice_page", "station_select",
+                               "reward_popup", "event_panel", "event_story", "event_options",
+                               "choice_page", "station_select",
                                "pause", "du_confirm"):
-            now_cls = {"reward_popup": "popup", "event_panel": "event_ui",
+            now_cls = {"reward_popup": "popup", "event_panel": "event_ui", "event_story": "event_ui", "event_options": "event_ui",
                        "choice_page": "choice", "station_select": "station"}.get(now["kind"], "other")
         elif now.get("kind") == "in_run":
             if now.get("door") == "open":

@@ -17,7 +17,7 @@ if str(_ROOT / "src") not in sys.path:
 
 BRANCH_KINDS = {
     "enemy_info", "adventure_exit", "settle_report", "pause", "reward_panel", "du_confirm",
-    "du_home", "du_mode_select", "reward_popup", "event_panel", "station_select", "choice_page",
+    "du_home", "du_mode_select", "reward_popup", "event_story", "event_options", "station_select", "choice_page",
     "mask", "login", "kicked", "world_entrance", "main", "guide", "phone_menu",
     "supply_popup", "item_desc", "choice_detail",
     # ★ 2026-12-31：人才管理阶段·招聘阶段（runner._flow_step_once_raw 的 talent_recruit 分支）

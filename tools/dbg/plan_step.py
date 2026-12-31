@@ -51,8 +51,10 @@ def plan_once() -> str:
     if kind != "in_run":
         if kind == "reward_popup":
             out.append("拟：点空白处关闭（奖励弹窗）")
-        elif kind == "event_panel":
-            out.append("拟：调 _handle_event_ui 收尾（翻页/选择/领奖）")
+        elif kind == "event_story":
+            out.append("拟：_event_story_step（事件剧情文本页：点 ▼ 翻页 / 定位按钮）")
+        elif kind == "event_options":
+            out.append("拟：_event_option_pick（事件选项页：随机选 → 验证 → 确定）")
         elif kind == "choice_page":
             out.append("拟：调 _handle_choice_page（黄标=图鉴未收集优先 → 选卡 → OCR 找确认）")
         elif kind == "station_select":

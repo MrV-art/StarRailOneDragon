@@ -7995,7 +7995,7 @@ def _event_option_pick(max_tries: int = EV_OPTION_TRIES) -> tuple:
                         _moved = True
                         break
                     _k_after = _screen_kind()
-                    if _k_after != "event_panel":
+                    if _k_after not in ("event_options", "event_story", "event_panel"):
                         _moved = True
                         break
                     time.sleep(0.6)
@@ -8011,6 +8011,33 @@ def _event_option_pick(max_tries: int = EV_OPTION_TRIES) -> tuple:
             continue
         log.info("事件选项：第 %d 次未露出「确定」⇒ 换一项", attempt)
     return False, BLOCKED_EVENT_OPTION_UNCONFIRMABLE
+
+
+def _event_story_step() -> bool:
+    """**事件剧情文本页推进一步**（★ 2026-12-31 作者裁定 A：事件页拆状态后的 event_story 动作）。
+
+    优先用多判据定位器找按钮（「选择/确定/继续」+ 细长边框 + 唯一性）→ 点它；
+    定位不到 ⇒ 点右下「▼」翻页（EVENT_PAGE_NEXT，1920 基准）。
+    """
+    from sr_od.app.div_uni.m7a_compat import auto
+
+    _loc = None
+    try:
+        from sr_od.app.div_uni.m7a_port import ui_locate as _UL
+
+        _loc = _UL.locate_event_action()
+    except Exception as exc:                      # noqa: BLE001
+        log.debug("事件剧情页按钮定位异常：%s", exc)
+    if _loc is not None and _loc.ok:
+        log.info("事件剧情页按钮定位：%s ⇒ 点 (%d,%d)", "、".join(_loc.evidence), _loc.x, _loc.y)
+        auto.click_element_with_pos(((_loc.x - 4, _loc.y - 4), (_loc.x + 4, _loc.y + 4)))
+        time.sleep(1.0)
+        return True
+    x, y = EVENT_PAGE_NEXT
+    log.info("事件剧情页 ⇒ 点「▼」翻页 @(%d,%d)", x, y)
+    auto.click_element_with_pos(((x - 3, y - 3), (x + 3, y + 3)))
+    time.sleep(1.0)
+    return True
 
 
 def _handle_event_ui(max_pages: int = 12) -> bool:
@@ -9816,7 +9843,8 @@ _NEXT_ACTION = {
     "item_desc": "点右上角 X 关闭道具说明框",
     "login": "点「点击进入」进游戏",
     "reward_popup": "点空白处关闭奖励弹窗",
-    "event_panel": "事件界面：读正文/选选项（选择逻辑待实现）",
+    "event_story": "事件剧情文本页：点「▼」翻页/定位按钮推进",
+    "event_options": "事件选项页：随机选一项→验证→确定",
     "unknown": "什么都不做，只等待（fail-closed）",
 }
 
@@ -10263,8 +10291,19 @@ def _screen_kind(bgr=None) -> str:
     _right_panel = any(rx >= 0.60 and ry >= 0.45 and len(t) >= 4 for (t, rx, ry) in _rows) \
         or any(t.strip() == "模拟宇宙" and rx >= 0.60 for (t, rx, ry) in _rows)
     if _tl_top and _right_panel and any(t.strip() == "事件" for (t, _x, _y) in _rows):
-        _rec_kind("event_panel", bgr, _rows)
-        return "event_panel"
+        # ★ 2026-12-31（作者裁定 A，事件页拆状态）：旧 `event_panel` 把剧情文本页和选项页混成一个状态
+        #   ⇒ `_event_options_right()`（右正文里以「。」结尾的短句+紧跟一行）把剧情正文当选项
+        #   （16:13 事件「冒牌眷属」'相对。' 等）⇒ 连点 10 次 BLOCKED_EVENT_OPTION_UNCONFIRMABLE（~100s）。
+        #   按画面判：event_options = 有 ❇ 选项 或 有「确定/确认」按钮（rx≥0.72，0.45≤ry≤0.92）；
+        #   event_story = 纯剧情文本页（只有 ▼ 翻页）。
+        _ev_opt = any("❇" in (t or "") for (t, _rx, _ry) in _rows)
+        _ev_cbo = any(("确定" in (t or "") or "确认" in (t or "")) and rx >= 0.72 and 0.45 <= ry <= 0.92
+                      for (t, rx, ry) in _rows)
+        if _ev_opt or _ev_cbo:
+            _rec_kind("event_options", bgr, _rows)
+            return "event_options"
+        _rec_kind("event_story", bgr, _rows)
+        return "event_story"
 
     # ★ 2026-12-14（作者：「那个面板也加入状态机呗」）：**「敌方信息」面板**。
     #   实测（tests/data/enemy_info_panel.png）：OCR「敌方信息 / 详情 / 技能 / 第1波」。
@@ -11807,12 +11846,20 @@ def _flow_step_once_raw(dry: bool = False, stage_text: str | None = None) -> str
         _send_click_norm(0.50, 0.90)
         _note_action("reward_popup")
         return f"界面=reward_popup ⇒ 点空白处关闭（现在界面={_screen_kind()}）"
-    if kind == "event_panel":
-        # ★ 2026-12-01（作者裁定 C）：事件面板 ⇒ 复用既有 _handle_event_ui 收尾（翻页/选择/领奖）。
-        _ok = _handle_event_ui(max_pages=12)
+    if kind == "event_story":
+        # ★ 2026-12-31（作者裁定 A）：事件页拆状态 —— 剧情文本页只**推进一步**（定位按钮 选择/继续 或点 ▼），
+        #   不再让 `_event_options_right()` 把正文短句当选项点 10 次（16:13 冒牌眷属 BLOCKED ~100s）。
+        _ok = _event_story_step()
         if _ok:
-            _note_action("event_panel")
-        return (f"界面=event_panel ⇒ 调 _handle_event_ui 收尾：结果={_ok}，"
+            _note_action("event_story")
+        return (f"界面=event_story（剧情文本页）⇒ 翻页 结果={_ok}，"
+                f"现在界面={_screen_kind()}")
+    if kind == "event_options":
+        # ★ 2026-12-31（作者裁定 A）：选项页 ⇒ 复用既有 `_event_option_pick`（随机选一项 + 验证 + 确定）
+        _ok_o, _why_o = _event_option_pick()
+        if _ok_o:
+            _note_action("event_options")
+        return (f"界面=event_options ⇒ 选项确认 结果={_ok_o}（{_why_o}），"
                 f"现在界面={_screen_kind()}")
     # ★ 2026-12-17（run20 实机 16:18）：主循环落在**局外**（重置中途退出后停在 world_entrance）
     #   以前这里只回「单步暂不处理」⇒ 16:18→16:19 每 13s 一步、空转到时间上限。

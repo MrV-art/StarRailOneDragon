@@ -216,7 +216,9 @@ LEGACY_STATE_ALIAS: dict[str, str] = {
     "reward_popup": "popup_close",  # 「获得物品」弹窗
     "supply_popup": "popup_close",
     "item_desc": "popup_close",     # 道具说明框（点 X 关）
-    "event_panel": "in_run",        # 事件对话面板
+    "event_panel": "in_run",        # 事件对话面板（旧名，拆状态前）
+    "event_story": "in_run",        # ★ 2026-12-31：事件剧情文本页 → 局内
+    "event_options": "in_run",      # ★ 2026-12-31：事件选项页 → 局内
     "enemy_info": "in_run",
 }
 
@@ -765,13 +767,16 @@ MAIN_NEXT_ALLOW: dict[str, tuple[str, ...]] = {
     # ★ 2026-12-31：招聘确认后进下一站（可能弹获得/失去站点卡 → popup_close/reward_popup）
     # ★ 2026-12-31 实机 10:45：确认后先弹「获得/失去站点卡」→ 表驱动读到 popup_close ⇒ 加进允许集
     "talent_recruit": ("in_run", "popup_close", "reward_popup", "choice_page", "station_select", "unknown"),
-    "reward_popup": ("in_run", "du_home", "station_select", "choice_page", "event_panel"),
+    "reward_popup": ("in_run", "du_home", "station_select", "choice_page", "event_story", "event_options"),
+    # ★ 2026-12-31（作者 A）：事件页拆成 event_story（剧情=翻页）/ event_options（选项页）
+    "event_story": ("in_run", "station_select", "choice_page", "reward_popup", "reward_panel", "event_options"),
+    "event_options": ("in_run", "station_select", "choice_page", "reward_popup", "reward_panel", "event_story"),
     "event_panel": ("in_run", "station_select", "choice_page", "reward_popup", "reward_panel"),
     # ★ 2026-12-31 实机（10:51/10:58/11:01/11:05/11:10 ×5）：选站点确认后可能直接落招聘页（talent_recruit）
-    "station_select": ("in_run", "choice_page", "event_panel", "reward_popup", "talent_recruit"),
+    "station_select": ("in_run", "choice_page", "event_story", "event_options", "reward_popup", "talent_recruit"),
     # ★ 2026-12-21（run48 实机误报 ×7）：多张卡的选择流程点第一张后**仍在 choice_page**（要选多张）；
     #   允许集原来只有别的界面 ⇒ 每条都记假警告。
-    "choice_page": ("choice_page", "in_run", "station_select", "event_panel", "reward_popup"),
+    "choice_page": ("choice_page", "in_run", "station_select", "event_story", "event_options", "reward_popup"),
     "choice_detail": ("choice_page", "in_run", "station_select", "reward_popup"),
     "mask": ("choice_page", "in_run"),
     "login": ("main", "world_entrance", "phone_menu", "du_home"),
