@@ -138,6 +138,8 @@ EXIT: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
     ("du_mode_select", ("模式选择",),                 ("text", "continue"),                    "du_confirm"),
     # ★ 2026-12-30（作者：已知界面补进状态机）：差分宇宙「周期演算 / 常规演算」详情页
     ("du_detail",  ("启动「差分宇宙」", "进入星阶模式"), ("text", "challenge"),                  "in_run"),
+    # ★ 2026-12-31（作者）：人才管理阶段·招聘阶段
+    ("talent_recruit", ("人才管理阶段", "招聘阶段"), ("pick_talent",),                     "in_run"),
     ("du_confirm",     ("确定继续进度",),              ("text", "confirm"),                     "in_run"),
     ("choice",     (CHOICE_ROW_KEY,),                ("pick_choice",),                        "station"),
     # ★ 2026-12-13（作者要求）：三种措辞都认 —— 旧路径 2026-11-08 就踩过
@@ -182,7 +184,7 @@ EXIT: tuple[tuple[str, tuple[str, ...], tuple, str], ...] = (
 #:   · pause       —— 暂停面板（副本里只有 暂离 / 结束并结算）
 #:   ⚠ 不把 world/menu/guide/du_* 算进来 —— 那些是**局外**，清区域会造成
 #:     2026-12-13 的『在大世界连按 ESC 找暂离』事故。
-IN_AREA_STATES: tuple[str, ...] = ("in_run", "choice", "station", "popup_close", "pause")
+IN_AREA_STATES: tuple[str, ...] = ("in_run", "choice", "station", "popup_close", "pause", "talent_recruit")
 
 #: 旧路径 `div_uni_auto.detect_state()` 的状态名 → ui_flow 状态名。
 #:   ★ 两套状态机并存期的**唯一对照表**（㉕ 闸门校验旧路径只能用这张表判局内）。
@@ -338,6 +340,9 @@ def classify(texts: str) -> str:
     if ("启动「差分宇宙」" in txt) or ("进入星阶模式" in txt) or (
             "通过可获得积分" in txt and "本周首领敌人" in txt):
         return "du_detail"
+    # ★ 2026-12-31（作者）：人才管理阶段（招聘阶段）
+    if ("人才管理阶段" in txt) or ("招聘阶段" in txt):
+        return "talent_recruit"
     if "模式选择" in txt or ("常规演算" in txt and "周期演算" in txt):
         return "du_mode_select"
     # ①.8 跨周确认框（文档 du_confirm）：正文写「确定继续进度吗？」+ 取消/确认
@@ -757,6 +762,8 @@ MAIN_NEXT_ALLOW: dict[str, tuple[str, ...]] = {
     "du_mode_select": ("du_confirm", "in_run"),
     # ★ 2026-12-30：差分宇宙详情页 ⇒ 点启动后进 in_run（或确认弹窗 du_confirm）
     "du_detail": ("in_run", "du_confirm", "du_home", "unknown"),
+    # ★ 2026-12-31：招聘确认后进下一站（可能弹获得/失去站点卡 → popup_close/reward_popup）
+    "talent_recruit": ("in_run", "reward_popup", "choice_page", "station_select", "unknown"),
     "reward_popup": ("in_run", "du_home", "station_select", "choice_page", "event_panel"),
     "event_panel": ("in_run", "station_select", "choice_page", "reward_popup", "reward_panel"),
     "station_select": ("in_run", "choice_page", "event_panel", "reward_popup"),
@@ -806,6 +813,14 @@ def _act(action: tuple) -> bool:
         from sr_od.app.div_uni.m7a_port import runner as _R_cd
 
         return bool(_R_cd._close_choice_detail())
+    if kind == "pick_talent":
+        # ★ 2026-12-31（作者）：人才管理阶段·招聘阶段 → 读 3 张区域卡、按站点优先级挑 → 点卡 → 确认
+        from sr_od.app.div_uni.m7a_port import runner as _R_tl
+
+        _ok_tl, _why_tl = _R_tl._handle_talent_recruit()
+        if not _ok_tl:
+            log.warning("人才管理·招聘：%s", _why_tl)
+        return bool(_ok_tl)
     if kind == "text":
         return _click_text_phys(action[1])
     if kind == "text_any":

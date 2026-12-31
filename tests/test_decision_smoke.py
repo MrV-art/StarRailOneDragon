@@ -433,6 +433,21 @@ def test_flow_blind_walk_resumes_after_hold_budget(monkeypatch):
     assert "盲走第" in out, out
 
 
+def test_flow_talent_recruit_branch(monkeypatch):
+    """2026-12-31（作者）：人才管理阶段·招聘阶段分支（读 3 张区域卡 → 站点优先级 → 确认）。"""
+    R = _flow_env(monkeypatch, kind="talent_recruit", stage="")
+    calls = []
+
+    def _fake_tl():
+        calls.append(1)
+        return True, "候选=['战斗', '财富', '铸造'] ⇒ 选 战斗（rank=3）→ 确认"
+
+    monkeypatch.setattr(R, "_handle_talent_recruit", _fake_tl, raising=False)
+    out = R._flow_step_once_raw()
+    assert "talent_recruit" in out and "选 战斗" in out, out
+    assert calls == [1], calls
+
+
 # ────────────────────────── _handle_event_ui ──────────────────────────
 
 

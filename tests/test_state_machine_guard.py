@@ -31,9 +31,14 @@ def _ui():
     return ui_flow
 
 
-def test_in_area_states_is_the_five_agreed():
-    """作者裁决「甲」：5 个局内界面。改这张表要作者同意。"""
-    assert _ui().IN_AREA_STATES == ("in_run", "choice", "station", "popup_close", "pause")
+def test_in_area_states_is_the_six_agreed():
+    """作者裁决「甲」：5 个局内界面。改这张表要作者同意。
+
+    ★ 2026-12-31（作者同意）：+`talent_recruit`（人才管理阶段·招聘阶段 —— 过门后、进下一站前的
+      局内中间页；原来判 unknown，加进状态机时作者同意它算局内）。
+    """
+    assert _ui().IN_AREA_STATES == ("in_run", "choice", "station", "popup_close", "pause",
+                                    "talent_recruit")
 
 
 @pytest.mark.parametrize("state", ["in_run", "choice", "station", "popup_close", "pause"])

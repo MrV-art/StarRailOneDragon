@@ -7540,6 +7540,102 @@ def _station_wants_redraw(names) -> bool:
     return not any(n in _ok for n in names)
 
 
+#: 人才管理·招聘阶段：区域卡卡名所在带（实测帧 3303_100919：战斗(0.242,0.514) 财富(0.499,0.515) 铸造(0.756,0.514)）
+_TALENT_NAME_BAND = (0.47, 0.55)
+
+
+def _talent_cards_from_rows(rows) -> list:
+    """从 OCR 行里读「招聘阶段」三张区域卡的名字：``[(name, rx, ry), ...]``（按 x 左→右）。
+
+    版式与站点卡不同：卡名在卡面中部（实测 y≈0.514，站点卡 0.70）；描述正文在 0.55~0.61。
+    所以只认 y∈`_TALENT_NAME_BAND`、且文字**等于**区域名。
+    """
+    from sr_od.app.div_uni.m7a_port import station_policy as _SP
+    from sr_od.app.div_uni.m7a_port.ocr_text import normalize as _nrm
+
+    out = []
+    for (txt, rx, ry) in (rows or []):
+        t = _nrm(txt or "").strip()
+        if not t:
+            continue
+        if not (_TALENT_NAME_BAND[0] <= (ry or 0.0) <= _TALENT_NAME_BAND[1]):
+            continue
+        if not (0.15 <= (rx or 0.0) <= 0.85):
+            continue
+        for nm in _SP.ALL_STATIONS:
+            if nm and nm == t:
+                out.append((nm, rx, ry))
+                break
+    out.sort(key=lambda r: r[1])
+    ded = []
+    for nm, rx, ry in out:
+        if ded and abs(ded[-1][1] - rx) < 0.08:
+            continue
+        ded.append((nm, rx, ry))
+    return ded
+
+
+def _handle_talent_recruit() -> tuple[bool, str]:
+    """**人才管理阶段 · 招聘阶段**：读三张区域卡 → 按站点优先级挑 → 点卡 → 点「确认」。
+
+    ★ 2026-12-31（作者同意）：雪鸮面具等「人才管理」效果，过门选完下一站点「确定」后的中间页
+      （横幅「招聘阶段，请选择一个区域」）。选中的区域**加入卡组**（以后抽站点时可能抽到它）；
+      确认后进下一站（中间可能弹 获得/失去站点卡 → 由 popup_close 处理）。
+      挑卡沿用站点卡唯一优先级表 `station_policy`（rank 小=优先）。
+    """
+    from sr_od.app.div_uni.m7a_port import station_policy as _SP
+
+    frame = _frame_grab()
+    if frame is None:
+        return False, "抓帧失败"
+    try:
+        rows = _ocr_frame_norm(frame)
+    except Exception:                                  # noqa: BLE001
+        rows = []
+    cards = _talent_cards_from_rows(rows)
+    if not cards:
+        return False, "没识别到招聘卡的区域名（OCR 没抓到 战斗/财富/铸造…）"
+    names = [c[0] for c in cards]
+    best = _SP.best_of(names) or names[0]
+    b_rx, b_ry = next((rx, ry) for (n, rx, ry) in cards if n == best)
+    log.info("人才管理·招聘：候选=%s ⇒ 选 %s（rank=%d）", names, best, _SP.rank(best))
+    _decide("talent", phase="choose", card=best, candidates=names)
+    # ① 点卡（卡面中部；选中后卡带金色描边、「确认」变亮）
+    _send_click_norm(b_rx, 0.50)
+    time.sleep(0.6)
+    # ② 找「确认」（底部中间）→ 点
+    ok_click = False
+    _t0 = time.monotonic()
+    while time.monotonic() - _t0 < 3.0:
+        try:
+            rows2 = _ocr_frame_norm(_frame_grab())
+            conf = [(rx, ry) for (t, rx, ry) in rows2
+                    if ("确认" in (t or "")) and (ry or 0.0) >= 0.80]
+            if conf:
+                cx, cy = min(conf, key=lambda p: abs(p[1] - 0.89))
+                _send_click_norm(cx, cy)
+                ok_click = True
+                break
+        except Exception:                              # noqa: BLE001
+            break
+        time.sleep(0.4)
+    if not ok_click:
+        return False, f"选了 {best}，但没找到「确认」按钮"
+    # ③ 等界面离开（轮询 ≤4s，每轮作废快照）
+    time.sleep(1.0)
+    _t1 = time.monotonic()
+    _k_after = "talent_recruit"
+    while time.monotonic() - _t1 < 4.0:
+        _obs_invalidate()
+        _k_after = _screen_kind()
+        if _k_after != "talent_recruit":
+            break
+        time.sleep(0.3)
+    if _k_after == "talent_recruit":
+        return False, f"选了 {best} 并点了确认，但界面仍是 talent_recruit"
+    return True, f"候选={names} ⇒ 选 {best}（rank={_SP.rank(best)}）→ 确认 ⇒ 现在界面={_k_after}"
+
+
 def _handle_station_select() -> tuple[bool, str]:
     """**选择下一站（站点卡）**：按唯一优先级表挑卡 → 点「确定」→ 验界面消失。
 
@@ -9963,6 +10059,12 @@ def _screen_kind(bgr=None) -> str:
     #   判定一旦用子串就会先命中它 ⇒ 永远判 du_home ⇒ 跑去点「继续进度/开始游戏」按钮
     #   （弹窗里根本没有）⇒ 作者看到的"怎么又不点确认了"。
     _JOIN = "".join(t for (t, _rx, _ry) in _rows)
+    # ★ 2026-12-31（作者同意）：**差分宇宙·人才管理阶段（招聘阶段）** —— 雪鸮面具等「人才管理」效果
+    #   过门选完下一站点「确定」后插入的中间页：横幅「招聘阶段，请选择一个区域」+ 三张区域卡 + 底部「确认」。
+    #   旧状态机不认识它 ⇒ unknown fail-closed（实机 09:29~10:09 空转 40 分钟、274 步）。
+    if ("人才管理阶段" in _JOIN) or ("招聘阶段" in _JOIN):
+        _rec_kind("talent_recruit", bgr, _rows)
+        return "talent_recruit"
     # ★ 2026-12-22（run52 实机 ×2）：选择页的「拥有祝福 / 拥有方程」详情浮层（点「查看祝福与方程」展开）。
     #   展开后**标题被盖住** ⇒ 原判据判 unknown ⇒ fail-closed 卡 90s 超时 → 强制重置（每次 ~165s）。
     #   区分：正常选择页是「查看祝福与方程」+ 标题（选择祝福/…）；展开态是「拥有祝福 / 拥有方程」
@@ -11581,6 +11683,13 @@ def _flow_step_once_raw(dry: bool = False, stage_text: str | None = None) -> str
         if ok_dt:
             _note_action("du_detail")
         return "界面=du_detail（差分宇宙详情页）⇒ 点「启动/进入星阶模式」（结果=%r）" % (ok_dt,)
+    if kind == "talent_recruit":
+        # ★ 2026-12-31（作者）：人才管理阶段·招聘阶段 ⇒ 读 3 张区域卡 → 站点优先级挑 → 点卡 → 确认
+        _ok_tl, _why_tl = _handle_talent_recruit()
+        if _ok_tl:
+            _note_action("talent_recruit")
+        return (f"界面=talent_recruit（人才管理·招聘阶段）⇒ {_why_tl}"
+                f"（成功={_ok_tl}，现在界面={_screen_kind()}）")
     if kind == "du_home":
         if _click_reset_button("继续进度", RESET_CROP_START):
             _note_action("du_home")

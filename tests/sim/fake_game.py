@@ -67,6 +67,10 @@ STATE_ROWS: dict[str, list[tuple[str, float, float]]] = {
     # ★ 2026-12-30：差分宇宙「周期演算/常规演算」详情页（点卡之后那页；实机 16:52 帧）
     "du_detail": [("差分宇宙：乐园漫记", 0.60, 0.12), ("通过可获得积分", 0.62, 0.18),
                   ("本周首领敌人", 0.60, 0.56), ("启动「差分宇宙」", 0.83, 0.83)],
+    # ★ 2026-12-31：人才管理阶段·招聘阶段（实机帧 3303_100919 OCR 行）
+    "talent_recruit": [("差分宇宙", 0.073, 0.046), ("人才管理阶段", 0.091, 0.073),
+                       ("招聘阶段，请选择一个区域", 0.499, 0.126), ("战斗", 0.242, 0.514),
+                       ("财富", 0.499, 0.515), ("铸造", 0.756, 0.514), ("确认", 0.495, 0.897)],
     # ★ 真实 OCR 会把按钮读成 "✕ 确认"（带图标）—— 精确匹配会点不到，这里按真实写法喂进去
     "du_confirm": [("提示", 0.50, 0.45),
                    ("当前存档非本周演算进度，进度所在玩法已过期", 0.50, 0.53),
@@ -106,6 +110,8 @@ TRANSITIONS: dict[tuple[str, str], str] = {
     ("du_mode_select", "click:继续进度"): "du_confirm",
     ("du_mode_select", "click:周期演算"): "du_detail",
     ("du_detail", "click:启动「差分宇宙」"): "in_run",
+    ("station_select", "talent"): "talent_recruit",
+    ("talent_recruit", "click:确认"): "in_run",
     ("du_mode_select", "key:esc"): "du_home",
     ("du_confirm", "click:确认"): "in_run",
     ("du_confirm", "click:取消"): "du_home",
@@ -139,6 +145,7 @@ STATE_BUTTONS: dict[str, set[str]] = {
     "du_confirm": {"确认", "取消"},
     "du_mode_select": {"继续进度"},
     "du_detail": {"启动「差分宇宙」"},
+    "talent_recruit": {"确认"},
     "phone_menu": set(),
     "world_entrance": set(),
     "in_run": set(),
