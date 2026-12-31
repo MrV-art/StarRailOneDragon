@@ -763,10 +763,12 @@ MAIN_NEXT_ALLOW: dict[str, tuple[str, ...]] = {
     # ★ 2026-12-30：差分宇宙详情页 ⇒ 点启动后进 in_run（或确认弹窗 du_confirm）
     "du_detail": ("in_run", "du_confirm", "du_home", "unknown"),
     # ★ 2026-12-31：招聘确认后进下一站（可能弹获得/失去站点卡 → popup_close/reward_popup）
-    "talent_recruit": ("in_run", "reward_popup", "choice_page", "station_select", "unknown"),
+    # ★ 2026-12-31 实机 10:45：确认后先弹「获得/失去站点卡」→ 表驱动读到 popup_close ⇒ 加进允许集
+    "talent_recruit": ("in_run", "popup_close", "reward_popup", "choice_page", "station_select", "unknown"),
     "reward_popup": ("in_run", "du_home", "station_select", "choice_page", "event_panel"),
     "event_panel": ("in_run", "station_select", "choice_page", "reward_popup", "reward_panel"),
-    "station_select": ("in_run", "choice_page", "event_panel", "reward_popup"),
+    # ★ 2026-12-31 实机（10:51/10:58/11:01/11:05/11:10 ×5）：选站点确认后可能直接落招聘页（talent_recruit）
+    "station_select": ("in_run", "choice_page", "event_panel", "reward_popup", "talent_recruit"),
     # ★ 2026-12-21（run48 实机误报 ×7）：多张卡的选择流程点第一张后**仍在 choice_page**（要选多张）；
     #   允许集原来只有别的界面 ⇒ 每条都记假警告。
     "choice_page": ("choice_page", "in_run", "station_select", "event_panel", "reward_popup"),

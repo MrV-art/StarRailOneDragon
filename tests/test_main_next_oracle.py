@@ -20,8 +20,11 @@ BRANCH_KINDS = {
     "du_home", "du_mode_select", "reward_popup", "event_panel", "station_select", "choice_page",
     "mask", "login", "kicked", "world_entrance", "main", "guide", "phone_menu",
     "supply_popup", "item_desc", "choice_detail",
+    # ★ 2026-12-31：人才管理阶段·招聘阶段（runner._flow_step_once_raw 的 talent_recruit 分支）
+    "talent_recruit",
 }
-STATES = BRANCH_KINDS | {"in_run", "unknown"}
+# ★ 2026-12-31：表驱动（ui_flow EXIT）的状态名也会进 `_note_action`（如 popup_close），一并算词表
+STATES = BRANCH_KINDS | {"in_run", "unknown", "popup_close"}
 
 
 def _R():

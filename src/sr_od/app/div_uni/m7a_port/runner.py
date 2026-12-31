@@ -7620,7 +7620,14 @@ def _handle_talent_recruit() -> tuple[bool, str]:
             break
         time.sleep(0.4)
     if not ok_click:
-        return False, f"选了 {best}，但没找到「确认」按钮"
+        # ★ 2026-12-31（实机 10:51:52 帧 3424）：选中卡后「确认」变亮绿/深色字，OCR 读不到它（~4s，3425 才又读到）
+        #   ⇒ 兜底：还在 talent_recruit 页就点「确认」固定位置（底中 0.50, 0.897；3423/3425 OCR 读数 0.495/0.511, 0.897）
+        _k_now = _screen_kind()
+        if _k_now != "talent_recruit":
+            return False, f"选了 {best}，没找到「确认」按钮，界面已变={_k_now}"
+        log.info("人才管理·招聘：OCR 没读到「确认」（选中卡后亮绿）⇒ 兜底点固定位置 (0.50, 0.897)")
+        _send_click_norm(0.50, 0.897)
+        ok_click = True
     # ③ 等界面离开（轮询 ≤4s，每轮作废快照）
     time.sleep(1.0)
     _t1 = time.monotonic()
