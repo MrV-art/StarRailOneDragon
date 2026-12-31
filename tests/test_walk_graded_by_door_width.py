@@ -23,7 +23,8 @@ if str(_HERE.parent / "src") not in sys.path:
 def _block() -> str:
     text = SRC.read_text(encoding="utf-8")
     i = text.index("if abs(_err_d) <= _dead_d:")
-    return text[i:i + 900]
+    # 2026-12-31：中间插入「走门被挡（门宽连续 2 步不变 ⇒ 侧移绕开）」块（~1.5k 字）⇒ 窗 900→2200
+    return text[i:i + 2200]
 
 
 def _src() -> str:

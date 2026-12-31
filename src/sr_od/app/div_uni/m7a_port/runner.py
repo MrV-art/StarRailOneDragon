@@ -2382,6 +2382,8 @@ def _door_step_s(width) -> float:
 
 #: 上一步「走一步 W」的标定（after 用下一步的 before —— run48 实测：松键瞬间抓帧测不到位移）
 _DOOR_STEP_PREV: dict | None = None
+#: ★ 2026-12-31（作者 A）：走门分支「走不动」检测（门宽连续没变 ⇒ 侧移绕开；防被宝箱/造物挡住原地 W）
+_DOOR_WALK_STALL: dict = {}
 
 
 def _door_walk_step(step_s: float, w_before: int) -> int:
@@ -12017,6 +12019,31 @@ def _flow_step_once_raw(dry: bool = False, stage_text: str | None = None) -> str
         _dead_d = int(REF_DEAD_RATIO * REF_W)
         _w_d = int(abs(_dx2 - _dx1))
         if abs(_err_d) <= _dead_d:
+            # ★ 2026-12-31（作者 A）：**走不动兜底** —— 门宽连续 2 步没变（被宝箱/造物挡住）
+            #   ⇒ 左右交替侧移 0.45s 绕开（同盲走分支那套），不再原地 W 到卡住 129s → 强制重置。
+            #   实机 12:51:58~12:53:06 财富区 8/13：睁眼门宽 294 不变 ×10 步、F 提示='贵重战利品'。
+            _st_d = _DOOR_WALK_STALL
+            if _st_d.get("key") != _area_now or _st_d.get("w") is None:
+                _st_d.clear()
+                _st_d.update({"key": _area_now, "w": _w_d, "n": 0, "flip": 0})
+            elif abs(_w_d - _st_d["w"]) <= 4:
+                _st_d["n"] = int(_st_d.get("n", 0)) + 1
+            else:
+                _st_d["w"] = _w_d
+                _st_d["n"] = 0
+            if _st_d["n"] >= 2:
+                _sdir = "d" if (int(_st_d.get("flip", 0)) % 2 == 0) else "a"
+                _st_d["flip"] = int(_st_d.get("flip", 0)) + 1
+                _st_d["n"] = 0
+                _moved_s = False
+                try:
+                    _moved_s = _strafe_checked(_sdir, 0.45)
+                except Exception as exc:              # noqa: BLE001
+                    log.debug("走门被挡侧移失败：%s", exc)
+                log.info("走门被挡：门宽 %d 连续 2 步没变（F 提示=%r）⇒ 侧移 %s 0.45s 绕开（移动=%s）",
+                         _w_d, _lab, _sdir, _moved_s)
+                return (f"**睁眼门**被挡（宽={_w_d} 连续没变）⇒ 侧移 {_sdir} 0.45s 绕开"
+                        f"（移动={_moved_s}）｜F 提示={_lab!r}")
             # ★ 2026-12-13（作者裁决 A）：**按门宽分级前进**（远走大步、近走小步）。
             #   实测 22:11 休整区(12/13)：固定 0.5s 时门宽每步只 +20~30px（210→294 用了 6 步，
             #   每步 20 秒 ⇒ 进一个区要 5 分钟）。门宽是可靠的距离信号，用它定步长：

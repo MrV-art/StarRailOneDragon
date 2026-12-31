@@ -385,6 +385,29 @@ def test_flow_door_open_walks(monkeypatch):
     assert isinstance(out, str) and out
 
 
+def test_flow_door_walk_stall_sidesteps(monkeypatch):
+    """2026-12-31（作者 A）：走门分支被挡（门宽连续 2 步不变）⇒ 左右交替侧移绕开。
+
+    实机 12:51:58~12:53:06 财富区 8/13：睁眼门宽 294 不变 ×10 步（F 提示='贵重战利品' 挡在前面），
+    旧逻辑原地 W 到卡住 129s ⇒ 强制重置。现在连续 2 步门宽不变 ⇒ 侧移 0.45s 绕开。
+    """
+    R = _flow_env(monkeypatch, kind="in_run", stage="(8/13)第二位面-财富", door="open", events=())
+    box = ((1773, 500), (2067, 900))          # 门宽 294、居中 cx=1920
+    monkeypatch.setattr(R, "_door_state_stable", lambda *a, **k: ("open", box, "stub"), raising=False)
+    monkeypatch.setattr(R, "_current_area_key", lambda *a, **k: "8/13|财富", raising=False)
+    monkeypatch.setattr(R, "_stage_key", lambda *a, **k: ("8", "13", "", "财富"), raising=False)
+    walked = []
+    strafed = []
+    monkeypatch.setattr(R, "_door_walk_step", lambda *a, **k: walked.append(a) or int(a[1]), raising=False)
+    monkeypatch.setattr(R, "_strafe_checked", lambda *a, **k: strafed.append(a) or True, raising=False)
+    R._DOOR_WALK_STALL.clear()
+    outs = [R._flow_step_once_raw() for _ in range(3)]
+    assert "走一步" in outs[0], outs[0]
+    assert "走一步" in outs[1], outs[1]
+    assert "被挡" in outs[2] and "侧移" in outs[2], outs[2]
+    assert strafed and strafed[0][0] == "d", strafed
+
+
 def test_flow_blind_walk_branch(monkeypatch):
     """门态 closed/unknown + 无事件 ⇒ 盲走分支（今天新加的分支，必须被执行一次）。"""
     R = _flow_env(monkeypatch, door="unknown", events=())
