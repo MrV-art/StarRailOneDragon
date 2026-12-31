@@ -11188,9 +11188,15 @@ def _our_loop(self, max_minutes: float = 120.0,
             continue
 
         # ---- ⑦-old 回退：旧大块处理器（S2 验证通过后删除）----
+        # ★ 2026-12-31（作者裁定 A，「忒修斯之船」）：**战斗区旧回退退役**——主循环不再调
+        #   `_our_battle_stage`（battle_fallback）。事故 15:36~15:52（再跑 3 局的第 2 局）：
+        #   flow 判 `unknown ⇒ fail-closed` 后回退旧处理器 → 它内部一整条链（战斗→走门→
+        #   `_exit_door_strict`→旧面板链→重置→SEARCH→M7A→环视）**独占 15 分钟**，主循环回不到
+        #   flow_step_once ⇒ 状态机（早就认识 station_select）没机会处理「选择下一站」页 ⇒ 死循环。
+        #   规矩：旧链出问题就整段退役换状态机，不给旧链打补丁；没出问题的（event/finish）先留着。
+        #   函数 `_our_battle_stage` 暂不删（只摘调用，可回退）。
         if any(k in station for k in ("首领", "战斗", "精英", "转化")):
-            _decide("dispatch", station=station, handler="battle_fallback", cur=cur, total=total)
-            self.process_battle_stage()
+            log.info("战斗区旧回退已退役 ⇒ 不调旧处理器，回状态机等下一轮（station=%s）", station)
         elif any(k in station for k in ("空白", "休整", "商店", "财富")):
             _decide("dispatch", station=station, handler="finish", cur=cur, total=total)
             self.process_battle_stage_finish()
@@ -11204,9 +11210,7 @@ def _our_loop(self, max_minutes: float = 120.0,
                 log.info("区域复读成功：%r → %r ⇒ 按新值分发", station, st2)
                 station = st2
                 if any(k in station for k in ("首领", "战斗", "精英", "转化")):
-                    _decide("dispatch", station=station, handler="battle_reread",
-                            cur=cur, total=total)
-                    self.process_battle_stage()
+                    log.info("战斗区旧回退已退役（复读后=%s）⇒ 回状态机", station)
                 elif any(k in station for k in ("空白", "休整", "商店", "财富")):
                     _decide("dispatch", station=station, handler="finish_reread",
                             cur=cur, total=total)
