@@ -10921,10 +10921,15 @@ def _our_loop(self, max_minutes: float = 120.0,
         if now - cache["t"] < 1.5:
             return
         cache["t"] = now
+        # ★ 2026-12-31（优化 ②，作者「按顺序来」）：loop_profile 细分计时（**只加日志不改行为**）——
+        #   refresh 里 门检测/提示/图标/敌人 各多少秒，写到 `_pf`（OD_LOOP_PROFILE=1 时）。
+        _rf_t = time.perf_counter()
         try:
             box = _door_box(self)
         except Exception:                    # noqa: BLE001
             box = None
+        _rf_door = time.perf_counter() - _rf_t
+        _rf_t = time.perf_counter()
         cache["door"] = box is not None
         cache["size"] = None
         if box:
@@ -10933,16 +10938,24 @@ def _our_loop(self, max_minutes: float = 120.0,
         # 2026-11-25 09:14 自己的 bug：曾写成 `fn(self) if key_name == "enemy" else fn()`，
         # 但 `_see_enemy()` 是**无参**模块函数 ⇒ TypeError 被 except 吞掉 ⇒ 敌人永远记"无"，
         # 诊断会失真。三个判据统一按"无参"调用。
+        _rf_sub = {}
         for key_name, fn in (("f", _f_prompt), ("icon", _door_icon), ("enemy", _see_enemy)):
             if key_name == "enemy" and not _should_check_enemy(stage_text):
                 # ★ 2026-12-23（优化 #1-D）：刚见过睁眼门 ⇒ 本区已清完 ⇒ 无怪可判（跳过 ~1.08 s 两级 OCR）
                 cache["enemy"] = False
                 continue
+            _rf_tk = time.perf_counter()
             try:
                 cache[key_name] = bool(fn())
             except Exception as exc:         # noqa: BLE001
                 log.debug("判据 %s 取值失败：%s: %s", key_name, type(exc).__name__, exc)
                 cache[key_name] = False
+            _rf_sub[key_name] = time.perf_counter() - _rf_tk
+        if _pf is not None:
+            _pf["rf_door"] = round(_rf_door, 3)
+            _pf["rf_f"] = round(_rf_sub.get("f", 0.0), 3)
+            _pf["rf_icon"] = round(_rf_sub.get("icon", 0.0), 3)
+            _pf["rf_enemy"] = round(_rf_sub.get("enemy", 0.0), 3)
 
     def world_of(in_run_now, has_stage):
         if in_run_now:
@@ -11025,6 +11038,8 @@ def _our_loop(self, max_minutes: float = 120.0,
         _obs_begin()
         _frm_l = _frame_grab()
         text = _norm_stage_text(_stage_text_from_frame(_frm_l) or "")
+        if _pf is not None:
+            _pf["obs_crop"] = round(time.perf_counter() - _pf["t0"], 3)
         # ★ 2026-12-30（优化 6，作者「做」）：**只在「裁 OCR 没读到」或「读到像阶段行的残串」时才回退旧通道**
         #   （`_stage_text()` 是 auto 通道 + 全屏 OCR 兜底，慢）。原条件 `_parse_stage(text) is None`
         #   ⇒ 选择页/站点卡/事件/未知界面（裁区读到的是标题文字、不是阶段行）也每轮白跑一次 `_stage_text()`。
@@ -11039,12 +11054,16 @@ def _our_loop(self, max_minutes: float = 120.0,
             in_run_now = True if key is not None else screen.is_in_run()
         except Exception:                    # noqa: BLE001
             in_run_now = key is not None
+        if _pf is not None:
+            _pf["inrun"] = round(time.perf_counter() - _pf["t0"], 3)
         if panel_name:
             quiet = 0
             refresh(panel_name, text)
         elif key is not None:
             refresh(None, text)
         world = world_of(in_run_now, key is not None)
+        if _pf is not None:
+            _pf["refresh"] = round(time.perf_counter() - _pf["t0"], 3)
         # ★ 2026-12-22：一局结算完回到大厅 ⇒ 第 N 局完成；到上限就结束（不再自动开下一局）
         if _settle_seen and world == _fsm.WORLD_LOBBY:
             _settle_seen = False
@@ -11068,6 +11087,7 @@ def _our_loop(self, max_minutes: float = 120.0,
         except Exception:                          # noqa: BLE001
             _sig_ev = -1
         if _pf is not None:
+            _pf["sigev"] = round(time.perf_counter() - _pf["t0"], 3)
             _pf["misc"] = round(time.perf_counter() - _pf["t0"], 3)
         # 进展指纹先算出来并存进 cache：C（连续同结论）要用它判断"是否真的没进展"
         cache["progress_sig"] = (
@@ -11222,7 +11242,10 @@ def _our_loop(self, max_minutes: float = 120.0,
                 log.info("（连续同结论）重置结果：%r", _re_ok2)
                 machine.restart_clock()
                 last_key = None
-            time.sleep(0.4)       # #4（0.4→0.15）撤：latency_lint 把 sleep≤0.3 的循环当「热循环」→ 会把 _dismiss_panel_verified 标成 ERROR；只省 1.4 min 不值当
+            # ★ 2026-12-31（优化 ③，作者「按顺序来」）：**战斗中「只观察」步的等待 0.4 → 2.5 s** ——
+            #   战斗本身持续 50~90 s；「只观察」每步还要 obs + screen_kind 的 OCR（均 ~6 s）⇒
+            #   拉长等待把观测步数压到 ~1/3（今天 10 局：战斗中 161 次 / 988 s / 均 6.1 s）。判据不变。
+            time.sleep(2.5 if "只观察" in (_step_out or "") else 0.4)
             quiet += 1
             continue
 

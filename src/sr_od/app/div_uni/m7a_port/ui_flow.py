@@ -932,14 +932,37 @@ def _act(action: tuple) -> bool:
               rows 不可用（非 obs 快照 / 取不到）⇒ 照旧等满预算返回 "choice"，行为不降级。
             """
             from sr_od.app.div_uni.m7a_port import runner as _R_lt
+            from sr_od.app.div_uni.m7a_port import frame_sim as _FS_lt
 
             waited = 0.0
             _sig0 = None
+            # ★ 2026-12-31（优化 ①「确认后早退」，作者「按顺序来」）：
+            #   每轮先做**便宜**的帧差（frame_sim 签名 ~ms）：画面还跟点确认前（page_frame）**一模一样**
+            #   ⇒ 本轮只睡了 0.25s 接着瞧，**不跑 detect_state 整屏 OCR (~2s)**；
+            #   **一有变化**就跑 detect_state（判据完全不变，只是把「等画面变」和「判界面」拆开）。
+            #   之前每轮固定「sleep 0.5 + detect_state ~2s」⇒ 界面已变也要等 OCR 回来才返回。
+            _base_sig = None
+            if page_frame is not None:
+                try:
+                    _base_sig = _FS_lt.signature(page_frame)
+                except Exception as exc:            # noqa: BLE001
+                    log.debug("[选择页] 早退基准签名失败：%s", exc)
+                    _base_sig = None
             while waited < seconds:
                 # ★ 2026-12-30（优化 10）：轮询步长 0.8 → 0.5s（确认后界面常在 <0.5s 内就变了；总预算不变）
                 time.sleep(0.5)
                 waited += 0.5
                 _R_lt._obs_invalidate()   # noqa: SLF001 — ★ 每轮重抓（B 同类：P1 快照否则一直读同一帧）
+                if _base_sig is not None:
+                    try:
+                        _f_now = _R_lt._frame_grab()
+                        _d_now = (_FS_lt.compare(_base_sig, _FS_lt.signature(_f_now))
+                                  if _f_now is not None else None)
+                    except Exception:               # noqa: BLE001
+                        _d_now = None
+                    if (_d_now is not None and _d_now["mean_abs"] <= 2.0
+                            and _d_now["ncc"] >= 0.995):
+                        continue                  # 画面还没动 ⇒ 不跑 detect_state
                 st = detect_state()
                 if st != "choice":
                     return st

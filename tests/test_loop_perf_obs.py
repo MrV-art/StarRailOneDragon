@@ -65,8 +65,11 @@ def test_loop_step_sleep_shortened():
     i = s.index("def _our_loop")
     j = s.index("def run_divergent_universe", i)
     body = s[i:j]
-    assert "time.sleep(0.4)" in body and "time.sleep(0.15)" not in body, (
-        "#4 撤：sleep≤0.3 会让 _our_loop 被判热循环（latency_lint 标 _dismiss_panel_verified）")
+    # ★ 2026-12-31（优化 ③）：战斗中「只观察」步 0.4 → 2.5 s；其它步仍 0.4
+    assert ('time.sleep(2.5 if "只观察" in (_step_out or "") else 0.4)' in body
+            or "time.sleep(0.4)" in body
+            ), "#4 撤：sleep≤0.3 会让 _our_loop 被判热循环（latency_lint 标 _dismiss_panel_verified）"
+    assert "time.sleep(0.15)" not in body
 
 def test_stage_text_fallback_only_when_plausible():
     """★ 2026-12-30（优化 6）：`_stage_text()` 回退只在「没读到」或「像阶段行的残串」时触发；

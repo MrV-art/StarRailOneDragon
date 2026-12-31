@@ -91,6 +91,7 @@ def test_left_choice_reinvalidates_snapshot():
     import io as _io
     body = _io.open(src, encoding="utf-8").read()
     i = body.index("def _left_choice(")
-    seg = body[i:i + 900]
+    # 2026-12-31（优化 ① 确认后早退）：中间插入了 frame_sim 帧差块（~1.2k 字）⇒ 窗 900→2600
+    seg = body[i:i + 2600]
     assert "_obs_invalidate()" in seg
 
