@@ -10975,6 +10975,9 @@ def _our_loop(self, max_minutes: float = 120.0,
     log.info("进入自研主循环（M2：OCR 分发 + 状态机诊断；上限 %.0f 分钟）", max_minutes)
     _pf = None
     _sig_ev_cache = {"t": 0.0, "v": -1}     # ★ 2026-12-29（优化 4）：事件框 YOLO 节流缓存
+    # ★ 2026-12-31 晚（作者「看异常/先量」）：obs 的 `_stage_text()` 全屏回退计数（原因+耗时）——
+    #   2 局 loop_profile：obs 内其它 0.82 s/轮、31% 的轮 >1 s（这些轮均 2.09 s），几乎全是它。
+    _obs_fb_n = [0]
     while time.monotonic() - started < max_minutes * 60:
         _pf_tick = time.perf_counter()
         if _LOOP_PROF and _pf is not None:
@@ -10988,15 +10991,31 @@ def _our_loop(self, max_minutes: float = 120.0,
 
         # ---- ① 面板（模态界面优先）----
         panel_name = None
+        _p_done = {}                     # ★ 2026-12-31 晚：4 个面板检查各自耗时（loop_profile 细分）
         try:
-            if _dismiss_panel_verified(self, "main_loop"):
+            _pt = time.perf_counter()
+            _pc = _dismiss_panel_verified(self, "main_loop")
+            _p_done["p_dismiss"] = time.perf_counter() - _pt
+            if _pc:
                 panel_name = "点击空白处关闭"
-            elif self.check_title(only_legacy=True):
-                panel_name = "标题界面"
-            elif self.check_auto_battle():
-                panel_name = "自动战斗"
-            elif self.check_click_return():
-                panel_name = "结算返回"
+            else:
+                _pt = time.perf_counter()
+                _pc = self.check_title(only_legacy=True)
+                _p_done["p_title"] = time.perf_counter() - _pt
+                if _pc:
+                    panel_name = "标题界面"
+                else:
+                    _pt = time.perf_counter()
+                    _pc = self.check_auto_battle()
+                    _p_done["p_auto"] = time.perf_counter() - _pt
+                    if _pc:
+                        panel_name = "自动战斗"
+                    else:
+                        _pt = time.perf_counter()
+                        _pc = self.check_click_return()
+                        _p_done["p_return"] = time.perf_counter() - _pt
+                        if _pc:
+                            panel_name = "结算返回"
         except Exception as exc:             # noqa: BLE001
             # ★ 2026-12-15：之前只打了一行 type+msg，17:14 的 ValueError 没法定位（被吞）
             import traceback as _tb_panel
@@ -11029,6 +11048,8 @@ def _our_loop(self, max_minutes: float = 120.0,
         #   抢在 flow 前面；现在阶段行缺失也交给 ⑤ 的 `flow_step_once()`（event_panel 分支）。
 
         if _pf is not None:
+            for _pk, _pv in _p_done.items():
+                _pf[_pk] = round(_pv, 3)
             _pf["panels"] = round(time.perf_counter() - _pf["t0"], 3)
         # ---- ② 观测 ----
         # ★ 2026-12-21（性能，作者「先做优化」#1）：步前观测先开快照，阶段行用**我们自己的帧**
@@ -11043,8 +11064,20 @@ def _our_loop(self, max_minutes: float = 120.0,
         # ★ 2026-12-30（优化 6，作者「做」）：**只在「裁 OCR 没读到」或「读到像阶段行的残串」时才回退旧通道**
         #   （`_stage_text()` 是 auto 通道 + 全屏 OCR 兜底，慢）。原条件 `_parse_stage(text) is None`
         #   ⇒ 选择页/站点卡/事件/未知界面（裁区读到的是标题文字、不是阶段行）也每轮白跑一次 `_stage_text()`。
+        _obsfb_t0 = time.perf_counter()
+        _obsfb_why = ""
         if _parse_stage(text) is None and (not text or "位面" in text or "/" in text):
+            _obsfb_why = "空" if not text else ("位面残串" if "位面" in text else "残串")
             text = _stage_text()
+        _obsfb_s = time.perf_counter() - _obsfb_t0
+        if _pf is not None:
+            _pf["obs_fb"] = 1 if _obsfb_why else 0
+            if _obsfb_why:
+                _pf["obs_fb_s"] = round(_obsfb_s, 3)
+        if _obsfb_why:
+            _obs_fb_n[0] += 1
+            log.info("obs 回退 _stage_text：原因=%s 耗时=%.2fs（本循环第 %d 次）",
+                     _obsfb_why, _obsfb_s, _obs_fb_n[0])
         key = _parse_stage(text)
         if _pf is not None:
             _pf["obs"] = round(time.perf_counter() - _pf["t0"], 3)
@@ -11242,10 +11275,10 @@ def _our_loop(self, max_minutes: float = 120.0,
                 log.info("（连续同结论）重置结果：%r", _re_ok2)
                 machine.restart_clock()
                 last_key = None
-            # ★ 2026-12-31（优化 ③，作者「按顺序来」）：**战斗中「只观察」步的等待 0.4 → 2.5 s** ——
-            #   战斗本身持续 50~90 s；「只观察」每步还要 obs + screen_kind 的 OCR（均 ~6 s）⇒
-            #   拉长等待把观测步数压到 ~1/3（今天 10 局：战斗中 161 次 / 988 s / 均 6.1 s）。判据不变。
-            time.sleep(2.5 if "只观察" in (_step_out or "") else 0.4)
+            # ★ 2026-12-31 晚（按 2 局数据回退 ③）：只观察 0.4→2.5 s **无效** ——
+            #   只观察次数/开怪成功 before 142/82=1.73 → after 20/12=1.67（几乎不变：狼尊战斗太快，
+            #   每场只轮到 1~2 次只观察）⇒ 2.5 s 没换来步数减少，每局反而多等 ~20 s。回退 0.4。
+            time.sleep(0.4)
             quiet += 1
             continue
 

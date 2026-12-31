@@ -13,13 +13,16 @@ from pathlib import Path
 _RUNNER = Path(__file__).resolve().parents[1] / "src" / "sr_od" / "app" / "div_uni" / "m7a_port" / "runner.py"
 
 
-def test_battle_observe_sleep_is_2_5():
+def test_battle_observe_sleep_reverted_to_0_4():
+    """2026-12-31 晚：2 局数据证明只观察 2.5 s 无效（每场只 1~2 次）⇒ 回退 0.4 s。"""
     src = _RUNNER.read_text(encoding="utf-8")
-    assert 'time.sleep(2.5 if "只观察" in (_step_out or "") else 0.4)' in src
+    assert 'time.sleep(2.5 if "只观察"' not in src
+    assert "回退 ③" in src and "time.sleep(0.4)" in src
 
 
 def test_loop_profile_subtimings_present():
     src = _RUNNER.read_text(encoding="utf-8")
     for key in ('"obs_crop"', '"inrun"', '"refresh"', '"sigev"',
-                '"rf_door"', '"rf_f"', '"rf_icon"', '"rf_enemy"'):
+                '"rf_door"', '"rf_f"', '"rf_icon"', '"rf_enemy"',
+                '"obs_fb"', '"obs_fb_s"', '"p_dismiss"', '"p_title"', '"p_auto"', '"p_return"'):
         assert key in src, key

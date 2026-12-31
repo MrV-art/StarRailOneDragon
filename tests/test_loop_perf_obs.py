@@ -48,7 +48,8 @@ def test_loop_preobs_uses_own_frame_stage_text_with_fallback():
     s = _src()
     i = s.index("def _our_loop")
     j = s.index("# ---- ② 观测 ----", i)
-    seg = s[j:j + 900]
+    # 2026-12-31 晚：中间插入 obs_fb 计数/计时块 ⇒ 窗 900→1500
+    seg = s[j:j + 1500]
     assert "_obs_begin()" in seg, "步前观测必须先开快照（flow 才复用）"
     assert "_stage_text_from_frame(_frm_l)" in seg, "阶段行优先用自己帧的裁剪 OCR（~0.3s）"
     assert "text = _stage_text()" in seg, "读不出要回退旧通道"
